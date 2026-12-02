@@ -68,4 +68,20 @@ describe("job queue", { skip: !enabled && "set ALLOW_TEST_WRITES=true" }, () => 
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(await probeRows(payload), 1);
   });
+
+  it("two jobs without a key both run", async () => {
+    const payload = `keyless-${Date.now()}`;
+    const [a, b] = await Promise.all([
+      echo({ payload, queue: "test.echo_standard" }),
+      echo({ payload, queue: "test.echo_standard" }),
+    ]);
+    assert.ok(a.body.id && b.body.id, "both enqueues are accepted");
+    await until(async () => (await probeRows(payload)) >= 2, 5000);
+    assert.equal(await probeRows(payload), 2);
+  });
+
+  it("enqueue on an unknown queue throws", async () => {
+    const { response } = await echo({ payload: "x", queue: "test.nowhere" });
+    assert.equal(response.status, 500);
+  });
 });

@@ -25,23 +25,23 @@ export function isLocalDatabaseUrl(connectionString: string): boolean {
 
 let warnedUnverifiedTls = false;
 
-export function createPool(connectionString: string, opts: { max?: number } = {}): Pool {
+/** The TLS settings for a database URL; the pool and the job queue both use it. */
+export function buildSsl(connectionString: string): false | { ca?: string; rejectUnauthorized: boolean } {
   const local = isLocalDatabaseUrl(connectionString);
   const caCert = process.env.PG_CA_CERT?.trim();
-  let ssl: false | { ca?: string; rejectUnauthorized: boolean };
-  if (local) {
-    ssl = false;
-  } else if (caCert) {
-    ssl = { ca: caCert, rejectUnauthorized: true };
-  } else {
-    ssl = { rejectUnauthorized: false };
-    if (!warnedUnverifiedTls) {
-      warnedUnverifiedTls = true;
-      console.warn(
-        "PG_CA_CERT is not set, so the database's TLS certificate is not verified. Set it to the CA certificate (PEM) to verify."
-      );
-    }
+  if (local) return false;
+  if (caCert) return { ca: caCert, rejectUnauthorized: true };
+  if (!warnedUnverifiedTls) {
+    warnedUnverifiedTls = true;
+    console.warn(
+      "PG_CA_CERT is not set, so the database's TLS certificate is not verified. Set it to the CA certificate (PEM) to verify."
+    );
   }
+  return { rejectUnauthorized: false };
+}
+
+export function createPool(connectionString: string, opts: { max?: number } = {}): Pool {
+  const ssl = buildSsl(connectionString);
   const envMax = Number(process.env.PG_POOL_MAX ?? 20);
   return new Pool({
     connectionString,

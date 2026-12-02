@@ -8,6 +8,7 @@ import { logger } from "./services/logger";
 import { type QueryResult } from "pg";
 import http from "node:http";
 import { createPool } from "./services/db";
+import type { JobName } from "./jobs/registry";
 import { startQueue, stopQueue, registerWorker, enqueue, listJobs } from "./jobs/queue";
 import { serverTimeouts } from "./services/httpTimeouts";
 import multer from "multer";
@@ -10853,8 +10854,8 @@ if (process.env.ALLOW_TEST_WRITES === "true") {
   });
   // Job-queue tests: enqueue test.echo and read the queue back (jobs/queue.ts).
   app.post("/api/__test/jobs/echo", async (req, res) => {
-    const { payload, fail, singletonKey } = req.body ?? {};
-    const id = await enqueue("test.echo", { payload: String(payload ?? ""), fail: fail === true }, {
+    const { payload, fail, singletonKey, queue } = req.body ?? {};
+    const id = await enqueue((typeof queue === "string" ? queue : "test.echo") as JobName, { payload: String(payload ?? ""), fail: fail === true }, {
       singletonKey: typeof singletonKey === "string" ? singletonKey : undefined,
     });
     res.json({ id });
@@ -10866,14 +10867,12 @@ if (process.env.ALLOW_TEST_WRITES === "true") {
     });
     res.json({ jobs });
   });
-  registerWorker<{ payload: string; fail?: boolean }>(
-    "test.echo",
-    async ({ payload, fail }) => {
-      if (fail) throw new Error("test.echo asked to fail");
-      await pool.query("INSERT INTO job_probe (payload) VALUES ($1)", [payload]);
-    },
-    { retryLimit: 3, retryDelay: 1, retryBackoff: false }
-  );
+  const echoWorker = async ({ payload, fail }: { payload: string; fail?: boolean }) => {
+    if (fail) throw new Error("test.echo asked to fail");
+    await pool.query("INSERT INTO job_probe (payload) VALUES ($1)", [payload]);
+  };
+  registerWorker("test.echo", echoWorker, { retryLimit: 3, retryDelay: 1, retryBackoff: false, policy: "short" });
+  registerWorker("test.echo_standard", echoWorker, { retryLimit: 3, retryDelay: 1, retryBackoff: false });
 }
 
 app.use(

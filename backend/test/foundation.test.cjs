@@ -225,3 +225,20 @@ describe("logger", () => {
     }
   });
 });
+
+describe("database TLS settings", () => {
+  it("a remote database verifies the certificate when PG_CA_CERT is set", () => {
+    const { buildSsl } = require("../src/services/db");
+    const before = process.env.PG_CA_CERT;
+    process.env.PG_CA_CERT = "-----BEGIN CERTIFICATE-----" + String.fromCharCode(10) + "abc";
+    try {
+      const ssl = buildSsl("postgresql://u:p@db.example.com:5432/x");
+      assert.equal(ssl.rejectUnauthorized, true);
+      assert.ok(ssl.ca);
+      assert.equal(buildSsl("postgresql://u:p@localhost:5432/x"), false);
+    } finally {
+      if (before === undefined) delete process.env.PG_CA_CERT;
+      else process.env.PG_CA_CERT = before;
+    }
+  });
+});
