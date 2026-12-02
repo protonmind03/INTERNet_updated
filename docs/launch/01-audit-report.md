@@ -51,7 +51,7 @@ Severity: **Blocker** = cannot start the Lingayen beta with it. **Major** = must
 - No submission records which form revision it used (exceptions: `final_evaluations.form_snapshot`, consent version).
 - FM-15 contains two real people's names in its body (needs placeholders).
 - *Reproduce:* open Print forms as a trainee, print FM-AA-INT-13; header shows Rev. 0 01-Feb-2017.
-- *Fix:* Workstream A (template library, versioning, maker-checker, pinning). **Quick win before A ships:** correct the 7 constants now.
+- *Fix:* Workstream A (template library, versioning, maker-checker, pinning). **Quick win done 2026-12-02 (`ccc1e45`):** the 7 constants corrected and guarded by `backend/test/form-revisions.test.cjs`, which reads the official page headers. F-01 stays open (Blocker) until A lands: the 15 missing forms and versioning remain.
 
 **F-02 — Announcement audience builder lacks the Director's required targets and ignores scope.** *Verified.*
 - `Announcements.tsx:34-38`: only all students / all supervisors / both, optionally one company. No single trainee, department, program, college, or "currently on OJT".
