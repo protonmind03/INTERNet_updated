@@ -3,16 +3,54 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const test = require("node:test");
+const { test, before, after } = require("node:test");
 const { Client } = require("pg");
 
 const backendDir = path.join(__dirname, "..");
 const realMigrations = path.join(backendDir, "migrations");
 
+// These tests migrate and roll back, so they use their own database and
+// never touch the one the API and the other test files share.
+const dbName = `internet_ojt_migrations_${process.pid}`;
+const adminUrl = new URL(process.env.DATABASE_PUBLIC_URL);
+adminUrl.pathname = "/postgres";
+const testUrl = new URL(process.env.DATABASE_PUBLIC_URL);
+testUrl.pathname = `/${dbName}`;
+let baseDir;
+
+async function admin(sql) {
+  const client = new Client({ connectionString: adminUrl.toString() });
+  await client.connect();
+  try {
+    await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+
+before(async () => {
+  await admin(`CREATE DATABASE "${dbName}"`);
+  // Only the migrations that exist today (001-093), so "nothing to undo"
+  // stays true after later workstreams add 094 and up to backend/migrations.
+  baseDir = fs.mkdtempSync(path.join(os.tmpdir(), "migrations-base-"));
+  for (const file of fs.readdirSync(realMigrations)) {
+    if (/^\d+_.+\.sql$/.test(file) && Number(file.slice(0, 3)) <= 93) {
+      fs.copyFileSync(path.join(realMigrations, file), path.join(baseDir, file));
+    }
+  }
+  fs.mkdirSync(path.join(baseDir, "down"));
+  const result = npm("db:migrate", baseDir);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+after(async () => {
+  if (baseDir) fs.rmSync(baseDir, { recursive: true, force: true });
+  await admin(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+});
+
 function npm(args, migrationsDir) {
-  const env = { ...process.env };
-  if (migrationsDir) env.MIGRATIONS_DIR = migrationsDir;
-  else delete env.MIGRATIONS_DIR;
+  const env = { ...process.env, DATABASE_PUBLIC_URL: testUrl.toString() };
+  env.MIGRATIONS_DIR = migrationsDir;
   return spawnSync(`npm run -s ${args}`, {
     cwd: backendDir,
     env,
@@ -22,7 +60,7 @@ function npm(args, migrationsDir) {
 }
 
 async function withDb(fn) {
-  const client = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  const client = new Client({ connectionString: testUrl.toString() });
   await client.connect();
   try {
     return await fn(client);
@@ -38,8 +76,8 @@ const applied = (client) =>
 
 function makeProbeDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "migrations-"));
-  for (const file of fs.readdirSync(realMigrations)) {
-    if (/\.sql$/.test(file)) fs.copyFileSync(path.join(realMigrations, file), path.join(dir, file));
+  for (const file of fs.readdirSync(baseDir)) {
+    if (/\.sql$/.test(file)) fs.copyFileSync(path.join(baseDir, file), path.join(dir, file));
   }
   fs.writeFileSync(path.join(dir, "999_probe.sql"), "CREATE TABLE probe_rollback (id INT);\n");
   fs.mkdirSync(path.join(dir, "down"));
@@ -51,7 +89,7 @@ const writeProbeDown = (dir) =>
 
 test("rollback refuses below 093 and without a down file", async () => {
   const before = await withDb(applied);
-  const below = npm("db:rollback -- --to 092");
+  const below = npm("db:rollback -- --to 092", baseDir);
   assert.equal(below.status, 1);
   assert.match(below.stderr, /093/);
   assert.deepEqual(await withDb(applied), before);
@@ -101,7 +139,7 @@ test("up, down, up leaves the same schema", async () => {
 
 test("rollback to 093 with nothing to undo exits 0", async () => {
   const before = await withDb(applied);
-  const result = npm("db:rollback -- --to 093");
+  const result = npm("db:rollback -- --to 093", baseDir);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(await withDb(applied), before);
 });
