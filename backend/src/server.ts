@@ -8,6 +8,7 @@ import { logger } from "./services/logger";
 import { type QueryResult } from "pg";
 import http from "node:http";
 import { createPool } from "./services/db";
+import { startQueue, stopQueue, registerWorker, enqueue, listJobs } from "./jobs/queue";
 import { serverTimeouts } from "./services/httpTimeouts";
 import multer from "multer";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -10850,6 +10851,29 @@ if (process.env.ALLOW_TEST_WRITES === "true") {
   app.get("/api/__test/throw", () => {
     throw new Error('relation "secret_table" does not exist');
   });
+  // Job-queue tests: enqueue test.echo and read the queue back (jobs/queue.ts).
+  app.post("/api/__test/jobs/echo", async (req, res) => {
+    const { payload, fail, singletonKey } = req.body ?? {};
+    const id = await enqueue("test.echo", { payload: String(payload ?? ""), fail: fail === true }, {
+      singletonKey: typeof singletonKey === "string" ? singletonKey : undefined,
+    });
+    res.json({ id });
+  });
+  app.get("/api/__test/jobs", async (req, res) => {
+    const jobs = await listJobs({
+      state: typeof req.query.state === "string" ? req.query.state : undefined,
+      name: typeof req.query.name === "string" ? req.query.name : undefined,
+    });
+    res.json({ jobs });
+  });
+  registerWorker<{ payload: string; fail?: boolean }>(
+    "test.echo",
+    async ({ payload, fail }) => {
+      if (fail) throw new Error("test.echo asked to fail");
+      await pool.query("INSERT INTO job_probe (payload) VALUES ($1)", [payload]);
+    },
+    { retryLimit: 3, retryDelay: 1, retryBackoff: false }
+  );
 }
 
 app.use(
@@ -10958,6 +10982,12 @@ const onStartup = (error?: Error) => {
       `Server timezone: ${PH_TIME_ZONE}`
     );
     startPostgresNotificationListener(pool);
+    // The job queue starts after the migrations (npm start runs them first). If it is slow or fails,
+    // the API still serves; jobs just do not run until the next start.
+    void Promise.race([
+      startQueue(databaseUrl),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("job queue start timed out")), 10000).unref()),
+    ]).catch((err) => logger.error({ err }, "job queue did not start"));
     startDeadlineReminderScheduler(pool, createNotification);
     startTimeOutReminderScheduler(pool, createNotification);
     // The supervisor's evening summary of daily reports (services/supervisorDigest.ts).
@@ -10996,7 +11026,11 @@ function stopCleanly(signal: string): void {
   stopping = true;
   console.log(`${signal} received: finishing the requests in progress, then stopping.`);
   const finish = () => {
-    void pool.end().catch(() => undefined).finally(() => process.exit(0));
+    void stopQueue()
+      .catch((err) => logger.error({ err }, "job queue did not stop cleanly"))
+      .then(() => pool.end())
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
   };
   const deadline = setTimeout(() => {
     server.closeAllConnections?.();

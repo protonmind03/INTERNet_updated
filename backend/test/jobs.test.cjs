@@ -1,0 +1,71 @@
+const assert = require("node:assert/strict");
+const { after, before, describe, it } = require("node:test");
+const { Pool } = require("pg");
+const { jsonRequest } = require("./helpers.cjs");
+
+const enabled = process.env.ALLOW_TEST_WRITES === "true";
+const JSON_HEADERS = { "Content-Type": "application/json" };
+let pool;
+
+const echo = (body) =>
+  jsonRequest("/api/__test/jobs/echo", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+const jobs = async (query) => (await jsonRequest(`/api/__test/jobs?${query}`)).body.jobs;
+const until = async (check, ms = 10000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) return value;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+};
+const probeRows = async (payload) =>
+  (await pool.query("SELECT id FROM job_probe WHERE payload = $1", [payload])).rowCount;
+
+describe("job queue", { skip: !enabled && "set ALLOW_TEST_WRITES=true" }, () => {
+  before(async () => {
+    pool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL });
+    await pool.query("CREATE TABLE IF NOT EXISTS job_probe (id serial PRIMARY KEY, payload text)");
+  });
+  after(async () => {
+    await pool?.end();
+  });
+
+  it("a job runs once", async () => {
+    const payload = `once-${Date.now()}`;
+    const { response } = await echo({ payload });
+    assert.equal(response.status, 200);
+    await until(async () => (await probeRows(payload)) > 0, 5000);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(await probeRows(payload), 1);
+  });
+
+  it("a failing job is retried then dead-lettered", async () => {
+    const payload = `fail-${Date.now()}`;
+    const { body } = await echo({ payload, fail: true });
+    assert.ok(body.id);
+    const failed = await until(async () => {
+      const list = await jobs("state=failed&name=test.echo");
+      return list.find((j) => j.id === body.id);
+    }, 20000);
+    assert.ok(failed, "the job ends up failed");
+    assert.equal(failed.retryCount, 3);
+    const dead = await until(async () => {
+      const list = await jobs("name=test.echo.dead");
+      return list.find((j) => j.data?.payload === payload);
+    }, 10000);
+    assert.ok(dead, "a copy sits in the dead-letter queue");
+    assert.equal((await jobs("name=test.echo.dead")).filter((j) => j.data?.payload === payload).length, 1);
+    assert.equal(await probeRows(payload), 0);
+  });
+
+  it("a singleton key de-duplicates", async () => {
+    const payload = `single-${Date.now()}`;
+    const key = `key-${payload}`;
+    const [a, b] = await Promise.all([echo({ payload, singletonKey: key }), echo({ payload, singletonKey: key })]);
+    assert.equal([a.body.id, b.body.id].filter(Boolean).length, 1, "only one enqueue is accepted");
+    await until(async () => (await probeRows(payload)) > 0, 5000);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(await probeRows(payload), 1);
+  });
+});
