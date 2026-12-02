@@ -71,7 +71,7 @@ Severity: **Blocker** = cannot start the Lingayen beta with it. **Major** = must
 
 | ID | Finding | Evidence | Fix (workstream) |
 |---|---|---|---|
-| F-04 | **Global error handler answers 400 for every error and returns `error.message`** to the client: server faults look like user errors and internal text (e.g. SQL errors) can leak. | `server.ts:10887` *verified* | D: 500 + generic message + correlation ID; log detail server-side |
+| F-04 | **Fixed 2026-12-03 (foundation `f6934a8`, `7efb388`).** ~~Global error handler answers 400 for every error and returns `error.message`.~~ Now 500 + reference code (`x-request-id`), detail only in server logs, and logged database errors carry no values. | `server.ts:10887` *verified* | done |
 | F-05 | **Coordinator scope gaps.** Supervisor reassign moves *all* that supervisor's interns, including out-of-scope ones; supervisors, companies, company-records and HTE MOA/status/screening routes are unscoped; any coordinator can look up any student's email and message them; announcements unscoped. | `extensions.ts:1426-1447`, `messages.ts:101,190` *verified*; `server.ts:6852`, `extensions.ts:1327,1847`, `htes.ts:96-291` | B: permission matrix as data, scope enforced in one query layer; IDOR test per route |
 | F-06 | **Scope fails open:** a coordinator with no `coordinator_scopes` rows sees every student. | `coordinatorScope.ts:52` *verified* | B: explicit "campus-wide" scope; empty = nothing |
 | F-07 | **Scope is opt-in per route** (`SCOPED_RECORDS` / `PERSON_ROUTES` maps); any new route is unscoped by default. | `coordinatorScope.ts:82-106` | B/C: scope applied by the query builder, not remembered per route |
@@ -80,7 +80,7 @@ Severity: **Blocker** = cannot start the Lingayen beta with it. **Major** = must
 | F-10 | **No campus dimension.** Campus exists only as `institution_profile.campus_name` and inside staff ID strings; program codes are unique system-wide and would collide across campuses. | M/068:28, M/037:63 | B (campus FK everywhere now; UI later) |
 | F-11 | **Uploading a new MOA deletes the old file**: no archive of signed agreements. | `htes.ts:260` *verified* | A (document versions + backup) |
 | F-12 | **Audit log not enforced append-only** (no trigger / REVOKE). | M/019 *verified* | D: trigger blocking UPDATE/DELETE + hash chain |
-| F-13 | **DB pool unconfigured**: no `max`, idle/connection timeouts or `statement_timeout`; no request timeouts; TLS certificate verification off for remote DB. | `server.ts:295-299` *verified* | D |
+| F-13 | **Fixed 2026-12-03 (foundation `6be6255`, `e1b2e69`).** Pool max 20 (`PG_POOL_MAX`), idle 30 s, connect 5 s, statement 15 s, query 20 s; HTTP request 300 s (slow phone uploads), headers 60 s, keep-alive 65 s. **Remote TLS is verified only when `PG_CA_CERT` is set**: set it on Railway (go-live step). | `services/db.ts`, `services/httpTimeouts.ts` | done; env var to set |
 | F-14 | **Unbounded list endpoints** (~20), e.g. `/api/coordinator/monitoring`, `/performance`, `/report`, `/company-records`, `/api/admin/accounts`, `/api/supervisor/:id/interns`. | filter sweep §5 | C/D: pagination everywhere |
 | F-15 | **No MFA for admins or the Director**; no impersonation (needed for support, with audit). | `passkeys.ts` (trainee-only) | D |
 | F-16 | **Submissions are not pinned to a template version** (in-flight safety). | sweep A | A5 |
@@ -189,6 +189,7 @@ Additional findings from this run:
 | F-34 | Minor | Landing page perf 84: 640 ms total blocking time. |
 | F-35 | Minor | "Browser errors were logged to the console" on 4 of 5 audited screens: to be identified (likely failed requests in the test setup, possibly real). |
 | F-36 | Minor | Coordinator Dashboard: "ARIA roles on incompatible elements" (a11y 99). |
+| F-37 | Minor | **Tests that depend on the clock.** `e2e/tests/pictures.spec.ts` `freshStudent()` times in at "now − 60 min"; between 00:00 and 01:00 Manila (16:00–17:00 UTC, when CI could run) that is yesterday, so 3 journeys fail (seen 2026-12-03 00:13 Manila, `evidence/foundation-midnight-run/playwright.log`); an API time-in test answered `TOO_EARLY` in the same hour. Fix: create the time-in at a fixed Manila time of the test's own day. Owner: the next plan that touches e2e (B Task 6). |
 
 ---
 

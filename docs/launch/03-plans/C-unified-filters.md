@@ -32,6 +32,12 @@
 
 ---
 
+### Carried from the foundation review (do in Task 1, whichever of A or C starts first)
+
+- `withStatementTimeout` (`backend/src/services/db.ts`) is still capped by the pool's driver `query_timeout` (20 s): pass a per-query `query_timeout` of `ms + 5000` inside it, and on a failed ROLLBACK release the client with the error (`client.release(err)`). Test: a `pg_sleep(21)` inside `withStatementTimeout(pool, 30000, …)` succeeds.
+- `tryEnqueue` must throw on programmer errors (a `singletonKey` on a `standard` queue, an unknown queue) and only swallow runtime send failures: move the policy check before its `try`.
+- `facts.refresh` needs policy `"short"` for its `singletonKey: 'facts'` to de-duplicate (`registerWorker(..., { policy: "short" })`).
+
 ### Task 1: `trainee_facts` and indexes (108, 109)
 
 **Files:**

@@ -1,0 +1,13 @@
+commit e5d4cec 2026-12-02T17:01:32Z TZ=UTC fresh-db
+lint exit=0 secs=1
+route-tests exit=0 secs=1
+architecture exit=0 secs=2
+migrate exit=0 secs=2
+rollback-to-093 exit=0 secs=1
+migrate-again exit=0 secs=1
+seed exit=0 secs=2
+api-tests exit=0 secs=93
+frontend-lint exit=0 secs=29
+frontend-build exit=0 secs=28
+playwright exit=0 secs=745
+DONE

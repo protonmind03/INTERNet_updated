@@ -1,0 +1,6 @@
+
+> backend@1.0.0 db:rollback
+> tsx src/scripts/rollback.ts --to 093
+
+◇ injected env (0) from .env
+Nothing to roll back above 93.

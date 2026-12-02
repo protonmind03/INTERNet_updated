@@ -85,6 +85,10 @@
 - [ ] **Step 1: Failing tests** `uploader cannot approve (403)`, `coordinator cannot approve (403)`, `director approves with exact typed text`, `wrong typed text → 400`, `admin approves only when no director is active and it is flagged`, `publish archives the previous version`, `concurrent publish → one published, other 409`, `preview fills only fixture data and lists unknown sources`, `effective date in the past publishes now`, `scheduled version publishes when due`, `removed field in use blocks publish without mapping`, `rollback re-publishes the previous version and is audited`, every transition writes `audit_log`.
 - [ ] **Step 2–5:** Implement, run → PASS, commit `Template lifecycle with Director approval`.
 
+### Carried from the foundation review
+
+If Plan C has not landed first, do its "Carried from the foundation review" items (C plan, before its Task 1) at the start of this task: the purge and render jobs need `withStatementTimeout` to really exceed 20 s, and `tryEnqueue` to throw on misuse.
+
 ### Task 5: Backup, retention, purge, restore
 
 **Files:**

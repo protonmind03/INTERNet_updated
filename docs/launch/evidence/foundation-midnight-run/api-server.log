@@ -1,0 +1,19 @@
+◇ injected env (0) from .env
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DATABASE_PUBLIC_URL exists: true
+Durable file storage is not configured; uploaded files currently use local disk.
+Backend running on port 5055
+Server timezone: Asia/Manila
+{"level":30,"time":1796228031736,"pid":38060,"hostname":"MSI","msg":"job queue started"}
+{"level":50,"time":1796228035725,"pid":38060,"hostname":"MSI","err":{"type":"Error","message":"relation \"secret_table\" does not exist","stack":"Error: relation \"secret_table\" does not exist\n    at <anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\server.ts:10853:11)\n    at Layer.handleRequest (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\lib\\layer.js:152:17)\n    at next (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\lib\\route.js:157:13)\n    at Route.dispatch (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\lib\\route.js:117:3)\n    at handle (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\index.js:435:11)\n    at Layer.handleRequest (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\lib\\layer.js:152:17)\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\index.js:295:15\n    at processParams (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\index.js:582:12)\n    at next (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\router\\index.js:291:5)\n    at <anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\server.ts:478:12)"},"reqId":"6f098435-9bf7-4399-b07e-410a7ac4c0e1","msg":"unhandled request error"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+{"level":50,"time":1796228042530,"pid":38060,"hostname":"MSI","err":{"type":"Error","message":"The job queue refused a job for \"test.nowhere\" (does the queue exist?).","stack":"Error: The job queue refused a job for \"test.nowhere\" (does the queue exist?).\n    at enqueue (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\jobs\\queue.ts:123:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async <anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\server.ts:10858:16)"},"reqId":"54f6699b-4629-4a74-b338-4fea65ff59da","msg":"unhandled request error"}
