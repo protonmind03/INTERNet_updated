@@ -1,0 +1,10 @@
+
+> internet-e2e@1.0.0 lighthouse
+> node lighthouse/run-lighthouse.mjs
+
+Landing page             perf 84  a11y 100  bp 100  seo 100  LCP 0.9 s  CLS 0.001  TBT 640 ms
+Trainee door (sign-in)   perf 98  a11y 100  bp 96  seo 100  LCP 1.6 s  CLS 0  TBT 170 ms
+Student: Today           perf 92  a11y 100  bp 96  seo 100  LCP 2.3 s  CLS 0  TBT 290 ms
+Supervisor: Review       perf 88  a11y 100  bp 96  seo 100  LCP 2.0 s  CLS 0.15  TBT 260 ms
+Coordinator: Dashboard   perf 93  a11y 99  bp 96  seo 100  LCP 1.8 s  CLS 0.072  TBT 260 ms
+Reports written to C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\lighthouse-reports

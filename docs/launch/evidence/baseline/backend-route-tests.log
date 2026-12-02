@@ -1,0 +1,5 @@
+
+> backend@1.0.0 check:route-tests
+> tsx src/scripts/check-route-tests.ts
+
+All 348 routes are named by a test.

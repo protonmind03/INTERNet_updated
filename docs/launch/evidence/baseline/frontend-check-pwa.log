@@ -1,0 +1,5 @@
+
+> my-pwa@0.0.0 check:pwa
+> node scripts/check-pwa.mjs
+
+PWA check of dist: 198 passed, 0 failed.

@@ -1,0 +1,5 @@
+
+> backend@1.0.0 lint
+> tsx src/scripts/lint-time-zone.ts
+
+Every date the backend formats names its time zone.

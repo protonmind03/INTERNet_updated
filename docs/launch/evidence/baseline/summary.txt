@@ -1,0 +1,22 @@
+commit f5e29ad date 2026-12-02T14:26:06Z TZ=UTC fresh-db
+backend-lint exit=0 secs=2
+backend-route-tests exit=0 secs=1
+backend-architecture exit=0 secs=1
+backend-migrate exit=0 secs=3
+backend-seed exit=0 secs=3
+backend-test exit=1 secs=2
+frontend-lint exit=0 secs=41
+frontend-build exit=0 secs=38
+frontend-check-pwa exit=0 secs=1
+DONE
+--- rerun with a 32+ char JWT_SECRET
+commit f5e29ad date 2026-12-02T14:30:05Z TZ=UTC fresh-db
+backend-migrate exit=0 secs=2
+backend-seed exit=0 secs=3
+backend-test exit=0 secs=103
+DONE
+--- e2e (CI=1, bundled Chromium) + lighthouse 2026-12-02T14:37:43Z
+e2e-site-build exit=0 secs=29
+e2e-playwright exit=0 secs=783
+e2e-lighthouse exit=0 secs=209
+DONE-E2E

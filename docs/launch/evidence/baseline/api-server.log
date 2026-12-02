@@ -1,0 +1,82 @@
+◇ injected env (0) from .env
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DATABASE_PUBLIC_URL exists: true
+Durable file storage is not configured; uploaded files currently use local disk.
+Backend running on port 5055
+Server timezone: Asia/Manila
+SERVER ERROR: Error: Only JPG, JPEG, PNG, PDF, DOC, and DOCX files are allowed.
+    at fileFilter (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\server.ts:1788:9)
+    at wrappedFileFilter (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\index.js:134:7)
+    at Multipart.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:358:7)
+    at Multipart.emit (node:events:509:20)
+    at HeaderParser.cb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:358:14)
+    at HeaderParser.push (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:162:20)
+    at SBMH.ssCb [as _cb] (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:394:37)
+    at feed (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\streamsearch\lib\sbmh.js:248:10)
+    at SBMH.push (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\streamsearch\lib\sbmh.js:104:16)
+    at Multipart._write (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:567:19) {
+  storageErrors: []
+}
+SERVER ERROR: Error: That file is not a real JPG file. Choose the original file and try again.
+    at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\server.ts:1856:15)
+    at AsyncResource.runInAsyncScope (node:async_hooks:226:14)
+    at next (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:78:16)
+    at done (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:182:7)
+    at indicateDone (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:186:68)
+    at Multipart.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:449:7)
+    at Multipart.emit (node:events:509:20)
+    at emitCloseNT (node:internal/streams/destroy:148:10)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+SERVER ERROR: Error: That file is not a real JPG file. Choose the original file and try again.
+    at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\server.ts:1856:15)
+    at AsyncResource.runInAsyncScope (node:async_hooks:226:14)
+    at next (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:78:16)
+    at done (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:182:7)
+    at indicateDone (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:186:68)
+    at Multipart.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:449:7)
+    at Multipart.emit (node:events:509:20)
+    at emitCloseNT (node:internal/streams/destroy:148:10)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+SERVER ERROR: Error: That file is not a real PDF file. Choose the original file and try again.
+    at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\server.ts:1856:15)
+    at AsyncResource.runInAsyncScope (node:async_hooks:226:14)
+    at next (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:78:16)
+    at done (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:182:7)
+    at indicateDone (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:186:68)
+    at Multipart.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:449:7)
+    at Multipart.emit (node:events:509:20)
+    at emitCloseNT (node:internal/streams/destroy:148:10)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+SERVER ERROR: Error: That file is not a real DOCX file. Choose the original file and try again.
+    at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\server.ts:1856:15)
+    at AsyncResource.runInAsyncScope (node:async_hooks:226:14)
+    at next (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:78:16)
+    at done (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:182:7)
+    at indicateDone (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:186:68)
+    at Multipart.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:449:7)
+    at Multipart.emit (node:events:509:20)
+    at emitCloseNT (node:internal/streams/destroy:148:10)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+CLIENT ERROR: {"message":"Test crash report","stack":"","route":"/test","version":"test"}
+SERVER ERROR: Error: Only JPG, JPEG, PNG, PDF, DOC, and DOCX files are allowed.
+    at fileFilter (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\server.ts:1788:9)
+    at wrappedFileFilter (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\index.js:134:7)
+    at Multipart.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\multer\lib\make-middleware.js:358:7)
+    at Multipart.emit (node:events:509:20)
+    at HeaderParser.cb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:358:14)
+    at HeaderParser.push (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:162:20)
+    at SBMH.ssCb [as _cb] (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:394:37)
+    at feed (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\streamsearch\lib\sbmh.js:219:14)
+    at SBMH.push (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\streamsearch\lib\sbmh.js:104:16)
+    at Multipart._write (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\busboy\lib\types\multipart.js:567:19) {
+  storageErrors: []
+}
