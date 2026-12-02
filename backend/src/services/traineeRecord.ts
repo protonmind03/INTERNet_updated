@@ -10,7 +10,7 @@
 |
 */
 
-/** The seven statements of the Student-Intern's Feedback Form (PSU FM-AA-INT-20, Rev. 0), in order. */
+/** The seven statements of the Student-Intern's Feedback Form (PSU FM-AA-INT-20, Rev. 1, 14-Oct-2024), in order. */
 export const FEEDBACK_CRITERIA = [
   { key: "aligned", text: "My training is aligned with my field of specialization." },
   { key: "challenging", text: "My training is challenging." },
