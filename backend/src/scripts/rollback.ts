@@ -89,8 +89,10 @@ async function rollback() {
   }
 }
 
-rollback().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
-  if (error instanceof Error && error.cause) console.error(error.cause);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  rollback().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    if (error instanceof Error && error.cause) console.error(error.cause);
+    process.exitCode = 1;
+  });
+}

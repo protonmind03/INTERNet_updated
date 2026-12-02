@@ -29,6 +29,7 @@ async function admin(sql) {
 }
 
 before(async () => {
+  await admin(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
   await admin(`CREATE DATABASE "${dbName}"`);
   // Only the migrations that exist today (001-093), so "nothing to undo"
   // stays true after later workstreams add 094 and up to backend/migrations.
