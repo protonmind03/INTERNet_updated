@@ -1,0 +1,117 @@
+# Permission matrix (generated)
+
+Written by `npm run docs:permissions` (backend) from `backend/src/auth/permissions.ts`. Do not edit by hand.
+Design: `docs/launch/02-design/B-roles-scope-org.md` §5. Tests: `backend/test/permissions.test.cjs` (one per cell).
+
+Scopes: own (the person's own record), supervised (a supervisor's trainees), section (an Instructor's sections),
+grant (a coordinator's live role grants), system (everything; for templates, the published library). Anything not listed is none.
+
+## Matrix
+
+| Resource | student | supervisor | instructor | coordinator | director | admin |
+|---|---|---|---|---|---|---|
+| trainee profile | read, update (own) | read (supervised) | read (section) | read, update (grant) | read (system) | none |
+| attendance / DTR | create, read (own) | read, approve (supervised) | read (section) | read, update (grant) | read (system) | none |
+| journals, weekly reports | create, read (own) | read, update (supervised) | read, approve (section) | read (grant) | read (system) | none |
+| evaluation (FM-13) | read (own) | create, sign, read (supervised) | read (section) | read (grant) | read (system) | none |
+| deployment | read (own) | read (supervised) | read (section) | create, update, read (grant) | read (system) | none |
+| company, department | read (own) | read, update (own) | read (section) | create, update, read (grant) | read (system) | none |
+| supervisor profile | read (own) | update, read (own) | read (section) | read, verify (grant) | read (system) | none |
+| announcement / message | read, send (own) | send (supervised); read (own) | send (section) | send, read (grant) | send (system) | send (system) |
+| form template | read (system) | read (system) | read (system) | read (system); acknowledge (grant) | approve, read (system) | create, update, read (system) |
+| audit log | none | none | none | read (grant) | read (system) | read (system) |
+| accounts | none | none | none | create (grant) | create (system) | read, create, update (system) |
+
+## Notes on rules
+
+The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;
+transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;
+all account ops = read, create, update.
+
+| Role | Resource | Action | Scope | Note |
+|---|---|---|---|---|
+| coordinator | attendance / DTR | update | grant | override |
+| supervisor | journals, weekly reports | update | supervised | note |
+| instructor | journals, weekly reports | approve | section | review |
+| supervisor | evaluation (FM-13) | sign | supervised | needs can_sign and position |
+| supervisor | evaluation (FM-13) | read | supervised | implied: a role that writes it reads it in the same scope |
+| coordinator | deployment | update | grant | update and transfer |
+| coordinator | deployment | read | grant | implied: a role that writes it reads it in the same scope |
+| student | company, department | read | own | own company |
+| supervisor | company, department | read | own | own company profile |
+| supervisor | company, department | update | own | own company profile |
+| instructor | company, department | read | section | companies of the section |
+| coordinator | company, department | create | grant | the grant's campus |
+| coordinator | company, department | update | grant | the grant's campus |
+| coordinator | company, department | read | grant | implied: a role that writes it reads it in the same scope |
+| student | supervisor profile | read | own | own supervisor |
+| supervisor | supervisor profile | read | own | implied: a role that writes it reads it in the same scope |
+| instructor | supervisor profile | read | section | the section's supervisors |
+| student | announcement / message | send | own | messages to their own supervisor and the coordinators (routes/messages.ts); not in the design table's words |
+| supervisor | announcement / message | read | own | what is addressed to them |
+| coordinator | announcement / message | read | grant | implied: a role that writes it reads it in the same scope |
+| admin | announcement / message | send | system | system notices |
+| student | form template | read | system | published |
+| supervisor | form template | read | system | published |
+| instructor | form template | read | system | published |
+| coordinator | form template | read | system | published |
+| director | form template | approve | system | D-03 |
+| director | form template | read | system | implied: a role that writes it reads it in the same scope |
+| admin | form template | create | system | upload, draft |
+| admin | form template | update | system | draft, publish after approval |
+| admin | form template | read | system | implied: a role that writes it reads it in the same scope |
+| coordinator | accounts | create | grant | students and supervisors |
+| director | accounts | create | system | coordinators and instructors |
+| admin | accounts | read | system | all account ops |
+| admin | accounts | create | system | all account ops |
+| admin | accounts | update | system | all account ops |
+
+## Routes
+
+A representative route for every cell the API reaches today, and the routes Plan B adds.
+
+| Route | Cell | For some roles |
+|---|---|---|
+| `GET /api/students/:studentId/profile` | trainee.read |  |
+| `PUT /api/students/:studentId/profile` | trainee.update |  |
+| `GET /api/student/:studentId` | trainee.read |  |
+| `GET /api/coordinator/students` | trainee.read |  |
+| `GET /api/coordinator/students/:studentId/overview` | trainee.read |  |
+| `PUT /api/coordinator/students/:studentId` | trainee.update |  |
+| `POST /api/absences` | attendance.create |  |
+| `GET /api/attendance/:studentId` | attendance.read |  |
+| `GET /api/time-record/:studentId/header` | attendance.read |  |
+| `PATCH /api/attendance/:id/status` | attendance.approve | coordinator: attendance.update |
+| `PUT /api/journals/student/:studentId/:weekStart` | journal.create |  |
+| `GET /api/journals/student/:studentId` | journal.read |  |
+| `GET /api/students/:studentId/daily-reports` | journal.read |  |
+| `PATCH /api/journals/:id/review` | journal.update |  |
+| `GET /api/final-evaluations/:studentId` | evaluation.read |  |
+| `PUT /api/final-evaluations/:studentId` | evaluation.create |  |
+| `GET /api/company/:studentId` | deployment.read |  |
+| `GET /api/supervisor/:supervisorId/interns` | deployment.read |  |
+| `GET /api/coordinator/clearance` | deployment.read |  |
+| `POST /api/coordinator/students/:studentId/assign-company` | deployment.create |  |
+| `POST /api/coordinator/supervisors/:supervisorId/reassign` | deployment.update |  |
+| `GET /api/students/:studentId/geofence` | company.read |  |
+| `GET /api/coordinator/companies` | company.read |  |
+| `GET /api/coordinator/company-records` | company.read |  |
+| `GET /api/coordinator/company-records/:id/page` | company.read |  |
+| `POST /api/coordinator/company-records` | company.create |  |
+| `POST /api/coordinator/company-records/:id/screenings` | company.update |  |
+| `GET /api/supervisors/:supervisorId/profile` | supervisorProfile.read |  |
+| `PUT /api/supervisors/:supervisorId/profile` | supervisorProfile.update |  |
+| `GET /api/coordinator/supervisors` | supervisorProfile.read |  |
+| `GET /api/coordinator/supervisors/:supervisorId/page` | supervisorProfile.read |  |
+| `PATCH /api/coordinator/supervisors/:supervisorId/status` | supervisorProfile.verify |  |
+| `GET /api/messages/recipient/:role/:id` | supervisorProfile.read | supervisor: trainee.read; coordinator: trainee.read |
+| `GET /api/announcements` | announcement.read |  |
+| `POST /api/messages` | announcement.send |  |
+| `GET /api/coordinator/announcements` | announcement.read |  |
+| `POST /api/coordinator/announcements` | announcement.send |  |
+| `PUT /api/admin/notice` | announcement.send |  |
+| `GET /api/coordinator/audit` | audit.read |  |
+| `POST /api/coordinator/students` | account.create |  |
+| `GET /api/admin/accounts` | account.read |  |
+| `POST /api/admin/accounts` | account.create |  |
+| `POST /api/admin/accounts/:role/:id` | account.update |  |

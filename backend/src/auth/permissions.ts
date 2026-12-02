@@ -1,0 +1,370 @@
+import type { RequestHandler } from "express";
+import { Forbidden } from "../services/httpError";
+
+/*
+|--------------------------------------------------------------------------
+| WHO MAY DO WHAT, AS DATA (Plan B Task 3, design B §5)
+|--------------------------------------------------------------------------
+|
+| RULES is the permission matrix: one row per (role, resource, action) a
+| role may do, with the scope it may do it in. Anything not in RULES is
+| 'none'. The scope says which records (auth/scope.ts works them out):
+|
+|   own         the person's own record (a trainee's, a supervisor's)
+|   supervised  the trainees a supervisor supervises
+|   section     the sections an Instructor teaches (Task 6)
+|   grant       the coordinator's live role grants
+|   system      everything (a system grant), or, for form templates, the
+|               published library everyone reads
+|
+| Words of the design table that are not actions here, and the action each
+| one is: "note" a journal = update; "review" a journal = approve;
+| "override" attendance = update; "transfer" a deployment = update;
+| "upload/draft" a template = create/update, "publish after approval" =
+| update; "all account ops" = read/create/update; "account ops only" on a
+| supervisor profile = the account rows, not the profile.
+|
+| A few rows are not in the design table's words but follow from it; each
+| says so in `note` (a role that writes a record reads it in the same
+| scope, and the messages a trainee writes to their own supervisor).
+|
+| ROUTE_PERMISSIONS names the cell each route serves, "METHOD /path" as
+| Express registers it. A route shared by roles that mean different cells
+| by it says so per role (byRole). It names a representative route for
+| every cell and the routes Plan B adds; Task 5's check requires every
+| route to be here or in scope-allowlist.json with a reason.
+|
+| docs/launch/02-design/permission-matrix.md is written from this file
+| (npm run docs:permissions).
+|
+*/
+
+export const ROLES = ["student", "supervisor", "instructor", "coordinator", "director", "admin"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const RESOURCES = [
+  "trainee",
+  "attendance",
+  "journal",
+  "evaluation",
+  "deployment",
+  "company",
+  "supervisorProfile",
+  "announcement",
+  "template",
+  "audit",
+  "account",
+] as const;
+export type Resource = (typeof RESOURCES)[number];
+
+export const ACTIONS = ["read", "create", "update", "approve", "send", "sign", "verify", "acknowledge"] as const;
+export type Action = (typeof ACTIONS)[number];
+
+export type RuleScope = "own" | "supervised" | "section" | "grant" | "system";
+export type Rule = { role: Role; resource: Resource; action: Action; scope: RuleScope | "none"; note?: string };
+
+const WRITES_IMPLY_READ = "implied: a role that writes it reads it in the same scope";
+
+export const RULES: readonly Rule[] = Object.freeze([
+  // trainee profile
+  { role: "student", resource: "trainee", action: "read", scope: "own" },
+  { role: "student", resource: "trainee", action: "update", scope: "own" },
+  { role: "supervisor", resource: "trainee", action: "read", scope: "supervised" },
+  { role: "instructor", resource: "trainee", action: "read", scope: "section" },
+  { role: "coordinator", resource: "trainee", action: "read", scope: "grant" },
+  { role: "coordinator", resource: "trainee", action: "update", scope: "grant" },
+  { role: "director", resource: "trainee", action: "read", scope: "system" },
+
+  // attendance / DTR
+  { role: "student", resource: "attendance", action: "create", scope: "own" },
+  { role: "student", resource: "attendance", action: "read", scope: "own" },
+  { role: "supervisor", resource: "attendance", action: "read", scope: "supervised" },
+  { role: "supervisor", resource: "attendance", action: "approve", scope: "supervised" },
+  { role: "instructor", resource: "attendance", action: "read", scope: "section" },
+  { role: "coordinator", resource: "attendance", action: "read", scope: "grant" },
+  { role: "coordinator", resource: "attendance", action: "update", scope: "grant", note: "override" },
+  { role: "director", resource: "attendance", action: "read", scope: "system" },
+
+  // journals, weekly reports
+  { role: "student", resource: "journal", action: "create", scope: "own" },
+  { role: "student", resource: "journal", action: "read", scope: "own" },
+  { role: "supervisor", resource: "journal", action: "read", scope: "supervised" },
+  { role: "supervisor", resource: "journal", action: "update", scope: "supervised", note: "note" },
+  { role: "instructor", resource: "journal", action: "read", scope: "section" },
+  { role: "instructor", resource: "journal", action: "approve", scope: "section", note: "review" },
+  { role: "coordinator", resource: "journal", action: "read", scope: "grant" },
+  { role: "director", resource: "journal", action: "read", scope: "system" },
+
+  // evaluation (FM-13)
+  { role: "student", resource: "evaluation", action: "read", scope: "own" },
+  { role: "supervisor", resource: "evaluation", action: "create", scope: "supervised" },
+  { role: "supervisor", resource: "evaluation", action: "sign", scope: "supervised", note: "needs can_sign and position" },
+  { role: "supervisor", resource: "evaluation", action: "read", scope: "supervised", note: WRITES_IMPLY_READ },
+  { role: "instructor", resource: "evaluation", action: "read", scope: "section" },
+  { role: "coordinator", resource: "evaluation", action: "read", scope: "grant" },
+  { role: "director", resource: "evaluation", action: "read", scope: "system" },
+
+  // deployment
+  { role: "student", resource: "deployment", action: "read", scope: "own" },
+  { role: "supervisor", resource: "deployment", action: "read", scope: "supervised" },
+  { role: "instructor", resource: "deployment", action: "read", scope: "section" },
+  { role: "coordinator", resource: "deployment", action: "create", scope: "grant" },
+  { role: "coordinator", resource: "deployment", action: "update", scope: "grant", note: "update and transfer" },
+  { role: "coordinator", resource: "deployment", action: "read", scope: "grant", note: WRITES_IMPLY_READ },
+  { role: "director", resource: "deployment", action: "read", scope: "system" },
+
+  // company, department
+  { role: "student", resource: "company", action: "read", scope: "own", note: "own company" },
+  { role: "supervisor", resource: "company", action: "read", scope: "own", note: "own company profile" },
+  { role: "supervisor", resource: "company", action: "update", scope: "own", note: "own company profile" },
+  { role: "instructor", resource: "company", action: "read", scope: "section", note: "companies of the section" },
+  { role: "coordinator", resource: "company", action: "create", scope: "grant", note: "the grant's campus" },
+  { role: "coordinator", resource: "company", action: "update", scope: "grant", note: "the grant's campus" },
+  { role: "coordinator", resource: "company", action: "read", scope: "grant", note: WRITES_IMPLY_READ },
+  { role: "director", resource: "company", action: "read", scope: "system" },
+
+  // supervisor profile
+  { role: "student", resource: "supervisorProfile", action: "read", scope: "own", note: "own supervisor" },
+  { role: "supervisor", resource: "supervisorProfile", action: "update", scope: "own" },
+  { role: "supervisor", resource: "supervisorProfile", action: "read", scope: "own", note: WRITES_IMPLY_READ },
+  { role: "instructor", resource: "supervisorProfile", action: "read", scope: "section", note: "the section's supervisors" },
+  { role: "coordinator", resource: "supervisorProfile", action: "read", scope: "grant" },
+  { role: "coordinator", resource: "supervisorProfile", action: "verify", scope: "grant" },
+  { role: "director", resource: "supervisorProfile", action: "read", scope: "system" },
+
+  // announcement / message
+  { role: "student", resource: "announcement", action: "read", scope: "own" },
+  {
+    role: "student",
+    resource: "announcement",
+    action: "send",
+    scope: "own",
+    note: "messages to their own supervisor and the coordinators (routes/messages.ts); not in the design table's words",
+  },
+  { role: "supervisor", resource: "announcement", action: "send", scope: "supervised" },
+  { role: "supervisor", resource: "announcement", action: "read", scope: "own", note: "what is addressed to them" },
+  { role: "instructor", resource: "announcement", action: "send", scope: "section" },
+  { role: "coordinator", resource: "announcement", action: "send", scope: "grant" },
+  { role: "coordinator", resource: "announcement", action: "read", scope: "grant", note: WRITES_IMPLY_READ },
+  { role: "director", resource: "announcement", action: "send", scope: "system" },
+  { role: "admin", resource: "announcement", action: "send", scope: "system", note: "system notices" },
+
+  // form template (Plan A)
+  { role: "student", resource: "template", action: "read", scope: "system", note: "published" },
+  { role: "supervisor", resource: "template", action: "read", scope: "system", note: "published" },
+  { role: "instructor", resource: "template", action: "read", scope: "system", note: "published" },
+  { role: "coordinator", resource: "template", action: "read", scope: "system", note: "published" },
+  { role: "coordinator", resource: "template", action: "acknowledge", scope: "grant" },
+  { role: "director", resource: "template", action: "approve", scope: "system", note: "D-03" },
+  { role: "director", resource: "template", action: "read", scope: "system", note: WRITES_IMPLY_READ },
+  { role: "admin", resource: "template", action: "create", scope: "system", note: "upload, draft" },
+  { role: "admin", resource: "template", action: "update", scope: "system", note: "draft, publish after approval" },
+  { role: "admin", resource: "template", action: "read", scope: "system", note: WRITES_IMPLY_READ },
+
+  // audit log
+  { role: "coordinator", resource: "audit", action: "read", scope: "grant" },
+  { role: "director", resource: "audit", action: "read", scope: "system" },
+  { role: "admin", resource: "audit", action: "read", scope: "system" },
+
+  // accounts
+  { role: "coordinator", resource: "account", action: "create", scope: "grant", note: "students and supervisors" },
+  { role: "director", resource: "account", action: "create", scope: "system", note: "coordinators and instructors" },
+  { role: "admin", resource: "account", action: "read", scope: "system", note: "all account ops" },
+  { role: "admin", resource: "account", action: "create", scope: "system", note: "all account ops" },
+  { role: "admin", resource: "account", action: "update", scope: "system", note: "all account ops" },
+] satisfies Rule[]);
+
+const RULE_INDEX = new Map(RULES.map((rule) => [`${rule.role} ${rule.resource} ${rule.action}`, rule.scope]));
+
+/** The scope `role` may do `action` on `resource` in, or 'none'. */
+export function can(role: string, resource: string, action: string): RuleScope | "none" {
+  return RULE_INDEX.get(`${role} ${resource} ${action}`) ?? "none";
+}
+
+export type Permission = { resource: Resource; action: Action };
+export type RoutePermission = Permission & { byRole?: Partial<Record<Role, Permission>> };
+
+/*
+| The routes, by the cell they serve. A representative route for every cell
+| the API can reach today; Task 5 adds the rest.
+*/
+export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
+  // trainee profile
+  "GET /api/students/:studentId/profile": { resource: "trainee", action: "read" },
+  "PUT /api/students/:studentId/profile": { resource: "trainee", action: "update" },
+  "GET /api/student/:studentId": { resource: "trainee", action: "read" },
+  "GET /api/coordinator/students": { resource: "trainee", action: "read" },
+  "GET /api/coordinator/students/:studentId/overview": { resource: "trainee", action: "read" },
+  "PUT /api/coordinator/students/:studentId": { resource: "trainee", action: "update" },
+
+  // attendance
+  "POST /api/absences": { resource: "attendance", action: "create" },
+  "GET /api/attendance/:studentId": { resource: "attendance", action: "read" },
+  "GET /api/time-record/:studentId/header": { resource: "attendance", action: "read" },
+  "PATCH /api/attendance/:id/status": {
+    resource: "attendance",
+    action: "approve",
+    byRole: { coordinator: { resource: "attendance", action: "update" } },
+  },
+
+  // journals, weekly reports
+  "PUT /api/journals/student/:studentId/:weekStart": { resource: "journal", action: "create" },
+  "GET /api/journals/student/:studentId": { resource: "journal", action: "read" },
+  "GET /api/students/:studentId/daily-reports": { resource: "journal", action: "read" },
+  "PATCH /api/journals/:id/review": { resource: "journal", action: "update" },
+
+  // evaluation (FM-13)
+  "GET /api/final-evaluations/:studentId": { resource: "evaluation", action: "read" },
+  "PUT /api/final-evaluations/:studentId": { resource: "evaluation", action: "create" },
+
+  // deployment
+  "GET /api/company/:studentId": { resource: "deployment", action: "read" },
+  "GET /api/supervisor/:supervisorId/interns": { resource: "deployment", action: "read" },
+  "GET /api/coordinator/clearance": { resource: "deployment", action: "read" },
+  "POST /api/coordinator/students/:studentId/assign-company": { resource: "deployment", action: "create" },
+  "POST /api/coordinator/supervisors/:supervisorId/reassign": { resource: "deployment", action: "update" },
+
+  // company
+  "GET /api/students/:studentId/geofence": { resource: "company", action: "read" },
+  "GET /api/coordinator/companies": { resource: "company", action: "read" },
+  "GET /api/coordinator/company-records": { resource: "company", action: "read" },
+  "GET /api/coordinator/company-records/:id/page": { resource: "company", action: "read" },
+  "POST /api/coordinator/company-records": { resource: "company", action: "create" },
+  "POST /api/coordinator/company-records/:id/screenings": { resource: "company", action: "update" },
+
+  // supervisor profile
+  "GET /api/supervisors/:supervisorId/profile": { resource: "supervisorProfile", action: "read" },
+  "PUT /api/supervisors/:supervisorId/profile": { resource: "supervisorProfile", action: "update" },
+  "GET /api/coordinator/supervisors": { resource: "supervisorProfile", action: "read" },
+  "GET /api/coordinator/supervisors/:supervisorId/page": { resource: "supervisorProfile", action: "read" },
+  // Suspending or restoring a supervisor (verification status, design B §8).
+  "PATCH /api/coordinator/supervisors/:supervisorId/status": { resource: "supervisorProfile", action: "verify" },
+  // The To line of a message: a trainee looks up their supervisor; a
+  // supervisor or coordinator looks up a trainee.
+  "GET /api/messages/recipient/:role/:id": {
+    resource: "supervisorProfile",
+    action: "read",
+    byRole: {
+      supervisor: { resource: "trainee", action: "read" },
+      coordinator: { resource: "trainee", action: "read" },
+    },
+  },
+
+  // announcement / message
+  "GET /api/announcements": { resource: "announcement", action: "read" },
+  "POST /api/messages": { resource: "announcement", action: "send" },
+  "GET /api/coordinator/announcements": { resource: "announcement", action: "read" },
+  "POST /api/coordinator/announcements": { resource: "announcement", action: "send" },
+  "PUT /api/admin/notice": { resource: "announcement", action: "send" },
+
+  // audit log
+  "GET /api/coordinator/audit": { resource: "audit", action: "read" },
+
+  // accounts
+  "POST /api/coordinator/students": { resource: "account", action: "create" },
+  "GET /api/admin/accounts": { resource: "account", action: "read" },
+  "POST /api/admin/accounts": { resource: "account", action: "create" },
+  "POST /api/admin/accounts/:role/:id": { resource: "account", action: "update" },
+};
+
+/** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */
+export function permissionFor(route: string, role: string): Permission | undefined {
+  const entry = ROUTE_PERMISSIONS[route];
+  if (!entry) return undefined;
+  const own = entry.byRole?.[role as Role];
+  return own ?? { resource: entry.resource, action: entry.action };
+}
+
+/** The role a signed-in request acts in: a faculty account acting as an instructor is an instructor. */
+function actingRole(auth: { role?: string; activeRole?: string } | undefined): string | undefined {
+  if (!auth?.role) return undefined;
+  return auth.activeRole ?? auth.role;
+}
+
+/**
+ * For routes from Plan B on: refuses (403) a role the matrix gives nothing
+ * for this resource and action. Runs after the auth middleware; the scope
+ * itself (which records) is the resolver's (auth/scope.ts).
+ */
+export function requirePermission(resource: Resource, action: Action): RequestHandler {
+  return (req, _res, next) => {
+    const role = actingRole((req as { auth?: { role?: string; activeRole?: string } }).auth);
+    if (!role || can(role, resource, action) === "none") {
+      return next(new Forbidden("You do not have access to that."));
+    }
+    return next();
+  };
+}
+
+/*
+| The generated page (npm run docs:permissions).
+*/
+
+const RESOURCE_NAMES: Record<Resource, string> = {
+  trainee: "trainee profile",
+  attendance: "attendance / DTR",
+  journal: "journals, weekly reports",
+  evaluation: "evaluation (FM-13)",
+  deployment: "deployment",
+  company: "company, department",
+  supervisorProfile: "supervisor profile",
+  announcement: "announcement / message",
+  template: "form template",
+  audit: "audit log",
+  account: "accounts",
+};
+
+export function permissionMatrixMarkdown(): string {
+  const cell = (role: Role, resource: Resource) => {
+    const rules = RULES.filter((rule) => rule.role === role && rule.resource === resource);
+    if (rules.length === 0) return "none";
+    const byScope = new Map<string, string[]>();
+    for (const rule of rules) byScope.set(rule.scope, [...(byScope.get(rule.scope) ?? []), rule.action]);
+    return [...byScope].map(([scope, actions]) => `${actions.join(", ")} (${scope})`).join("; ");
+  };
+  const notes = RULES.filter((rule) => rule.note).map(
+    (rule) => `| ${rule.role} | ${RESOURCE_NAMES[rule.resource]} | ${rule.action} | ${rule.scope} | ${rule.note} |`
+  );
+  const routes = Object.entries(ROUTE_PERMISSIONS).map(([route, permission]) => {
+    const byRole = permission.byRole
+      ? Object.entries(permission.byRole)
+          .map(([role, own]) => `${role}: ${own!.resource}.${own!.action}`)
+          .join("; ")
+      : "";
+    return `| \`${route}\` | ${permission.resource}.${permission.action} | ${byRole} |`;
+  });
+  return [
+    "# Permission matrix (generated)",
+    "",
+    "Written by `npm run docs:permissions` (backend) from `backend/src/auth/permissions.ts`. Do not edit by hand.",
+    "Design: `docs/launch/02-design/B-roles-scope-org.md` §5. Tests: `backend/test/permissions.test.cjs` (one per cell).",
+    "",
+    "Scopes: own (the person's own record), supervised (a supervisor's trainees), section (an Instructor's sections),",
+    "grant (a coordinator's live role grants), system (everything; for templates, the published library). Anything not listed is none.",
+    "",
+    "## Matrix",
+    "",
+    `| Resource | ${ROLES.join(" | ")} |`,
+    `|---|${ROLES.map(() => "---").join("|")}|`,
+    ...RESOURCES.map((resource) => `| ${RESOURCE_NAMES[resource]} | ${ROLES.map((role) => cell(role, resource)).join(" | ")} |`),
+    "",
+    "## Notes on rules",
+    "",
+    "The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;",
+    "transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;",
+    "all account ops = read, create, update.",
+    "",
+    "| Role | Resource | Action | Scope | Note |",
+    "|---|---|---|---|---|",
+    ...notes,
+    "",
+    "## Routes",
+    "",
+    "A representative route for every cell the API reaches today, and the routes Plan B adds.",
+    "",
+    "| Route | Cell | For some roles |",
+    "|---|---|---|",
+    ...routes,
+    "",
+  ].join("\n");
+}

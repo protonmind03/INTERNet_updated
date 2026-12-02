@@ -9,12 +9,16 @@
 // coordinators with a campus, a college, a program, two programs, two
 // campuses and no grant; a Director and an administrator, both inactive.
 //
+// Task 3 (permission matrix): sign-in for two trainees, two AC companies
+// with two supervisors each, and records to decide (see below).
+//
 // It talks to the database directly (DATABASE_PUBLIC_URL), as the seed does.
 const { Client } = require("pg");
 const bcrypt = require("bcryptjs");
 
 const PREFIX = "B-FX-";
 const STAFF_PASSWORD = "BFxStaff123!";
+const TRAINEE_PASSWORD = "BFxTrainee123!";
 const AC_COORDINATOR = {
   id: "26-AC-100",
   email: "b-fx-ac-coordinator@internet.test",
@@ -128,7 +132,78 @@ async function buildOrgFixture() {
     const admin = await account("system_admins", "admin_id", `${PREFIX}ADMIN`, false);
     await grants("admin", admin.id, "admin", [["system", null]]);
 
+    // Plan B Task 3 (permission matrix): the IT and CS trainees can sign in;
+    // two AC companies (A, B), each with two supervisors; A1 supervises the
+    // IT trainee, B1 the CS trainee. Each trainee has one finished attendance
+    // log and one weekly report, put back to "waiting" on every call, so a
+    // test that decides them can run again. The links are put back too: a
+    // test that moves a trainee calls this again to undo it.
+    const traineeHash = await bcrypt.hash(TRAINEE_PASSWORD, 4);
+    const company = async (letter) => {
+      const name = `${PREFIX}Company ${letter}`;
+      const row =
+        (await one(`SELECT id FROM companies WHERE LOWER(TRIM(name)) = LOWER($1)`, [name])) ??
+        (await one(`INSERT INTO companies (name, address, is_active) VALUES ($1, 'B-FX Street, Alaminos', TRUE) RETURNING id`, [name]));
+      // A new company is linked to Lingayen by a trigger (094): these are AC's only.
+      await db.query(`DELETE FROM company_campuses WHERE company_id = $1 AND campus_id <> $2`, [row.id, ac]);
+      await db.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [row.id, ac]);
+      return { id: row.id, name };
+    };
+    const companies = { a: await company("A"), b: await company("B") };
+    const supervisor = async (key, placed) => {
+      const made = await account("supervisors", "supervisor_id", `${PREFIX}SUP-${key}`);
+      await db.query(
+        `UPDATE supervisors SET company_id = $2, company = $3, is_active = TRUE, password = $4, must_change_password = FALSE WHERE supervisor_id = $1`,
+        [made.id, placed.id, placed.name, hash]
+      );
+      return made;
+    };
+    const supervisors = {
+      a1: await supervisor("A1", companies.a),
+      a2: await supervisor("A2", companies.a),
+      b1: await supervisor("B1", companies.b),
+      b2: await supervisor("B2", companies.b),
+    };
+    const place = [
+      ["it", companies.a, supervisors.a1],
+      ["cs", companies.b, supervisors.b1],
+    ];
+    const records = {};
+    for (const [key, placed, by] of place) {
+      const studentId = trainees[key];
+      await db.query(
+        `UPDATE students SET password = $2, must_change_password = FALSE, is_active = TRUE,
+                company_id = $3, company = $4, supervisor_id = $5, name = $6, email = $7
+         WHERE student_id = $1`,
+        [studentId, traineeHash, placed.id, placed.name, by.id, `${PREFIX}Trainee ${key.toUpperCase()}`, `${studentId.toLowerCase()}@internet.test`]
+      );
+      await db.query(
+        `INSERT INTO attendance (student_id, date, time_in, time_out, hours, status)
+         VALUES ($1, '2026-01-05', '2026-01-05 08:00', '2026-01-05 17:00', 8, 'Pending')
+         ON CONFLICT (student_id, date) DO UPDATE
+           SET status = 'Pending', verified_by = NULL, verifier_role = NULL, verified_at = NULL, review_notes = NULL`,
+        [studentId]
+      );
+      await db.query(
+        `INSERT INTO journals (student_id, week_start, activities, learnings, status)
+         VALUES ($1, '2026-01-05', 'B-FX activities of the week', 'B-FX learnings of the week', 'Submitted')
+         ON CONFLICT (student_id, week_start) DO UPDATE
+           SET status = 'Submitted', review_notes = NULL, reviewed_by_supervisor_id = NULL, reviewed_at = NULL`,
+        [studentId]
+      );
+      records[key] = {
+        attendanceId: (await one(`SELECT id FROM attendance WHERE student_id = $1 AND date = '2026-01-05'`, [studentId])).id,
+        journalId: (await one(`SELECT id FROM journals WHERE student_id = $1 AND week_start = '2026-01-05'`, [studentId])).id,
+      };
+    }
+
     return {
+      companies,
+      supervisors,
+      records,
+      traineeLogins: Object.fromEntries(
+        Object.entries(trainees).map(([key, id]) => [key, { id, email: `${id.toLowerCase()}@internet.test`, password: TRAINEE_PASSWORD }])
+      ),
       campuses: { ln, ac, as: asCampus },
       acCollegeId: college.id,
       acArtsCollegeId: arts.id,
