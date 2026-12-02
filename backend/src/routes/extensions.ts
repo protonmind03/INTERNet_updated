@@ -4054,6 +4054,25 @@ export function registerExtensionRoutes(
       if (policyError) {
         return res.status(400).json({ message: `Starting password: ${policyError}` });
       }
+      // Plan B Task 2: only a grant the maker holds can be passed on. The
+      // Director may give any onboarded campus; a coordinator only a campus
+      // they hold whole (or a system grant). A campus not yet onboarded
+      // (campuses.is_active) is given to nobody: the account is made, with
+      // its campus's ID, and sees no student until the campus is onboarded
+      // and someone grants it.
+      const campusRow = await pool.query<{ id: number; is_active: boolean }>(`SELECT id, is_active FROM campuses WHERE code = $1`, [campus.code]);
+      if (campusRow.rows.length === 0) {
+        return res.status(400).json({ message: "Choose the coordinator's campus." });
+      }
+      const auth = (req as AuthedRequest).auth!;
+      const grantCampus = campusRow.rows[0].is_active ? Number(campusRow.rows[0].id) : null;
+      if (grantCampus !== null && (auth.role as string) !== "director") {
+        const scope = currentScope();
+        const holds = scope.kind === "grants" && (scope.system || scope.campuses.includes(grantCampus));
+        if (!holds) {
+          return res.status(403).json({ message: "You can only make a coordinator for a campus you look after whole." });
+        }
+      }
       const taken = await pool.query(`SELECT 1 FROM coordinators WHERE LOWER(email) = $1`, [email]);
       if (taken.rows.length > 0) {
         return res.status(409).json({ message: "A coordinator with that email already exists." });
@@ -4074,22 +4093,18 @@ export function registerExtensionRoutes(
           [id, email, hashed, name, department || null]
         );
         // Plan B Task 2: the new coordinator looks after the campus they are
-        // made on, granted by whoever made them (auth/grants.ts). No trigger
-        // grants it, and no campus is assumed.
-        const campusRow = await client.query<{ id: number }>(`SELECT id FROM campuses WHERE code = $1`, [campus.code]);
-        if (campusRow.rows.length === 0) {
-          await client.query("ROLLBACK");
-          return res.status(400).json({ message: "Choose the coordinator's campus." });
+        // made on, granted by whoever made them (auth/grants.ts), when that
+        // campus is onboarded. No trigger grants it, and no campus is assumed.
+        if (grantCampus !== null) {
+          await grantRole(
+            client,
+            { kind: "faculty", id },
+            "coordinator",
+            { scopeKind: "campus", scopeId: grantCampus },
+            { role: auth.role as GrantActor["role"], id: auth.id },
+            "A coordinator of the campus they were made on"
+          );
         }
-        const auth = (req as AuthedRequest).auth!;
-        await grantRole(
-          client,
-          { kind: "faculty", id },
-          "coordinator",
-          { scopeKind: "campus", scopeId: Number(campusRow.rows[0].id) },
-          { role: auth.role as GrantActor["role"], id: auth.id },
-          "A coordinator of the campus they were made on"
-        );
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK").catch(() => undefined);

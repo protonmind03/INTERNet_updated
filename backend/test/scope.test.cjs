@@ -184,32 +184,49 @@ test("no trigger grants: a coordinator inserted by SQL holds no grant, scope row
   }
 });
 
-test("a coordinator made through the API holds a campus grant on its campus, granted by the maker and audited", async () => {
-  const { token } = await login("coordinator", coordinatorEmail, coordinatorPassword);
+test("only a grant the maker holds is passed on when a coordinator is made", async () => {
+  const fx = await buildOrgFixture();
   const stamp = Date.now().toString(36);
-  const made = await jsonRequest("/api/coordinator/coordinators", {
-    method: "POST",
-    headers: { ...authHeaders(token), "Content-Type": "application/json" },
-    body: JSON.stringify({ campus: "AC", name: `${PREFIX}Made ${stamp}`, email: `b-fx-made-${stamp}@internet.test`, password: "StartingPass123!" }),
-  });
-  if (made.response.status === 403) return; // only while api.test.cjs has an active Director (requireOffice)
-  assert.equal(made.response.status, 201, JSON.stringify(made.body));
-  const id = made.body.coordinator.coordinator_id;
+  const made = [];
+  const create = (token, campus, n) =>
+    jsonRequest("/api/coordinator/coordinators", {
+      method: "POST",
+      headers: { ...authHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify({ campus, name: `${PREFIX}Made ${n}`, email: `b-fx-made-${n}-${stamp}@internet.test`, password: "StartingPass123!" }),
+    });
+  // requireOffice refuses every coordinator while api.test.cjs holds an active Director.
+  const directorActive = (answer) => answer.response.status === 403 && answer.body.code === "DIRECTOR_MANAGES";
+  const grantsOf = (id) =>
+    sql(`SELECT id, role, scope_kind, scope_id, granted_by FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL`, [id]);
   try {
-    const [ac] = await sql(`SELECT id FROM campuses WHERE code = 'AC'`);
-    const grants = await sql(
-      `SELECT id, role, scope_kind, scope_id, granted_by FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL`,
-      [id]
-    );
-    assert.deepEqual(grants.map(({ id: _id, ...rest }) => rest), [{ role: "coordinator", scope_kind: "campus", scope_id: ac.id, granted_by: "COORD-0001" }]);
-    const logged = await sql(
-      `SELECT actor_role, actor_id, details FROM audit_log WHERE action = 'grant.create' AND entity_type = 'role_grant' AND entity_id = $1`,
-      [String(grants[0].id)]
-    );
-    assert.equal(logged.length, 1);
-    assert.deepEqual([logged[0].actor_role, logged[0].actor_id, logged[0].details.account_id], ["coordinator", "COORD-0001", id]);
+    // A coordinator with one program cannot hand out the whole of Lingayen.
+    const narrow = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
+    const refused = await create(narrow.token, "LN", 1);
+    if (directorActive(refused)) return;
+    assert.equal(refused.response.status, 403, JSON.stringify(refused.body));
+    assert.equal((await sql(`SELECT 1 FROM coordinators WHERE email = $1`, [`b-fx-made-1-${stamp}@internet.test`])).length, 0, "nothing is made");
+
+    // The Lingayen coordinator can, and the grant names them.
+    const { token } = await login("coordinator", coordinatorEmail, coordinatorPassword);
+    const ok = await create(token, "LN", 2);
+    if (directorActive(ok)) return;
+    assert.equal(ok.response.status, 201, JSON.stringify(ok.body));
+    const id = ok.body.coordinator.coordinator_id;
+    made.push(id);
+    const grants = await grantsOf(id);
+    assert.deepEqual(grants.map(({ id: _id, ...rest }) => rest), [{ role: "coordinator", scope_kind: "campus", scope_id: fx.campuses.ln, granted_by: "COORD-0001" }]);
+    const logged = await sql(`SELECT actor_role, actor_id, details FROM audit_log WHERE action = 'grant.create' AND entity_type = 'role_grant' AND entity_id = $1`, [String(grants[0].id)]);
+    assert.deepEqual([logged.length, logged[0].actor_role, logged[0].actor_id, logged[0].details.account_id], [1, "coordinator", "COORD-0001", id]);
+
+    // A campus not yet onboarded (AC) is given to nobody: the account is made
+    // with its campus's ID and no grant (api.test.cjs numbers IDs on such campuses).
+    const inactive = await create(token, "AC", 3);
+    if (directorActive(inactive)) return;
+    assert.equal(inactive.response.status, 201, JSON.stringify(inactive.body));
+    made.push(inactive.body.coordinator.coordinator_id);
+    assert.deepEqual(await grantsOf(inactive.body.coordinator.coordinator_id), []);
   } finally {
-    await sql(`DELETE FROM coordinators WHERE coordinator_id = $1`, [id]);
+    await sql(`DELETE FROM coordinators WHERE coordinator_id = ANY($1::text[]) OR email LIKE $2`, [made, `b-fx-made-%-${stamp}@internet.test`]);
   }
 });
 

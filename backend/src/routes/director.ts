@@ -193,10 +193,15 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
         await client.query("ROLLBACK");
         return res.status(400).json({ message: "One of those colleges or programs does not exist." });
       }
-      const campuses = await client.query<{ id: number }>(`SELECT id FROM campuses WHERE code = ANY($1::text[])`, [campusCodes]);
+      const campuses = await client.query<{ id: number; is_active: boolean }>(`SELECT id, is_active FROM campuses WHERE code = ANY($1::text[])`, [campusCodes]);
       if (campuses.rows.length !== campusCodes.length) {
         await client.query("ROLLBACK");
         return res.status(400).json({ message: "One of those campuses does not exist." });
+      }
+      // A campus not yet onboarded is given to nobody (Plan B Task 2).
+      if (campuses.rows.some((campus) => !campus.is_active)) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ message: "That campus is not onboarded yet, so nobody can be given it." });
       }
       const before = await client.query<{ college_id: number | null; program_id: number | null }>(
         `DELETE FROM coordinator_scopes WHERE coordinator_id = $1 RETURNING college_id, program_id`,

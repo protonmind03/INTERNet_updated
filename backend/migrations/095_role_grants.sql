@@ -28,8 +28,9 @@
 -- coordinator create, the Director's scope page, Director/admin create.
 -- The only trigger revokes: a deleted account's live grants.
 --
--- audit_entry_students(audit_log): which students an audit entry is about,
--- for the audit page's scope (src/services/auditScope.ts).
+-- audit_entity_key(text): an audit entry's entity id as the integer key it
+-- names, for the audit page's scope (src/services/auditScope.ts), and an
+-- index on attendance.image_url, which upload entries name.
 --
 -- Colleges no longer default to Lingayen: a college must name its campus.
 -- Students still do, for now (see the end of this file).
@@ -125,48 +126,14 @@ SELECT 'admin', a.admin_id, 'admin', 'system', NULL, 'migration 095', 'Account o
 FROM system_admins a
 ON CONFLICT DO NOTHING;
 
--- Which students an audit entry is about. NULL or an empty array: about no
--- student. An array holding NULL: about a student who cannot be found (the
--- entry is then shown only to a reader who sees everyone, or who made it).
--- A record since removed falls back to the student_id its details kept.
-CREATE OR REPLACE FUNCTION audit_entry_students(a audit_log) RETURNS TEXT[] AS $$
-  SELECT CASE
-    WHEN a.action = 'grade.release' THEN COALESCE(
-      (SELECT array_agg(v) FROM jsonb_array_elements_text(
-         CASE WHEN jsonb_typeof(a.details -> 'student_ids') = 'array' THEN a.details -> 'student_ids' END) v),
-      (SELECT array_agg(split_part(v, ': ', 1)) FROM jsonb_array_elements_text(
-         CASE WHEN jsonb_typeof(a.details -> 'students') = 'array' THEN a.details -> 'students' END) v),
-      ARRAY[NULL::text])
-    WHEN a.entity_type = 'student' THEN ARRAY[a.entity_id]
-    WHEN a.entity_type = 'attendance' THEN ARRAY[COALESCE((SELECT student_id::text FROM attendance WHERE id::text = a.entity_id), NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'appeal' THEN ARRAY[COALESCE((SELECT student_id::text FROM attendance_appeals WHERE id::text = a.entity_id), NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'absence' THEN ARRAY[COALESCE((SELECT student_id::text FROM absences WHERE id::text = a.entity_id), NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'document' THEN ARRAY[COALESCE((SELECT student_id::text FROM documents WHERE id::text = a.entity_id), NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'journal' THEN ARRAY[COALESCE((SELECT student_id::text FROM journals WHERE id::text = a.entity_id), NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'task' THEN ARRAY[COALESCE((SELECT student_id::text FROM tasks WHERE id::text = a.entity_id), NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'team_task' THEN COALESCE(
-      (SELECT array_agg(student_id::text) FROM tasks WHERE group_task_id::text = a.entity_id), ARRAY[NULL::text])
-    WHEN a.entity_type = 'complaint' THEN ARRAY[COALESCE((
-      SELECT COALESCE(student_id, reported_student_id)::text FROM complaints WHERE id::text = a.entity_id),
-      NULLIF(a.details ->> 'student_id', ''))]
-    WHEN a.entity_type = 'upload' THEN ARRAY[COALESCE(
-      (SELECT student_id::text FROM attendance WHERE image_url = '/uploads/' || a.entity_id LIMIT 1),
-      (SELECT student_id::text FROM documents WHERE file_path = '/uploads/' || a.entity_id LIMIT 1))]
-    WHEN a.entity_type = 'check_in' THEN COALESCE(
-      (SELECT CASE WHEN student_id IS NULL THEN '{}'::text[] ELSE ARRAY[student_id::text] END
-       FROM site_visits WHERE id::text = a.entity_id),
-      ARRAY[NULL::text])
-    WHEN a.entity_type = 'message_thread' THEN (
-      SELECT array_remove(ARRAY[
-        CASE WHEN t.party_a_role = 'student' THEN t.party_a_id END,
-        CASE WHEN t.party_b_role = 'student' THEN t.party_b_id END,
-        CASE WHEN t.context_type = 'student' THEN t.context_id END], NULL)
-      FROM message_threads t WHERE t.id::text = a.entity_id)
-    WHEN COALESCE(a.details ->> 'student_id', '') <> '' THEN ARRAY[a.details ->> 'student_id']
-    WHEN a.actor_role = 'student' THEN ARRAY[a.actor_id]
-    ELSE NULL
-  END;
-$$ LANGUAGE sql STABLE;
+-- An audit entity id as the integer key it names, or NULL when it is not one.
+-- Lookups compare the table's own key to this, so they use its index.
+CREATE OR REPLACE FUNCTION audit_entity_key(entity_id TEXT) RETURNS INTEGER AS $$
+  SELECT CASE WHEN entity_id ~ '^[0-9]{1,9}$' THEN entity_id::integer END;
+$$ LANGUAGE sql IMMUTABLE;
+
+-- An upload entry names the stored file; its log is found by it.
+CREATE INDEX IF NOT EXISTS idx_attendance_image_url ON attendance (image_url) WHERE image_url IS NOT NULL;
 
 -- A college must name its campus now (094 defaulted it to Lingayen). The
 -- create path takes it from the acting account's grants (services/campuses.ts).
