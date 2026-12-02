@@ -4,7 +4,9 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { type QueryResult } from "pg";
+import http from "node:http";
 import { createPool } from "./services/db";
+import { serverTimeouts } from "./services/httpTimeouts";
 import multer from "multer";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import path from "path";
@@ -10899,10 +10901,14 @@ if (!isAzureBlobStorageConfigured()) {
   );
 }
 
-const server = app.listen(
-  PORT,
-  // Express also calls this when the server could not start, with the error.
-  (error?: Error) => {
+// Same as app.listen, but with timeouts that Node validates at startup.
+const server = http.createServer({ ...serverTimeouts }, app);
+// Also called when the server could not start, with the error (as app.listen did).
+let startupReported = false;
+const onStartup = (error?: Error) => {
+  if (startupReported) return;
+  startupReported = true;
+  {
     if (error) {
       const inUse = (error as NodeJS.ErrnoException).code === "EADDRINUSE";
       console.error(
@@ -10941,12 +10947,9 @@ const server = app.listen(
     // The weekly pack of uploaded files to the backup bucket, while they are on this server's disk (Iteration 15).
     startDigestScheduler(pool, [sendCoordinatorDigests, runPhotoPurgeIfDue, runUploadsPackIfDue]);
   }
-);
-
-// Slow or stalled clients are cut off instead of holding a socket open.
-server.requestTimeout = 30000;
-server.headersTimeout = 35000;
-server.keepAliveTimeout = 5000;
+};
+server.once("error", onStartup);
+server.listen(PORT, () => onStartup());
 
 /*
 | Stopping cleanly (audit, November 2026). The host stops the server with

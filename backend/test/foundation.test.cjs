@@ -58,3 +58,46 @@ describe("database pool", () => {
     assert.equal(res.status, 200);
   });
 });
+
+describe("http timeouts", () => {
+  const http = require("node:http");
+  const { serverTimeouts } = require("../src/services/httpTimeouts");
+
+  it("pins the server timeouts", () => {
+    assert.deepEqual(
+      { ...serverTimeouts },
+      { requestTimeout: 300000, headersTimeout: 60000, keepAliveTimeout: 65000 }
+    );
+    assert.ok(serverTimeouts.headersTimeout < serverTimeouts.requestTimeout);
+  });
+
+  it("node accepts the timeouts and rejects an invalid combination", () => {
+    http.createServer({ ...serverTimeouts }).close();
+    assert.throws(() =>
+      http.createServer({ requestTimeout: 30000, headersTimeout: 35000 })
+    );
+  });
+
+  it("a request body sent slowly over a few seconds still succeeds", async () => {
+    const status = await new Promise((resolve, reject) => {
+      const req = http.request(
+        new URL("/api/health/ready", apiBaseUrl),
+        { method: "POST", headers: { "content-type": "application/json" } },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode));
+        }
+      );
+      req.on("error", reject);
+      req.write('{"a":"');
+      let n = 0;
+      const t = setInterval(() => {
+        if (++n < 3) return req.write("x");
+        clearInterval(t);
+        req.end('"}');
+      }, 1000);
+    });
+    // Any answer (even 404/405) means the connection was not cut off.
+    assert.ok(status >= 200 && status < 500, `status ${status}`);
+  });
+});

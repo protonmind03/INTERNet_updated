@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-348 routes in 29 files; 69 services in use.
+348 routes in 29 files; 70 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -77,6 +77,7 @@ flowchart LR
     services_evaluationGrade["evaluationGrade.ts"]
     services_finalGrade["finalGrade.ts"]
     services_geofence["geofence.ts"]
+    services_httpTimeouts["httpTimeouts.ts"]
     services_ids["ids.ts"]
     services_imageMetadata["imageMetadata.ts"]
     services_insights["insights.ts"]
@@ -281,6 +282,7 @@ flowchart LR
   server --> services_digests
   server --> services_emailBudget
   server --> services_geofence
+  server --> services_httpTimeouts
   server --> services_ids
   server --> services_imageMetadata
   server --> services_insights
@@ -550,6 +552,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `evaluationGrade.ts` | `routes/extensions.ts` |
 | `finalGrade.ts` | `routes/finalGrades.ts` |
 | `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `httpTimeouts.ts` | `server.ts` |
 | `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/deliverables.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/supervisorDesk.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/coordinatorActions.ts` |
 | `imageMetadata.ts` | `routes/attachments.ts`, `server.ts` |
 | `insights.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/kpis.ts`, `services/performance.ts`, `services/projection.ts` |
