@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-351 routes in 29 files; 71 services in use.
+352 routes in 29 files; 72 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -21,7 +21,7 @@ flowchart LR
   doors --> pwa
   apps --> doors
   subgraph api["backend, the Express API"]
-    server["server.ts<br/>111 routes: /api/coordinator, /api/attendance, /api/notifications"]
+    server["server.ts<br/>112 routes: /api/coordinator, /api/attendance, /api/notifications"]
     routes_academics["routes/academics.ts<br/>11 routes: /api/coordinator"]
     routes_accountDetails["routes/accountDetails.ts<br/>7 routes: /api/coordinator, /api/me"]
     routes_admin["routes/admin.ts<br/>9 routes: /api/admin, /api/system-notice"]
@@ -77,6 +77,7 @@ flowchart LR
     services_evaluationGrade["evaluationGrade.ts"]
     services_finalGrade["finalGrade.ts"]
     services_geofence["geofence.ts"]
+    services_httpError["httpError.ts"]
     services_httpTimeouts["httpTimeouts.ts"]
     services_ids["ids.ts"]
     services_imageMetadata["imageMetadata.ts"]
@@ -283,6 +284,7 @@ flowchart LR
   server --> services_digests
   server --> services_emailBudget
   server --> services_geofence
+  server --> services_httpError
   server --> services_httpTimeouts
   server --> services_ids
   server --> services_imageMetadata
@@ -482,7 +484,7 @@ flowchart LR
 
 | File | Routes | Address families (most routes first) |
 |---|---|---|
-| `server.ts` | 111 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
+| `server.ts` | 112 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
 | `routes/academics.ts` | 11 | `/api/coordinator` |
 | `routes/accountDetails.ts` | 7 | `/api/coordinator`, `/api/me` |
 | `routes/admin.ts` | 9 | `/api/admin`, `/api/system-notice` |
@@ -554,6 +556,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `evaluationGrade.ts` | `routes/extensions.ts` |
 | `finalGrade.ts` | `routes/finalGrades.ts` |
 | `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `httpError.ts` | `server.ts` |
 | `httpTimeouts.ts` | `server.ts` |
 | `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/deliverables.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/supervisorDesk.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/coordinatorActions.ts` |
 | `imageMetadata.ts` | `routes/attachments.ts`, `server.ts` |

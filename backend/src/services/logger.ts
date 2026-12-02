@@ -5,7 +5,8 @@ import pino from "pino";
 // that identify the failure, never its data, are logged.
 export function serializeError(err: any) {
   if (!err || typeof err !== "object") return { message: String(err) };
-  const isPg = typeof err.code === "string" && err.code.length === 5;
+  // Only a real database error (SQLSTATE code plus a severity) is reduced to its code.
+  const isPg = typeof err.code === "string" && /^[0-9A-Z]{5}$/.test(err.code) && "severity" in err;
   const message = isPg ? `pg error ${err.code}` : err.message;
   let stack = err.stack;
   if (isPg && typeof stack === "string") {

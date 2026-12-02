@@ -49,6 +49,23 @@ describe("database pool", () => {
     }
   });
 
+  it("withStatementTimeout raises the budget inside and leaves the pool at 15s", async () => {
+    const { withStatementTimeout } = require("../src/services/db");
+    const p = make();
+    const inside = await withStatementTimeout(p, 60000, async (client) => {
+      const r = await client.query("SHOW statement_timeout");
+      return r.rows[0].statement_timeout;
+    });
+    assert.equal(inside, "1min");
+    const after = await p.query("SHOW statement_timeout");
+    assert.equal(after.rows[0].statement_timeout, "15s");
+  });
+
+  it("createPool takes statementTimeoutMs from opts", async () => {
+    const r = await make({ statementTimeoutMs: 30000 }).query("SHOW statement_timeout");
+    assert.equal(r.rows[0].statement_timeout, "30s");
+  });
+
   it("createPool takes max from opts", () => {
     assert.equal(make({ max: 3 }).options.max, 3);
   });
@@ -113,6 +130,19 @@ describe("safe errors and request ids", () => {
     const body = JSON.parse(text);
     assert.equal(body.code, res.headers.get("x-request-id"));
     assert.ok(body.message.includes(body.code));
+  });
+
+  it("a NotFound answers 404 with its message and is not a server fault", async () => {
+    const res = await sendOnce(new URL("/api/__test/not-found", apiBaseUrl));
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { message: "That was not found." });
+  });
+
+  it("the browser may read x-request-id across origins", async () => {
+    const res = await sendOnce(new URL("/api/health", apiBaseUrl), {
+      headers: { Origin: process.env.FRONTEND_URL || "http://localhost:5173" },
+    });
+    assert.match(res.headers.get("access-control-expose-headers") || "", /x-request-id/i);
   });
 
   it("a bad x-request-id is replaced", async () => {
@@ -186,6 +216,14 @@ describe("safe errors and request ids", () => {
 });
 
 describe("logger", () => {
+  it("a non-database error with a code keeps its message", () => {
+    const { serializeError } = require("../src/services/logger");
+    const e = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    assert.equal(serializeError(e).message, "write EPIPE");
+    const five = Object.assign(new Error("boom"), { code: "ABCDE" });
+    assert.equal(serializeError(five).message, "boom");
+  });
+
   it("logged database errors carry no values", async () => {
     const { serializeError } = require("../src/services/logger");
     const pool = createPool(url);

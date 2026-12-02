@@ -10,7 +10,7 @@
 | and the server's certificate is verified. Without it the connection is
 | encrypted but not verified, as before, and one warning is logged.
 */
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { PH_PG_OPTIONS } from "./phTime";
 
 export function isLocalDatabaseUrl(connectionString: string): boolean {
@@ -40,7 +40,7 @@ export function buildSsl(connectionString: string): false | { ca?: string; rejec
   return { rejectUnauthorized: false };
 }
 
-export function createPool(connectionString: string, opts: { max?: number } = {}): Pool {
+export function createPool(connectionString: string, opts: { max?: number; statementTimeoutMs?: number } = {}): Pool {
   const ssl = buildSsl(connectionString);
   const envMax = Number(process.env.PG_POOL_MAX ?? 20);
   return new Pool({
@@ -50,7 +50,40 @@ export function createPool(connectionString: string, opts: { max?: number } = {}
     max: opts.max ?? (Number.isInteger(envMax) && envMax > 0 ? envMax : 20),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
-    statement_timeout: 15000,
+    statement_timeout: opts.statementTimeoutMs ?? 15000,
     query_timeout: 20000,
   });
+}
+
+/**
+ * Runs fn on one connection with a longer statement timeout, for a job that
+ * legitimately needs more than the pool's 15 s (a large export or import).
+ * The timeout applies to this transaction only (SET LOCAL), so the connection
+ * goes back to the pool unchanged. fn's work is committed if it returns and
+ * rolled back if it throws.
+ */
+export async function withStatementTimeout<T>(
+  pool: Pool,
+  ms: number,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  const budget = Math.trunc(ms);
+  if (!Number.isFinite(budget) || budget < 0) throw new Error("withStatementTimeout needs a number of milliseconds.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL statement_timeout = ${budget}`);
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // the connection is gone; release below discards it
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }

@@ -9,6 +9,7 @@ import { type QueryResult } from "pg";
 import http from "node:http";
 import { createPool } from "./services/db";
 import type { JobName } from "./jobs/registry";
+import { httpError, NotFound } from "./services/httpError";
 import { startQueue, stopQueue, registerWorker, enqueue, listJobs } from "./jobs/queue";
 import { serverTimeouts } from "./services/httpTimeouts";
 import multer from "multer";
@@ -173,7 +174,7 @@ const allowedOrigins = requireCorsOrigins(process.env);
 // and are restricted by CORS and per-record authorization instead.
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
-app.use(allowedOrigins ? cors({ origin: allowedOrigins }) : cors());
+app.use(allowedOrigins ? cors({ origin: allowedOrigins, exposedHeaders: ["x-request-id"] }) : cors({ exposedHeaders: ["x-request-id"] }));
 
 // Crash reports from the browser. Registered before the general body parser
 // so it can have a much smaller size limit of its own. See
@@ -1773,7 +1774,7 @@ app.delete(
 // A refusal the person can fix (wrong file type, not a real image): the error
 // handler shows its message with a 400 instead of the generic server-fault answer.
 function uploadRefusal(message: string) {
-  return Object.assign(new Error(message), { status: 400, expose: true });
+  return httpError(400, message);
 }
 
 const rawUpload = multer({
@@ -10848,9 +10849,12 @@ registerExtensionRoutes(app, {
 });
 
 // Test-only: lets a test prove an unexpected error answers without internals.
-if (process.env.ALLOW_TEST_WRITES === "true") {
+if (process.env.ALLOW_TEST_WRITES === "true" && process.env.NODE_ENV !== "production") {
   app.get("/api/__test/throw", () => {
     throw new Error('relation "secret_table" does not exist');
+  });
+  app.get("/api/__test/not-found", () => {
+    throw new NotFound();
   });
   // Job-queue tests: enqueue test.echo and read the queue back (jobs/queue.ts).
   app.post("/api/__test/jobs/echo", async (req, res) => {
@@ -10871,8 +10875,8 @@ if (process.env.ALLOW_TEST_WRITES === "true") {
     if (fail) throw new Error("test.echo asked to fail");
     await pool.query("INSERT INTO job_probe (payload) VALUES ($1)", [payload]);
   };
-  registerWorker("test.echo", echoWorker, { retryLimit: 3, retryDelay: 1, retryBackoff: false, policy: "short" });
-  registerWorker("test.echo_standard", echoWorker, { retryLimit: 3, retryDelay: 1, retryBackoff: false });
+  registerWorker("test.echo", echoWorker, { retryLimit: 3, retryDelay: 1, retryBackoff: false, policy: "short", pollingIntervalSeconds: 0.5 });
+  registerWorker("test.echo_standard", echoWorker, { retryLimit: 3, retryDelay: 1, retryBackoff: false, pollingIntervalSeconds: 0.5 });
 }
 
 app.use(
@@ -10902,6 +10906,7 @@ app.use(
     next: express.NextFunction
   ) => {
     if (res.headersSent) {
+      logger.error({ err: error, reqId: req.id }, "error after the response had started");
       return next(error);
     }
 

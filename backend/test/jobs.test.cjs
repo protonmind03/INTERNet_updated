@@ -28,6 +28,7 @@ describe("job queue", { skip: !enabled && "set ALLOW_TEST_WRITES=true" }, () => 
     await pool.query("CREATE TABLE IF NOT EXISTS job_probe (id serial PRIMARY KEY, payload text)");
   });
   after(async () => {
+    await pool?.query("DROP TABLE IF EXISTS job_probe");
     await pool?.end();
   });
 
@@ -83,5 +84,20 @@ describe("job queue", { skip: !enabled && "set ALLOW_TEST_WRITES=true" }, () => 
   it("enqueue on an unknown queue throws", async () => {
     const { response } = await echo({ payload: "x", queue: "test.nowhere" });
     assert.equal(response.status, 500);
+  });
+
+  it("a singleton key on a standard queue is refused", async () => {
+    const { response } = await echo({ payload: "x", queue: "test.echo_standard", singletonKey: "k" });
+    assert.equal(response.status, 500);
+  });
+});
+
+describe("tryEnqueue", () => {
+  it("returns null, not a throw, when the queue is not started", async () => {
+    require("tsx/cjs");
+    const q = require("../src/jobs/queue");
+    assert.equal(q.queueState(), "stopped");
+    assert.equal(await q.tryEnqueue("test.echo", { payload: "x" }), null);
+    await assert.rejects(() => q.enqueue("test.echo", { payload: "x" }), /not been started/);
   });
 });
