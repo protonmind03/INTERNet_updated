@@ -26,9 +26,10 @@ import type { Pool, PoolClient } from "pg";
 type Db = Pool | PoolClient;
 
 /** `mark_key` (migration 071): which shipped PSU mark stands for it (services/psuMarks.ts). */
-export type College = { id: number; name: string; short_name: string | null; mark_key: string | null; is_active: boolean };
+export type College = { id: number; campus_id: number; name: string; short_name: string | null; mark_key: string | null; is_active: boolean };
 export type Program = {
   id: number;
+  campus_id: number;
   college_id: number;
   name: string;
   short_code: string;
@@ -66,9 +67,9 @@ export const BLOCK_NAME_SQL = `p.short_code || ' ' || b.year_level || UPPER(TRIM
 export async function loadCatalogue(db: Db, campusId?: number): Promise<Catalogue> {
   const campus = campusId ?? null;
   const [colleges, programs, majors, blocks] = await Promise.all([
-    db.query<College>(`SELECT id, name, short_name, mark_key, is_active FROM colleges WHERE $1::int IS NULL OR campus_id = $1 ORDER BY name`, [campus]),
+    db.query<College>(`SELECT id, campus_id, name, short_name, mark_key, is_active FROM colleges WHERE $1::int IS NULL OR campus_id = $1 ORDER BY name`, [campus]),
     db.query<Program>(
-      `SELECT id, college_id, name, short_code, formal_name, mark_key, org_name, ojt_applies, is_active, required_hours FROM programs WHERE $1::int IS NULL OR campus_id = $1 ORDER BY name`,
+      `SELECT id, campus_id, college_id, name, short_code, formal_name, mark_key, org_name, ojt_applies, is_active, required_hours FROM programs WHERE $1::int IS NULL OR campus_id = $1 ORDER BY name`,
       [campus]
     ),
     db.query<Major>(`SELECT id, program_id, name, mark_key, org_name, is_active FROM majors WHERE $1::int IS NULL OR program_id IN (SELECT id FROM programs WHERE campus_id = $1) ORDER BY name`, [campus]),

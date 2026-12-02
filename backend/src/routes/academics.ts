@@ -65,11 +65,10 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
 
   // Everything, inactive rows included, with how many active students each
   // program and block has. The pickers and the filter bar read this too.
-  app.get("/api/coordinator/academics", requireStaff, async (req, res) => {
+  app.get("/api/coordinator/academics", requireStaff, async (_req, res) => {
     try {
       const [catalogue, programCounts, blockCounts, without] = await Promise.all([
-        // The viewer's own campus (interim rule: services/campuses.ts).
-        campusIdForStaff(pool, (req as { auth?: { id?: string } }).auth?.id).then((campusId) => loadCatalogue(pool, campusId)),
+        loadCatalogue(pool),
         pool.query<{ program_id: number; students: number }>(
           `SELECT program_id, COUNT(*)::int AS students FROM students
            WHERE is_active = TRUE AND program_id IS NOT NULL GROUP BY program_id`

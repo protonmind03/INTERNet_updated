@@ -5763,6 +5763,10 @@ test("the seeded colleges and programs are listed, for a coordinator only", asyn
   assert.equal((await jsonRequest("/api/coordinator/academics", { headers: authHeaders(supervisor.token) })).response.status, 403);
   const { response, body } = await jsonRequest("/api/coordinator/academics", { headers: authHeaders(coordinatorToken) });
   assert.equal(response.status, 200);
+  // The catalogue is university-wide; this test looks at Lingayen's own rows.
+  const lingayen = (await jsonRequest("/api/coordinator/campuses", { headers: authHeaders(coordinatorToken) })).body.campuses.find((item) => item.code === "LN").id;
+  body.colleges = body.colleges.filter((item) => item.campus_id === lingayen);
+  body.programs = body.programs.filter((item) => item.campus_id === lingayen);
   const colleges = body.colleges.map((item) => item.name);
   for (const name of [
     "College of Arts, Sciences, and Letters", "College of Business and Public Administration", "College of Computing Sciences",
@@ -11889,7 +11893,9 @@ test("the institution's lines: coordinator only, checked, audited, and restored"
 test("a program's formal name is saved with it, and audited", async () => {
   const academics = await jsonRequest("/api/coordinator/academics", { headers: authHeaders(coordinatorToken) });
   assert.equal(academics.response.status, 200);
-  const program = academics.body.programs.find((row) => row.short_code === "BSIT") ?? academics.body.programs[0];
+  const lingayen = (await jsonRequest("/api/coordinator/campuses", { headers: authHeaders(coordinatorToken) })).body.campuses.find((item) => item.code === "LN").id;
+  const lingayenPrograms = academics.body.programs.filter((row) => row.campus_id === lingayen);
+  const program = lingayenPrograms.find((row) => row.short_code === "BSIT") ?? lingayenPrograms[0];
   assert.ok(program, "the seeded catalogue has a program");
   assert.ok("formal_name" in program);
   if (program.short_code === "BSIT") {

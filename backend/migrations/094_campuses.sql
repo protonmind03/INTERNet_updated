@@ -67,6 +67,7 @@ CREATE INDEX IF NOT EXISTS idx_colleges_campus_id ON colleges (campus_id);
 CREATE INDEX IF NOT EXISTS idx_students_campus_id ON students (campus_id);
 CREATE INDEX IF NOT EXISTS idx_programs_campus_id ON programs (campus_id);
 
+-- TODO(Plan B Task 2): drop the default-to-Lingayen triggers below (colleges, students, companies) once role grants say whose campus a row is on.
 -- Interim: a row that names no campus is Lingayen's (see the header).
 CREATE OR REPLACE FUNCTION default_campus_lingayen() RETURNS trigger AS $$
 BEGIN
