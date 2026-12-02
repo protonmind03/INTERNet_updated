@@ -2473,7 +2473,10 @@ test("an audited action writes exactly one row, with who did it", async (t) => {
     return;
   }
   const headers = authHeaders(coordinatorToken);
-  const count = async (query) => (await jsonRequest(`/api/coordinator/audit?${query}`, { headers })).body.total;
+  // Only this student's entries: other test files, run beside this one, write
+  // account entries of their own (scope.test.cjs, permissions.test.cjs).
+  const own = `entity_type=student&entity_id=${encodeURIComponent(student.student_id)}`;
+  const count = async (query) => (await jsonRequest(`/api/coordinator/audit?${query}&${own}`, { headers })).body.total;
   const before = await count("action=account.deactivate");
 
   const id = encodeURIComponent(student.student_id);
@@ -2481,9 +2484,9 @@ test("an audited action writes exactly one row, with who did it", async (t) => {
   assert.equal(off.response.status, 200, JSON.stringify(off.body));
   const on = await jsonRequest(`/api/coordinator/students/${id}/status`, jsonBody(coordinatorToken, "PATCH", { is_active: true }));
   assert.equal(on.response.status, 200, JSON.stringify(on.body));
-  await auditOnceWritten("action=account.deactivate", headers, (_entries, body) => body.total >= before + 1);
+  await auditOnceWritten(`action=account.deactivate&${own}`, headers, (_entries, body) => body.total >= before + 1);
   assert.equal(await count("action=account.deactivate"), before + 1);
-  const latest = await auditOnceWritten("action=account&limit=2", headers, (entries) => entries[0]?.action === "account.activate");
+  const latest = await auditOnceWritten(`action=account&limit=2&${own}`, headers, (entries) => entries[0]?.action === "account.activate");
   assert.deepEqual(latest.body.entries.map((row) => row.action), ["account.activate", "account.deactivate"]);
   for (const row of latest.body.entries) {
     assert.equal(row.actor_role, "coordinator");

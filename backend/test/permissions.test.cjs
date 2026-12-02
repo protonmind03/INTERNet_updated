@@ -6,6 +6,8 @@
 //   allowed  the role's representative route answers 2xx, with only rows
 //            inside the role's scope; an id outside the scope answers 404,
 //            exactly as an id that does not exist (nothing to tell apart);
+//            a trainee's or supervisor's own-record route may answer 403
+//            instead, when a missing id gets the identical status and body;
 //   none     every representative route of that resource and action
 //            answers the role 403.
 //
@@ -56,7 +58,7 @@ const SCOPE_HOLES = {
   "coordinator company.read": "company-records, companies and company-records/:id/page show Lingayen companies to an AC grant",
   "coordinator company.update": "POST /api/coordinator/company-records/:id/screenings records a screening on a Lingayen company (htes.ts)",
   "coordinator supervisorProfile.read": "GET /api/coordinator/supervisors and supervisors/:id/page show Lingayen supervisors (server.ts supervisors list)",
-  "coordinator supervisorProfile.verify": "PATCH /api/coordinator/supervisors/:supervisorId/status changes a Lingayen supervisor (server.ts, not in Task 4's list)",
+  "coordinator supervisorProfile.verify": "PATCH /api/coordinator/supervisors/:supervisorId/status reaches a Lingayen supervisor (409 'still has interns' where a missing one is 404; server.ts, not in Task 4's list)",
   "coordinator announcement.send": "POST /api/coordinator/announcements reaches trainees outside the grant (extensions.ts recipients)",
   "student supervisorProfile.read": "GET /api/messages/recipient/supervisor/:id: another supervisor 403, a missing one 404 (messages.ts refusal)",
   "student announcement.send": "POST /api/messages to another supervisor 403, to a missing one 404 (messages.ts refusal)",
@@ -65,29 +67,12 @@ const SCOPE_HOLES = {
 };
 
 /*
- * Own-record routes that refuse every other id with 403 before looking it
- * up. Out of scope and missing look the same (403 both), so nothing is
- * told, but the design (B §5, §10.3) and the ruling want 404.
+ * Ruled (B Task 3 amendment): a trainee's or supervisor's own-record route
+ * may refuse another person's id with 403, provided an id that does not
+ * exist gets exactly the same status and body. Staff routes (grant scope)
+ * still answer 404. See byId.
  */
-const OWN_ROUTES_403 = {
-  "student trainee.read": "GET /api/students/:studentId/profile answers another trainee 403, not 404",
-  "student trainee.update": "PUT /api/students/:studentId/profile answers another trainee 403, not 404",
-  "student attendance.read": "GET /api/attendance/:studentId answers another trainee 403, not 404",
-  "student journal.create": "PUT /api/journals/student/:studentId/:weekStart answers another trainee 403, not 404",
-  "student journal.read": "GET /api/journals/student/:studentId answers another trainee 403, not 404",
-  "student evaluation.read": "GET /api/final-evaluations/:studentId answers another trainee 403, not 404",
-  "student deployment.read": "GET /api/company/:studentId answers another trainee 403, not 404",
-  "student company.read": "GET /api/students/:studentId/geofence answers another trainee 403, not 404",
-  "supervisor attendance.read": "GET /api/time-record/:studentId/header answers another supervisor's trainee 403, not 404",
-  "supervisor journal.read": "GET /api/students/:studentId/daily-reports answers another supervisor's trainee 403, not 404",
-  "supervisor evaluation.read": "GET /api/final-evaluations/:studentId answers another supervisor's trainee 403, not 404",
-  "supervisor evaluation.create": "PUT /api/final-evaluations/:studentId answers another supervisor's trainee 403, not 404",
-  "supervisor deployment.read": "GET /api/supervisor/:supervisorId/interns answers another supervisor 403, not 404",
-  "supervisor supervisorProfile.read": "GET /api/supervisors/:supervisorId/profile answers another supervisor 403, not 404",
-  "supervisor supervisorProfile.update": "PUT /api/supervisors/:supervisorId/profile answers another supervisor 403, not 404",
-};
-
-const KNOWN_GAPS = { ...SCOPE_HOLES, ...OWN_ROUTES_403 };
+const KNOWN_GAPS = { ...SCOPE_HOLES };
 
 /** Cells whose route is not built yet: checked with can() only. */
 const NO_ROUTE_YET = {
@@ -137,9 +122,13 @@ async function setup() {
        AND NOT EXISTS (SELECT 1 FROM company_campuses cc JOIN campuses k ON k.id = cc.campus_id WHERE cc.company_id = c.id AND k.code <> 'LN')
      ORDER BY c.id LIMIT 1`
   );
+  // One with active interns: asked to deactivate it, the open hole answers 409 and changes nothing.
   const [lnSupervisor] = await sql(
     `SELECT sup.supervisor_id FROM supervisors sup JOIN company_campuses cc ON cc.company_id = sup.company_id
-     JOIN campuses k ON k.id = cc.campus_id WHERE k.code = 'LN' AND sup.is_active = TRUE ORDER BY sup.id LIMIT 1`
+     JOIN campuses k ON k.id = cc.campus_id
+     WHERE k.code = 'LN' AND sup.is_active = TRUE
+       AND EXISTS (SELECT 1 FROM students s WHERE s.supervisor_id = sup.supervisor_id AND s.is_active = TRUE)
+     ORDER BY sup.id LIMIT 1`
   );
   assert.ok(lnCompany && lnSupervisor, "the seed put a company and a supervisor on Lingayen");
   const student = await login("student", fx.traineeLogins.it.email, fx.traineeLogins.it.password);
@@ -168,8 +157,17 @@ async function setup() {
 | the cell holds).
 */
 
-/** A route about one record: 2xx inside, and outside answered as missing, 404. */
+/** The roles whose own-record routes may refuse another person's id with 403 (ruled). */
+const OWN_RECORD_ROLES = new Set(["student", "supervisor"]);
+const roleOf = (token) => Object.keys(world.tokens).find((role) => world.tokens[role] === token);
+
+/**
+ * A route about one record: 2xx inside, and outside answered exactly as a
+ * missing id (status and body). Staff: 404. A trainee or supervisor: 404, or
+ * 403 when the missing id gets the identical 403.
+ */
 async function byId({ token, method = "GET", route, inside, outside, missing, body }) {
+  const refusals = OWN_RECORD_ROLES.has(roleOf(token)) ? [403, 404] : [404];
   const problems = [];
   const bodyFor = (id) => (typeof body === "function" ? body(id) : body);
   const inAnswer = await call(token, method, route(inside), bodyFor(inside));
@@ -177,7 +175,7 @@ async function byId({ token, method = "GET", route, inside, outside, missing, bo
   for (const out of [].concat(outside)) {
     const outAnswer = await call(token, method, route(out), bodyFor(out));
     const missAnswer = await call(token, method, route(missing), bodyFor(missing));
-    if (outAnswer.response.status !== 404) problems.push(`out of scope answered ${outAnswer.response.status}, not 404`);
+    if (!refusals.includes(outAnswer.response.status)) problems.push(`out of scope answered ${outAnswer.response.status}, not ${refusals.join(" or ")}`);
     if (missAnswer.response.status !== outAnswer.response.status || JSON.stringify(missAnswer.body) !== JSON.stringify(outAnswer.body)) {
       problems.push(`out of scope (${outAnswer.response.status}) and missing (${missAnswer.response.status}) can be told apart`);
     }
@@ -674,8 +672,10 @@ const PROBES = {
           inside: w.fx.supervisors.a1.id,
           outside: w.lnSupervisor,
           missing: MISSING_SUPERVISOR,
-          // Active stays active: if the hole is open, nothing changes.
-          body: { is_active: true },
+          // In scope: active stays active. Outside: a deactivation the open
+          // hole refuses (409, the supervisor has interns), so it changes and
+          // audits nothing; once closed, 404 as for a missing supervisor.
+          body: (id) => ({ is_active: id === w.fx.supervisors.a1.id }),
         }),
     },
     "announcement.read": {

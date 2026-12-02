@@ -24,9 +24,13 @@ import { Forbidden } from "../services/httpError";
 | update; "all account ops" = read/create/update; "account ops only" on a
 | supervisor profile = the account rows, not the profile.
 |
-| A few rows are not in the design table's words but follow from it; each
-| says so in `note` (a role that writes a record reads it in the same
-| scope, and the messages a trainee writes to their own supervisor).
+| Additions to the design table (ruled, Plan B Task 3): reads implied by
+| writes (a role that writes a record reads it in the same scope); direct
+| messages a trainee or supervisor writes to their own supervisor, interns
+| or coordinator (announcement.send: own for a trainee, supervised for a
+| supervisor); suspending or restoring a supervisor (PATCH
+| /api/coordinator/supervisors/:supervisorId/status) is supervisorProfile.verify.
+| Each such row says so in `note`.
 |
 | ROUTE_PERMISSIONS names the cell each route serves, "METHOD /path" as
 | Express registers it. A route shared by roles that mean different cells
@@ -63,7 +67,7 @@ export type Action = (typeof ACTIONS)[number];
 export type RuleScope = "own" | "supervised" | "section" | "grant" | "system";
 export type Rule = { role: Role; resource: Resource; action: Action; scope: RuleScope | "none"; note?: string };
 
-const WRITES_IMPLY_READ = "implied: a role that writes it reads it in the same scope";
+const WRITES_IMPLY_READ = "addition: implied, a role that writes it reads it in the same scope";
 
 export const RULES: readonly Rule[] = Object.freeze([
   // trainee profile
@@ -129,7 +133,7 @@ export const RULES: readonly Rule[] = Object.freeze([
   { role: "supervisor", resource: "supervisorProfile", action: "read", scope: "own", note: WRITES_IMPLY_READ },
   { role: "instructor", resource: "supervisorProfile", action: "read", scope: "section", note: "the section's supervisors" },
   { role: "coordinator", resource: "supervisorProfile", action: "read", scope: "grant" },
-  { role: "coordinator", resource: "supervisorProfile", action: "verify", scope: "grant" },
+  { role: "coordinator", resource: "supervisorProfile", action: "verify", scope: "grant", note: "addition: includes suspending or restoring a supervisor (status PATCH)" },
   { role: "director", resource: "supervisorProfile", action: "read", scope: "system" },
 
   // announcement / message
@@ -139,9 +143,9 @@ export const RULES: readonly Rule[] = Object.freeze([
     resource: "announcement",
     action: "send",
     scope: "own",
-    note: "messages to their own supervisor and the coordinators (routes/messages.ts); not in the design table's words",
+    note: "addition: direct messages to their own supervisor and the coordinators (routes/messages.ts)",
   },
-  { role: "supervisor", resource: "announcement", action: "send", scope: "supervised" },
+  { role: "supervisor", resource: "announcement", action: "send", scope: "supervised", note: "includes direct messages to their interns and the coordinators (addition)" },
   { role: "supervisor", resource: "announcement", action: "read", scope: "own", note: "what is addressed to them" },
   { role: "instructor", resource: "announcement", action: "send", scope: "section" },
   { role: "coordinator", resource: "announcement", action: "send", scope: "grant" },
@@ -349,6 +353,8 @@ export function permissionMatrixMarkdown(): string {
     ...RESOURCES.map((resource) => `| ${RESOURCE_NAMES[resource]} | ${ROLES.map((role) => cell(role, resource)).join(" | ")} |`),
     "",
     "## Notes on rules",
+    "",
+    "Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked \"addition\" below.",
     "",
     "The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;",
     "transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;",

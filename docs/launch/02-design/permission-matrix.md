@@ -24,6 +24,8 @@ grant (a coordinator's live role grants), system (everything; for templates, the
 
 ## Notes on rules
 
+Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked "addition" below.
+
 The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;
 transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;
 all account ops = read, create, update.
@@ -34,32 +36,34 @@ all account ops = read, create, update.
 | supervisor | journals, weekly reports | update | supervised | note |
 | instructor | journals, weekly reports | approve | section | review |
 | supervisor | evaluation (FM-13) | sign | supervised | needs can_sign and position |
-| supervisor | evaluation (FM-13) | read | supervised | implied: a role that writes it reads it in the same scope |
+| supervisor | evaluation (FM-13) | read | supervised | addition: implied, a role that writes it reads it in the same scope |
 | coordinator | deployment | update | grant | update and transfer |
-| coordinator | deployment | read | grant | implied: a role that writes it reads it in the same scope |
+| coordinator | deployment | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | student | company, department | read | own | own company |
 | supervisor | company, department | read | own | own company profile |
 | supervisor | company, department | update | own | own company profile |
 | instructor | company, department | read | section | companies of the section |
 | coordinator | company, department | create | grant | the grant's campus |
 | coordinator | company, department | update | grant | the grant's campus |
-| coordinator | company, department | read | grant | implied: a role that writes it reads it in the same scope |
+| coordinator | company, department | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | student | supervisor profile | read | own | own supervisor |
-| supervisor | supervisor profile | read | own | implied: a role that writes it reads it in the same scope |
+| supervisor | supervisor profile | read | own | addition: implied, a role that writes it reads it in the same scope |
 | instructor | supervisor profile | read | section | the section's supervisors |
-| student | announcement / message | send | own | messages to their own supervisor and the coordinators (routes/messages.ts); not in the design table's words |
+| coordinator | supervisor profile | verify | grant | addition: includes suspending or restoring a supervisor (status PATCH) |
+| student | announcement / message | send | own | addition: direct messages to their own supervisor and the coordinators (routes/messages.ts) |
+| supervisor | announcement / message | send | supervised | includes direct messages to their interns and the coordinators (addition) |
 | supervisor | announcement / message | read | own | what is addressed to them |
-| coordinator | announcement / message | read | grant | implied: a role that writes it reads it in the same scope |
+| coordinator | announcement / message | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | admin | announcement / message | send | system | system notices |
 | student | form template | read | system | published |
 | supervisor | form template | read | system | published |
 | instructor | form template | read | system | published |
 | coordinator | form template | read | system | published |
 | director | form template | approve | system | D-03 |
-| director | form template | read | system | implied: a role that writes it reads it in the same scope |
+| director | form template | read | system | addition: implied, a role that writes it reads it in the same scope |
 | admin | form template | create | system | upload, draft |
 | admin | form template | update | system | draft, publish after approval |
-| admin | form template | read | system | implied: a role that writes it reads it in the same scope |
+| admin | form template | read | system | addition: implied, a role that writes it reads it in the same scope |
 | coordinator | accounts | create | grant | students and supervisors |
 | director | accounts | create | system | coordinators and instructors |
 | admin | accounts | read | system | all account ops |
