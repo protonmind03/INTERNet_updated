@@ -3,6 +3,7 @@ import nodePath from "node:path";
 import type express from "express";
 import { Zip, ZipPassThrough } from "fflate";
 import type { Pool } from "pg";
+import { currentScope, traineeInScope } from "../auth/scope";
 import { phClock } from "../services/phTime";
 import { pictureZipNames, zipNames, zipProblem } from "../services/documentZip";
 import { readPrivateFile } from "../services/privateFileStore";
@@ -98,7 +99,10 @@ export function registerProgrammeRoutes(app: express.Express, deps: ProgrammeDep
   // not active: there is nothing current to say about them.
   app.get("/api/coordinator/students/:studentId/performance", requireCoordinator, async (req, res) => {
     try {
-      const found = await studentPerformance(pool, String(req.params.studentId));
+      // Outside the coordinator's scope reads exactly as a student who does not
+      // exist (auth/scope.ts ROUTES_SCOPED_IN_HANDLER): null.
+      const visible = await traineeInScope(pool, currentScope(), String(req.params.studentId));
+      const found = visible ? await studentPerformance(pool, String(req.params.studentId)) : null;
       // The finish date as kept (Iteration 11): the one the student and their supervisor see.
       const kept = found ? await storedProjection(pool, String(req.params.studentId)) : null;
       const student = found && kept

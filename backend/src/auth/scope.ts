@@ -211,7 +211,7 @@ export function traineeScopeSql(scope: Scope, alias: string, paramOffset: number
   }
 }
 
-/** True when the student exists and is inside the scope. */
+/** True when the student exists and is inside the scope: one scoped lookup, so missing and outside are the same answer. */
 export async function traineeInScope(pool: Db, scope: Scope, studentId: string): Promise<boolean> {
   const inScope = traineeScopeSql(scope, "s", 1);
   const found = await pool.query(
@@ -279,6 +279,14 @@ const PERSON_ROUTES: Record<string, { kind: string; id: string; student: string 
   "/api/coordinator/:kind/:id/reset-password": { kind: "kind", id: "id", student: "students" },
 };
 
+/**
+ * Routes that answer a missing student with something other than 404 (here
+ * 200 and student: null) and do the scoped lookup themselves, answering an
+ * out-of-scope student exactly as a missing one. The check before the
+ * handler skips them, or its 404 would tell the two apart.
+ */
+const ROUTES_SCOPED_IN_HANDLER = new Set(["/api/coordinator/students/:studentId/performance"]);
+
 type RouteRequest = { route?: unknown; params: object };
 
 /**
@@ -289,9 +297,10 @@ type RouteRequest = { route?: unknown; params: object };
  */
 async function studentOf(pool: Db, req: RouteRequest): Promise<string | null | undefined> {
   const params = req.params as Record<string, string | undefined>;
-  if (params.studentId) return params.studentId;
   const route = req.route as { path?: unknown } | undefined;
   const path = typeof route?.path === "string" ? route.path : "";
+  if (ROUTES_SCOPED_IN_HANDLER.has(path)) return undefined;
+  if (params.studentId) return params.studentId;
   const person = PERSON_ROUTES[path];
   if (person) return params[person.kind] === person.student ? params[person.id] ?? null : undefined;
   const record = SCOPED_RECORDS[path];
@@ -303,19 +312,13 @@ async function studentOf(pool: Db, req: RouteRequest): Promise<string | null | u
 }
 
 /**
- * True when a staff request names a student who exists and is outside the
- * scope. A student who does not exist is left to the route, which answers
- * as it always has (the record routes with the same 404). A system grant
- * sees everyone.
+ * True when a staff request names a student it may not see: one outside the
+ * scope or one who does not exist, alike (one scoped lookup), so the 404 it
+ * leads to says nothing about who is there. A system grant sees everyone.
  */
 export async function outsideScope(pool: Db, scope: Scope, req: RouteRequest): Promise<boolean> {
   if (seesEveryone(scope)) return false;
   const student = await studentOf(pool, req);
   if (!student) return false;
-  const inScope = traineeScopeSql(scope, "s", 1);
-  const found = await pool.query<{ inside: boolean }>(
-    `SELECT (${inScope.sql}) AS inside FROM students s WHERE TRIM(s.student_id::text) = TRIM($1) LIMIT 1`,
-    [student, ...inScope.values]
-  );
-  return found.rows.length > 0 && found.rows[0].inside !== true;
+  return !(await traineeInScope(pool, scope, student));
 }

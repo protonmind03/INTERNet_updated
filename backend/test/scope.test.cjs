@@ -76,29 +76,63 @@ test("campus grant sees its campus only: the Lingayen coordinator never sees AC 
 });
 
 test("director system grant sees both campuses", async () => {
+  // At the resolver, never by signing the Director in: an active Director
+  // takes office powers from the coordinators, and api.test.cjs runs beside
+  // this file. The fixture Director stays inactive; its grant is the trigger's.
   const fx = await buildOrgFixture();
-  const [grant] = await sql(
-    `SELECT scope_kind, scope_id FROM role_grants WHERE account_kind = 'director' AND account_id = $1 AND revoked_at IS NULL`,
-    [fx.director.id]
-  );
-  assert.deepEqual(grant, { scope_kind: "system", scope_id: null });
-  const ln = await lingayenTrainee();
-  const [lnProgram] = await sql(`SELECT program_id FROM students WHERE student_id = $1`, [ln]);
-  // Active only for these few requests: an active Director takes office
-  // powers from the coordinators, and api.test.cjs runs beside this file.
-  await sql(`UPDATE directors SET is_active = TRUE WHERE director_id = $1`, [fx.director.id]);
+  require("tsx/cjs");
+  const { resolveScope, traineeScopeSql } = require("../src/auth/scope.ts");
+  const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  await db.connect();
   try {
-    const { token } = await login("director", fx.director.email, fx.director.password);
-    const board = async (programId) => {
-      const { response, body } = await jsonRequest(`/api/coordinator/clearance?program=${programId}`, { headers: authHeaders(token) });
-      assert.equal(response.status, 200, JSON.stringify(body));
-      return body.students.map((row) => row.student_id);
-    };
-    const [ac, lingayen] = await Promise.all([board(fx.acBsitId), board(lnProgram.program_id)]);
-    assert.ok(ac.includes(fx.trainees.it), "an AC trainee");
-    assert.ok(lingayen.includes(ln), "a Lingayen trainee");
+    const scope = await resolveScope(db, { role: "director", id: fx.director.id });
+    assert.equal(scope.kind, "grants");
+    assert.equal(scope.system, true);
+    const ln = await lingayenTrainee();
+    const inScope = traineeScopeSql(scope, "s", 1);
+    const seen = (
+      await db.query(`SELECT s.student_id FROM students s WHERE s.student_id = ANY($1) AND ${inScope.sql}`, [[ln, ...Object.values(fx.trainees)], ...inScope.values])
+    ).rows.map((row) => row.student_id).sort();
+    assert.deepEqual(seen, [ln, ...Object.values(fx.trainees)].sort(), "both campuses");
+    // Without the grant: nothing.
+    const bare = traineeScopeSql(await resolveScope(db, { role: "director", id: `${PREFIX}NO-SUCH-DIRECTOR` }), "s", 1);
+    assert.equal(bare.sql, "FALSE");
   } finally {
-    await sql(`UPDATE directors SET is_active = FALSE WHERE director_id = $1`, [fx.director.id]);
+    await db.end();
+  }
+});
+
+test("every active director holds a live system grant (backfill and insert trigger)", async () => {
+  const [row] = await sql(
+    `SELECT COUNT(*)::int AS missing FROM directors d
+     WHERE d.is_active AND NOT EXISTS (
+       SELECT 1 FROM role_grants g WHERE g.account_kind = 'director' AND g.account_id = d.director_id
+         AND g.role = 'director' AND g.scope_kind = 'system' AND g.revoked_at IS NULL)`
+  );
+  assert.equal(row.missing, 0);
+});
+
+test("an out-of-scope student and a student who does not exist look the same", async () => {
+  const fx = await buildOrgFixture();
+  const account = fx.coordinators.program; // sees B-FX-S-IT only
+  const { token } = await login("coordinator", account.email, account.password);
+  // Each route's answer for a student who does not exist, given for one outside too.
+  // /performance answers a missing student 200 with student: null (api.test.cjs
+  // relies on it), so an out-of-scope one gets exactly that as well.
+  const routes = [
+    [(id) => `/api/coordinator/students/${encodeURIComponent(id)}/performance`, 200],
+    [(id) => `/api/coordinator/students/${encodeURIComponent(id)}/final-grade`, 404],
+    [(id) => `/api/coordinator/students/${encodeURIComponent(id)}/overview`, 404],
+  ];
+  for (const [route, status] of routes) {
+    const outside = await jsonRequest(route(fx.trainees.ab), { headers: authHeaders(token) });
+    const missing = await jsonRequest(route(`${PREFIX}NOBODY-0000`), { headers: authHeaders(token) });
+    assert.equal(outside.response.status, status, route("x"));
+    assert.equal(missing.response.status, status, route("x"));
+    assert.deepEqual(outside.body, missing.body, route("x"));
+    const inside = await jsonRequest(route(fx.trainees.it), { headers: authHeaders(token) });
+    assert.equal(inside.response.status, 200, route("x"));
+    assert.notDeepEqual(inside.body, missing.body, route("x"));
   }
 });
 
