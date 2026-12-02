@@ -184,3 +184,44 @@ describe("safe errors and request ids", () => {
     assert.match(body.message, /Only JPG/);
   });
 });
+
+describe("logger", () => {
+  it("logged database errors carry no values", async () => {
+    const { serializeError } = require("../src/services/logger");
+    const pool = createPool(url);
+    const email = "someone.private@example.com";
+    try {
+      const c = await pool.connect();
+      try {
+        await c.query("CREATE TEMP TABLE log_probe (email text UNIQUE)");
+        await c.query("INSERT INTO log_probe VALUES ($1)", [email]);
+        let dup;
+        try {
+          await c.query("INSERT INTO log_probe VALUES ($1)", [email]);
+        } catch (e) {
+          dup = e;
+        }
+        assert.ok(dup, "the duplicate insert should fail");
+        assert.ok(dup.detail.includes(email), "the raw error does hold the value");
+        const out = serializeError(dup);
+        assert.equal(out.code, "23505");
+        assert.equal(out.constraint, dup.constraint);
+        assert.equal(out.message, "pg error 23505");
+        assert.ok(!JSON.stringify(out).includes(email));
+
+        let bad;
+        try {
+          await c.query("SELECT $1::int", ["secret-value-abc"]);
+        } catch (e) {
+          bad = e;
+        }
+        assert.ok(bad.message.includes("secret-value-abc"));
+        assert.ok(!JSON.stringify(serializeError(bad)).includes("secret-value-abc"));
+      } finally {
+        c.release();
+      }
+    } finally {
+      await pool.end();
+    }
+  });
+});
