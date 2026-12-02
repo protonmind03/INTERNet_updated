@@ -28,15 +28,15 @@
 | any query, whatever parameters it already has. The column names are
 | fixed here; nothing from the request is ever written into the SQL.
 |
-| The coordinator's scope (Phase 1.6). A coordinator given colleges or
-| programs by the OJT Director sees only those students. When one is
-| signed in, readStudentFilters adds their scope (services/
-| coordinatorScope.ts) as one more filter, so every list built here is
-| narrowed without the route knowing. Nobody else has a scope.
+| The signed-in person's scope (Plan B Task 2, src/auth/scope.ts). Every
+| request runs inside one, resolved from role grants; readStudentFilters
+| adds it as one more filter, so every list built here is narrowed without
+| the route knowing. It fails closed: no grant matches no student. Only a
+| system grant (the Director) adds nothing, as it sees every student.
 |
 */
 
-import { currentScope, programInScope, type CoordinatorScope } from "./coordinatorScope";
+import { scopeForFilters, seesEveryone, traineeScopeSql, type Scope } from "../auth/scope";
 
 export type StudentFilters = {
   /** A term's id as text, or "none". */
@@ -47,8 +47,8 @@ export type StudentFilters = {
   company?: number;
   /** A supervisor's id, or "none". */
   supervisor?: string;
-  /** The signed-in coordinator's scope (Phase 1.6); never from the request. */
-  scope?: CoordinatorScope;
+  /** The signed-in person's scope (auth/scope.ts); never from the request. Unset: every student. */
+  scope?: Scope;
 };
 
 const WHOLE = /^[0-9]{1,9}$/;
@@ -89,8 +89,8 @@ export function readStudentFilters(
     if (supervisor.length > 80) return { problem: "That is not a supervisor." };
     filters.supervisor = supervisor;
   }
-  const scope = currentScope();
-  if (scope) filters.scope = scope;
+  const scope = scopeForFilters();
+  if (scope && !seesEveryone(scope)) filters.scope = scope;
   return { filters };
 }
 
@@ -120,8 +120,31 @@ export function filterConditions(filters: StudentFilters, alias = "s"): string {
   } else if (filters.supervisor !== undefined) {
     parts.push(`TRIM(${column("supervisor_id")}::text) = TRIM(:f_supervisor)`);
   }
-  if (filters.scope) parts.push(programInScope(column("program_id"), ":f_scope_colleges", ":f_scope_programs"));
+  if (filters.scope) parts.push(scopeWithMarkers(filters.scope, alias));
   return parts.map((part) => ` AND ${part}`).join("");
+}
+
+/*
+| The scope as a condition with markers. traineeScopeSql numbers its values
+| $1, $2, ... (offset 0); each becomes the marker of its value here, so
+| bindFilters numbers it like any other filter.
+*/
+const SCOPE_MARKERS: Record<Scope["kind"], string[]> = {
+  student: [":f_scope_text"],
+  supervisor: [":f_scope_text"],
+  grants: [":f_scope_campuses", ":f_scope_colleges", ":f_scope_programs", ":f_scope_sections"],
+  none: [],
+};
+
+function scopeWithMarkers(scope: Scope, alias: string): string {
+  const markers = SCOPE_MARKERS[scope.kind];
+  return traineeScopeSql(scope, alias, 0).sql.replace(/\$(\d+)(::[a-z[\]]+)?/g, (_all, n: string) => markers[Number(n) - 1]);
+}
+
+function scopeValues(scope: Scope | undefined): Record<string, unknown> {
+  if (!scope) return {};
+  const values = traineeScopeSql(scope, "", 0).values;
+  return Object.fromEntries(SCOPE_MARKERS[scope.kind].map((marker, index) => [marker.slice(3), values[index]]));
 }
 
 /** "<column> is one of the chosen students", for a table that only has a student id. */
@@ -150,11 +173,11 @@ export function bindFilters(
     block: typeof filters.block === "number" ? filters.block : null,
     company: filters.company ?? null,
     supervisor: filters.supervisor ?? null,
-    scope_colleges: filters.scope?.colleges ?? [],
-    scope_programs: filters.scope?.programs ?? [],
+    ...scopeValues(filters.scope),
   };
-  const cast = (name: string) => (name === "supervisor" ? "::text" : name.startsWith("scope_") ? "::int[]" : "::int");
-  const text = sql.replace(/:f_(term|college|program|block|company|supervisor|scope_colleges|scope_programs)\b/g, (_marker, name: string) => {
+  const cast = (name: string) =>
+    name === "supervisor" || name === "scope_text" ? "::text" : name.startsWith("scope_") ? "::int[]" : "::int";
+  const text = sql.replace(/:f_(term|college|program|block|company|supervisor|scope_campuses|scope_colleges|scope_programs|scope_sections|scope_text)\b/g, (_marker, name: string) => {
     let placeholder = placed.get(name);
     if (!placeholder) {
       values.push(valueOf[name]);

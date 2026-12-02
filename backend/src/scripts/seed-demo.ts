@@ -152,10 +152,12 @@ async function seedAgencyDemo(
     // (services/academics.ts; its catalogue needs a pool, not this transaction).
     await client.query(
       `INSERT INTO students
-         (student_id, email, password, name, program, program_id, company, company_id, supervisor_id, required_hours, is_active)
-       SELECT $1, $2, $3, $4, COALESCE(p.name, $5), p.id, $6, $7, $8, COALESCE(p.required_hours, 180), TRUE
+         (student_id, email, password, name, program, program_id, company, company_id, supervisor_id, required_hours, is_active, campus_id)
+       SELECT $1, $2, $3, $4, COALESCE(p.name, $5), p.id, $6, $7, $8, COALESCE(p.required_hours, 180), TRUE,
+              (SELECT id FROM campuses WHERE code = 'LN')
        FROM (SELECT 1) AS one
        LEFT JOIN programs p ON LOWER(p.short_code) = LOWER($5)
+         AND p.campus_id = (SELECT id FROM campuses WHERE code = 'LN')
        ON CONFLICT DO NOTHING`,
       [each.id, each.email, passwords.student, each.name, each.program,
         demoAgencies[supervisor.agency].name, agencyIds[supervisor.agency], supervisor.id]
@@ -325,8 +327,8 @@ async function seedDemoData() {
     const studentResult = await client.query(
       `
       INSERT INTO students
-        (student_id, email, password, name, program, company, supervisor_id)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+        (student_id, email, password, name, program, company, supervisor_id, campus_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT id FROM campuses WHERE code = 'LN'))
       ON CONFLICT (student_id) DO UPDATE SET
         email = EXCLUDED.email,
         password = EXCLUDED.password,

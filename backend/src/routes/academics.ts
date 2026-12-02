@@ -1,6 +1,7 @@
 import type express from "express";
 import type { Pool } from "pg";
-import { campusIdForStaff } from "../services/campuses";
+import { currentScope } from "../auth/scope";
+import { campusForCreate } from "../services/campuses";
 import { BLOCK_NAME_SQL, loadCatalogue, requiredHoursProblem, wholeHours } from "../services/academics";
 import { markKey } from "../services/psuMarks";
 
@@ -116,12 +117,14 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
       const saved = await pool.query(
         `INSERT INTO colleges (name, short_name, mark_key, campus_id) VALUES ($1, NULLIF($2, ''), $3, $4)
          RETURNING id, name, short_name, mark_key, is_active`,
-        // The acting coordinator's campus (interim rule: services/campuses.ts).
-        [name, shortName, markValue(req.body, "college"), await campusIdForStaff(pool, (req as { auth?: { id?: string } }).auth?.id)]
+        // A campus of the acting account's grants (services/campuses.ts).
+        [name, shortName, markValue(req.body, "college"), await campusForCreate(pool, currentScope(), req.body?.campus_id)]
       );
       return res.status(201).json({ message: "College added.", college: saved.rows[0] });
     } catch (error) {
       if (isUnique(error)) return res.status(409).json({ message: "There is already a college with that name." });
+      // A campus the request may not use (campusForCreate): the global handler answers it.
+      if ((error as { expose?: unknown })?.expose === true) throw error;
       console.error("ADD COLLEGE ERROR:", error);
       return res.status(500).json({ message: "Failed to add the college." });
     }

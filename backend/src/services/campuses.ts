@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import { campusOf, HOME_CAMPUS } from "./staffIds";
+import type { Scope } from "../auth/scope";
+import { Forbidden, httpError } from "./httpError";
 
 type Db = Pick<Pool | PoolClient, "query">;
 
@@ -14,18 +15,31 @@ export async function listCampuses(db: Db): Promise<CampusRow[]> {
 }
 
 /**
- * The campus (its id) a staff account acts for.
- *
- * INTERIM, until Plan B Task 2 gives accounts role grants with a campus:
- * the campus is the one in a staff ID of the form YY-CODE-NNN
- * (services/staffIds.ts), and Lingayen for any other ID (COORD-0001, a
- * test's made-up ID) or none. Task 2 replaces this with the grant's campus.
+ * The campus a new student or college goes on: one the acting account's
+ * grants cover (auth/scope.ts). A campus grant covers its campus; a college,
+ * program or section grant, the campus that row is on; a system grant,
+ * every active campus. One campus: that one. Several: the request must name
+ * one of them (campus_id), else 400. None, or a named campus outside them: 403.
  */
-export async function campusIdForStaff(db: Db, staffId: string | null | undefined): Promise<number> {
-  const code = /^\d{2}-([A-Za-z]+)-\d{3}$/.exec(String(staffId ?? "").trim())?.[1];
-  const wanted = (code && campusOf(code)?.code) || HOME_CAMPUS.code;
-  const found = await db.query<{ id: number }>(`SELECT id FROM campuses WHERE code = $1`, [wanted]);
-  if (found.rows[0]) return found.rows[0].id;
-  const home = await db.query<{ id: number }>(`SELECT id FROM campuses WHERE code = $1`, [HOME_CAMPUS.code]);
-  return home.rows[0].id;
+export async function campusForCreate(db: Db, scope: Scope, requested: unknown): Promise<number> {
+  if (scope.kind !== "grants") throw new Forbidden("Your account cannot add records on any campus.");
+  const found = await db.query<{ id: number }>(
+    `SELECT DISTINCT id FROM (
+       SELECT id FROM campuses WHERE id = ANY($1::int[])
+       UNION SELECT campus_id FROM colleges WHERE id = ANY($2::int[])
+       UNION SELECT campus_id FROM programs WHERE id = ANY($3::int[])
+       UNION SELECT p.campus_id FROM blocks b JOIN programs p ON p.id = b.program_id WHERE b.id = ANY($4::int[])
+       UNION SELECT id FROM campuses WHERE $5::boolean AND is_active
+     ) mine (id) ORDER BY id`,
+    [scope.campuses, scope.colleges, scope.programs, scope.sections, scope.system]
+  );
+  const mine = found.rows.map((row) => Number(row.id));
+  const named = requested === undefined || requested === null || requested === "" ? null : Number(requested);
+  if (named !== null) {
+    if (!Number.isInteger(named) || !mine.includes(named)) throw new Forbidden("That campus is not one of yours.");
+    return named;
+  }
+  if (mine.length === 1) return mine[0];
+  if (mine.length === 0) throw new Forbidden("Your account cannot add records on any campus.");
+  throw httpError(400, "Say which campus (campus_id): your account covers more than one.");
 }

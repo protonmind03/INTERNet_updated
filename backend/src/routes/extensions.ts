@@ -3,7 +3,7 @@ import type express from "express";
 import type { Pool, PoolClient } from "pg";
 import { PRIVACY_NOTICE, hasCurrentConsent } from "../services/privacy";
 import { categoriesFor } from "../services/notificationPreferences";
-import { campusIdForStaff } from "../services/campuses";
+import { campusForCreate } from "../services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement } from "../services/academics";
 import { phClock, phSql, phToday } from "../services/phTime";
 import { isWeighted, ojtGrade, readGrading, readOutcome, type GradedCriterion } from "../services/evaluationGrade";
@@ -18,7 +18,7 @@ import { uploadQuota } from "../services/uploadQuota";
 import { sameId, sqlSameId } from "../services/ids";
 import { PlacementError, withPlacement } from "../services/placement";
 import { markActed } from "../services/notificationKinds";
-import { scopeCondition } from "../services/coordinatorScope";
+import { currentScope, scopeCondition } from "../services/coordinatorScope";
 import { isSemester } from "../services/semesters";
 import { StaffIdError, campusOf, lockStaffIds, nextStaffId } from "../services/staffIds";
 
@@ -926,8 +926,8 @@ export function registerExtensionRoutes(
     const knownSupervisors = new Map(
       supervisors.rows.map((row) => [row.supervisor_id, row.name])
     );
-    // Students are imported onto the acting coordinator's campus (interim rule: services/campuses.ts).
-    const campusId = await campusIdForStaff(pool, coordinatorId);
+    // Students are imported onto a campus of the acting coordinator's grants (services/campuses.ts).
+    const campusId = await campusForCreate(pool, currentScope(), req.body?.campus_id);
     const catalogue = await loadCatalogue(pool, campusId);
 
     const results: {
@@ -2379,10 +2379,16 @@ export function registerExtensionRoutes(
   |                details. An entry about, say, an attendance log is found
   |                only if its details name the student.
   |
+  | Scope (Plan B Task 2). An entry about a student (its record is the
+  | student, or its details name one) shows only when that student is in
+  | the reader's scope (auth/scope.ts); entries about no student (a holiday,
+  | a program) show to every reader. The administrator reads the whole log
+  | (account operations, never a record's content), as a system grant does.
+  |
   */
 
   /** Reads the audit filters, or says what is wrong with them. */
-  function auditFilters(query: Record<string, unknown>):
+  function auditFilters(query: Record<string, unknown>, role: string | undefined):
     | { problem: string }
     | { where: string; joins: string; values: unknown[]; summary: Record<string, string> } {
     const action = text(query.action).slice(0, 60);
@@ -2409,8 +2415,11 @@ export function registerExtensionRoutes(
     if (entityType && !/^[a-z_]+$/.test(entityType)) {
       return { problem: "That is not a kind of record." };
     }
-    const subject = readStudentFilters(query);
-    if ("problem" in subject) return subject;
+    const read = readStudentFilters(query);
+    if ("problem" in read) return read;
+    // The reader's scope is applied on its own below, not as a chosen filter.
+    const { scope, ...chosenFilters } = read.filters;
+    const subject = { filters: chosenFilters as StudentFilters };
     const chosen = hasFilters(subject.filters)
       ? `(SELECT student_id FROM students WHERE TRUE${filterConditions(subject.filters, "")})`
       : "";
@@ -2446,9 +2455,16 @@ export function registerExtensionRoutes(
                    OR (a.details->>'student_id') IN ${chosen})`
               : ""
           }
+          ${
+            scope && role !== "admin"
+              ? `AND (CASE WHEN a.entity_type = 'student' THEN a.entity_id ELSE a.details->>'student_id' END IS NULL
+                   OR CASE WHEN a.entity_type = 'student' THEN a.entity_id ELSE a.details->>'student_id' END
+                      IN (SELECT student_id FROM students WHERE TRUE${filterConditions({ scope }, "")}))`
+              : ""
+          }
       `,
       [action, actorRole, from, to, search, person, entityType, entityId],
-      subject.filters
+      { ...subject.filters, scope }
     );
     return {
       // "attendance" matches every attendance action; "attendance.approve" one.
@@ -2480,7 +2496,7 @@ export function registerExtensionRoutes(
   // the log (services/audit.ts), with the filters used and how many rows.
   app.get("/api/coordinator/audit/export", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     try {
-      const filters = auditFilters(req.query as Record<string, unknown>);
+      const filters = auditFilters(req.query as Record<string, unknown>, (req as AuthedRequest).auth?.role);
       if ("problem" in filters) return res.status(400).json({ message: filters.problem });
 
       const [entries, total] = await Promise.all([
@@ -2529,7 +2545,7 @@ export function registerExtensionRoutes(
     try {
       const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? ""), 10) || 50, 1), 200);
       const offset = Math.max(Number.parseInt(String(req.query.offset ?? ""), 10) || 0, 0);
-      const read = auditFilters(req.query as Record<string, unknown>);
+      const read = auditFilters(req.query as Record<string, unknown>, (req as AuthedRequest).auth?.role);
       if ("problem" in read) return res.status(400).json({ message: read.problem });
       const { where: filters, joins, values } = read;
 

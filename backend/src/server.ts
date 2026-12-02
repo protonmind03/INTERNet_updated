@@ -32,7 +32,7 @@ import { runUploadsPackIfDue } from "./services/backups";
 import { stripImageMetadata } from "./services/imageMetadata";
 import { requireCorsOrigins } from "./services/corsOrigins";
 import { NOTIFICATION_COLUMN, type AccountRole } from "./services/accountRoles";
-import { loadCoordinatorScope, outsideScope, scopeCondition, withScope } from "./services/coordinatorScope";
+import { currentScope, outsideScope, resolveScope, scopeCondition, tokenRoles, withScope } from "./auth/scope";
 import { registerClearanceRoutes } from "./routes/clearance";
 import { registerDirectorRoutes } from "./routes/director";
 import { registerAdminRoutes } from "./routes/admin";
@@ -100,7 +100,7 @@ import { registerTimeRecordRoutes } from "./routes/timeRecord";
 import { markActed, notificationKind, type NotificationKind } from "./services/notificationKinds";
 import { registerPasskeyRoutes } from "./routes/passkeys";
 import { recordStepVerification, verifyStep, type PasskeyStep } from "./services/passkeys";
-import { campusIdForStaff } from "./services/campuses";
+import { campusForCreate } from "./services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement, wholeHours } from "./services/academics";
 import {
   bindFilters,
@@ -1081,6 +1081,11 @@ type AuthedRequest = express.Request & {
     // Phase 1.7: the IT administrator's portal (/admin).
     role: "coordinator" | "supervisor" | "student" | "director" | "admin";
     id: string;
+    // Plan B Task 2: the role the person acts in (a faculty account may hold
+    // several) and the account table they sign in from. A token from before
+    // has neither; tokenRoles (auth/scope.ts) gives the role's own.
+    activeRole: string;
+    accountKind: string;
   };
 };
 
@@ -1101,8 +1106,10 @@ function signToken(
   id: string,
   authVersion = 0
 ): string {
+  // The role's own active role until a role switch exists (Plan B, design §7).
+  const { activeRole, accountKind } = tokenRoles(role, {})!;
   return jwt.sign(
-    { role, id, authVersion },
+    { role, id, authVersion, activeRole, accountKind },
     JWT_SECRET,
     { expiresIn: "12h" }
   );
@@ -1147,10 +1154,13 @@ async function requireCoordinator(
     });
   }
 
+  const roles =
+    typeof payload === "string" ? null : tokenRoles("coordinator", payload);
   if (
     typeof payload === "string" ||
     payload.role !== "coordinator" ||
-    typeof payload.id !== "string"
+    typeof payload.id !== "string" ||
+    roles?.activeRole !== "coordinator"
   ) {
     return res.status(403).json({
       message: "Coordinator access only.",
@@ -1191,27 +1201,29 @@ async function requireCoordinator(
   req.auth = {
     role: "coordinator",
     id: payload.id,
+    ...roles,
   };
 
-  return enterCoordinatorScope(req, res, next);
+  return enterScope(req, res, next);
 }
 
 /**
- * Phase 1.6: a coordinator with colleges or programs given by the Director
- * sees only those students (services/coordinatorScope.ts). A record outside
- * them is "not found", as a missing one is; the rest of the request runs
- * with the scope, which the shared student filters add to every list.
+ * Plan B Task 2: every signed-in request runs inside its scope (auth/scope.ts),
+ * read fresh from role grants, so a revoked grant stops at the next request.
+ * For staff, a record of a student outside the scope is "not found", as a
+ * missing one is; the shared student filters add the scope to every list.
  */
-async function enterCoordinatorScope(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
+async function enterScope(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
   try {
-    const scope = await loadCoordinatorScope(pool, String(req.auth?.id));
-    if (await outsideScope(pool, scope, req)) {
+    const auth = req.auth!;
+    const scope = await resolveScope(pool, auth);
+    if ((auth.role === "coordinator" || auth.role === "director") && (await outsideScope(pool, scope, req))) {
       return res.status(404).json({ message: "Student not found." });
     }
     return withScope(scope, () => next());
   } catch (error) {
-    console.error("COORDINATOR SCOPE ERROR:", error);
-    return res.status(500).json({ message: "Failed to validate coordinator access." });
+    console.error("SCOPE ERROR:", error);
+    return res.status(500).json({ message: "Failed to validate access." });
   }
 }
 
@@ -1244,8 +1256,13 @@ function requireRole(
       typeof payload !== "string" && isAuthRole(payload.role)
         ? payload.role
         : null;
+    // A faculty account acting as an instructor is not a coordinator here.
+    const roles =
+      tokenRole && typeof payload !== "string" ? tokenRoles(tokenRole, payload) : null;
     if (
       !tokenRole ||
+      !roles ||
+      roles.activeRole !== tokenRole ||
       !allowedRoles.includes(tokenRole) ||
       typeof payload === "string" ||
       typeof payload.id !== "string"
@@ -1296,9 +1313,8 @@ function requireRole(
       });
     }
 
-    req.auth = { role: tokenRole, id: payload.id };
-    if (tokenRole === "coordinator") return enterCoordinatorScope(req, res, next);
-    return next();
+    req.auth = { role: tokenRole, id: payload.id, ...roles };
+    return enterScope(req, res, next);
   };
 }
 
@@ -6584,8 +6600,8 @@ app.post(
         return res.status(400).json({ message: hoursIssue });
       }
       // The pickers send ids; an older form sends only the program as text.
-      // The student is on the acting coordinator's campus (interim rule: services/campuses.ts).
-      const campusId = await campusIdForStaff(pool, (req as AuthedRequest).auth?.id);
+      // The student is on a campus of the acting coordinator's grants (services/campuses.ts).
+      const campusId = await campusForCreate(pool, currentScope(), req.body?.campus_id);
       const catalogue = await loadCatalogue(pool, campusId);
       const placement = resolvePlacement(catalogue, {
         program_id: req.body.program_id,
@@ -6645,6 +6661,8 @@ app.post(
       });
     } catch (error: any) {
       if (error instanceof PlacementError) return res.status(409).json({ code: error.code, message: error.message });
+      // A campus the request may not use (campusForCreate): the global handler answers it.
+      if (error?.expose === true) throw error;
       console.error("CREATE STUDENT ERROR:", error);
 
       if (error?.code === "23505") {

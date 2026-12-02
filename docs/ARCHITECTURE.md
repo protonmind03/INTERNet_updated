@@ -278,7 +278,6 @@ flowchart LR
   server --> services_backups
   server --> services_campuses
   server --> services_clientErrors
-  server --> services_coordinatorScope
   server --> services_corsOrigins
   server --> services_creditedHours
   server --> services_dayRules
@@ -329,7 +328,7 @@ flowchart LR
   services_autoCount --> services_phTime
   services_backups --> services_phTime
   services_backups --> services_privateFileStore
-  services_campuses --> services_staffIds
+  services_campuses --> services_httpError
   services_coordinatorActions --> services_ids
   services_coordinatorActions --> services_insights
   services_coordinatorActions --> services_phTime
@@ -393,7 +392,6 @@ flowchart LR
   services_projection --> services_studentScope
   services_staffAccounts --> services_passwordHash
   services_staffAccounts --> services_staffIds
-  services_studentScope --> services_coordinatorScope
   services_supervisorDigest --> services_loopLock
   services_supervisorDigest --> services_phTime
   services_systemStatus --> services_backups
@@ -448,7 +446,6 @@ flowchart LR
   services_coordinatorActions -.-> ext_postgres
   services_coordinatorHome -.-> ext_postgres
   services_coordinatorName -.-> ext_postgres
-  services_coordinatorScope -.-> ext_postgres
   services_dayRules -.-> ext_postgres
   services_db -.-> ext_postgres
   services_deadlineReminders -.-> ext_postgres
@@ -550,7 +547,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `coordinatorActions.ts` | `routes/console.ts` |
 | `coordinatorHome.ts` | `routes/console.ts` |
 | `coordinatorName.ts` | `routes/completionDecision.ts`, `routes/monitoringPlan.ts` |
-| `coordinatorScope.ts` | `routes/accountDetails.ts`, `routes/appeals.ts`, `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/monitoringPlan.ts`, `routes/semesters.ts`, `server.ts`, `services/studentScope.ts` |
+| `coordinatorScope.ts` | `routes/accountDetails.ts`, `routes/appeals.ts`, `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/monitoringPlan.ts`, `routes/semesters.ts` |
 | `corsOrigins.ts` | `server.ts`, `services/systemStatus.ts` |
 | `creditedHours.ts` | `routes/appeals.ts`, `routes/overtime.ts`, `server.ts` |
 | `dayRules.ts` | `routes/offlineTimeIn.ts`, `server.ts` |
@@ -564,7 +561,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `evaluationGrade.ts` | `routes/extensions.ts` |
 | `finalGrade.ts` | `routes/finalGrades.ts` |
 | `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
-| `httpError.ts` | `server.ts` |
+| `httpError.ts` | `server.ts`, `services/campuses.ts` |
 | `httpTimeouts.ts` | `server.ts` |
 | `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/deliverables.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/supervisorDesk.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/coordinatorActions.ts` |
 | `imageMetadata.ts` | `routes/attachments.ts`, `server.ts` |
@@ -601,7 +598,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `schedules.ts` | `routes/programme.ts`, `server.ts` |
 | `semesters.ts` | `routes/extensions.ts`, `routes/semesters.ts` |
 | `staffAccounts.ts` | `services/adminAccounts.ts` |
-| `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `services/adminAccounts.ts`, `services/campuses.ts`, `services/staffAccounts.ts` |
+| `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
 | `studentScope.ts` | `routes/clearance.ts`, `routes/console.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/programme.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/insights.ts`, `services/kpis.ts`, `services/projection.ts` |
 | `supervisorDigest.ts` | `server.ts` |
 | `systemStatus.ts` | `routes/admin.ts`, `routes/console.ts` |
