@@ -88,6 +88,9 @@ jobs:
       - name: Apply migrations
         run: npm run db:migrate
 
+      - name: Migrations roll back and forward
+        run: npm run db:rollback -- --to 093 && npm run db:migrate
+
       - name: Seed the demo accounts
         run: npm run db:seed-demo
 

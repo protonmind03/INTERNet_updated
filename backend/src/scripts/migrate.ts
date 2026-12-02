@@ -6,7 +6,23 @@ import { PH_PG_OPTIONS } from "../services/phTime";
 
 dotenv.config();
 
-async function migrate() {
+export function migrationsDirectory(): string {
+  return path.resolve(
+    process.env.MIGRATIONS_DIR ?? path.resolve(__dirname, "../../migrations")
+  );
+}
+
+export async function listApplied(client: Client): Promise<string[]> {
+  const result = await client.query<{ filename: string }>(
+    "SELECT filename FROM schema_migrations ORDER BY filename"
+  );
+  return result.rows.map((row) => row.filename);
+}
+
+export function validatedConnection(): {
+  connectionString: string;
+  isLocalDatabase: boolean;
+} {
   const connectionString = process.env.DATABASE_PUBLIC_URL;
   if (!connectionString) {
     throw new Error(
@@ -49,16 +65,18 @@ async function migrate() {
     databaseHost
   );
 
-  const migrationsDirectory = path.resolve(
-    __dirname,
-    "../../migrations"
-  );
-  const migrationFiles = (await fs.readdir(migrationsDirectory))
+  return { connectionString, isLocalDatabase };
+}
+
+async function migrate() {
+  const { connectionString, isLocalDatabase } = validatedConnection();
+  const directory = migrationsDirectory();
+  const migrationFiles = (await fs.readdir(directory))
     .filter((file) => /^\d+_.+\.sql$/.test(file))
     .sort((left, right) => left.localeCompare(right));
 
   if (migrationFiles.length === 0) {
-    throw new Error(`No SQL migrations found in ${migrationsDirectory}.`);
+    throw new Error(`No SQL migrations found in ${directory}.`);
   }
 
   const client = new Client({
@@ -79,10 +97,7 @@ async function migrate() {
         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    const appliedResult = await client.query<{ filename: string }>(
-      "SELECT filename FROM schema_migrations"
-    );
-    const applied = new Set(appliedResult.rows.map((row) => row.filename));
+    const applied = new Set(await listApplied(client));
 
     for (const file of migrationFiles) {
       if (applied.has(file)) {
@@ -90,7 +105,7 @@ async function migrate() {
         continue;
       }
       const sql = await fs.readFile(
-        path.join(migrationsDirectory, file),
+        path.join(directory, file),
         "utf8"
       );
 
@@ -116,7 +131,9 @@ async function migrate() {
   console.log("Database migrations completed.");
 }
 
-migrate().catch((error: unknown) => {
-  console.error("Database migration failed:", error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  migrate().catch((error: unknown) => {
+    console.error("Database migration failed:", error);
+    process.exitCode = 1;
+  });
+}
