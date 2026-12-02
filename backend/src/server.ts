@@ -3,6 +3,8 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { requestId } from "./middleware/requestId";
+import { logger } from "./services/logger";
 import { type QueryResult } from "pg";
 import http from "node:http";
 import { createPool } from "./services/db";
@@ -142,6 +144,9 @@ import {
 usePhilippineProcessTime();
 
 const app = express();
+
+// First, so every answer (404s and errors included) carries x-request-id.
+app.use(requestId);
 
 // Hosting platforms put the API behind one reverse proxy. Without this,
 // req.ip is the proxy's address and every user shares one rate limit.
@@ -1763,6 +1768,12 @@ app.delete(
 |--------------------------------------------------------------------------
 */
 
+// A refusal the person can fix (wrong file type, not a real image): the error
+// handler shows its message with a 400 instead of the generic server-fault answer.
+function uploadRefusal(message: string) {
+  return Object.assign(new Error(message), { status: 400, expose: true });
+}
+
 const rawUpload = multer({
   storage: multer.memoryStorage(),
 
@@ -1779,7 +1790,7 @@ const rawUpload = multer({
       cb(null, true);
     } else {
       cb(
-        new Error(
+        uploadRefusal(
           "Only JPG, JPEG, PNG, PDF, DOC, and DOCX files are allowed."
         )
       );
@@ -1804,7 +1815,7 @@ const rawDocumentUpload = multer({
     const extension = path.extname(file.originalname).toLowerCase();
     if (documentMimeTypes[extension] !== file.mimetype) {
       callback(
-        new Error("Upload a PDF, DOC, DOCX, JPG, JPEG, or PNG file.")
+        uploadRefusal("Upload a PDF, DOC, DOCX, JPG, JPEG, or PNG file.")
       );
       return;
     }
@@ -1847,7 +1858,7 @@ function withSignatureCheck(uploader: multer.Multer) {
           const matches = fileSignatures[extension];
           if (!matches || !matches(req.file.buffer)) {
             return next(
-              new Error(
+              uploadRefusal(
                 "That file is not a real " +
                   extension.slice(1).toUpperCase() +
                   " file. Choose the original file and try again."
@@ -10834,6 +10845,13 @@ registerExtensionRoutes(app, {
   deletePrivateFile,
 });
 
+// Test-only: lets a test prove an unexpected error answers without internals.
+if (process.env.ALLOW_TEST_WRITES === "true") {
+  app.get("/api/__test/throw", () => {
+    throw new Error('relation "secret_table" does not exist');
+  });
+}
+
 app.use(
   "/api",
   (
@@ -10856,14 +10874,13 @@ app.use(
 app.use(
   (
     error: any,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
-    _next: express.NextFunction
+    next: express.NextFunction
   ) => {
-    console.error(
-      "SERVER ERROR:",
-      error
-    );
+    if (res.headersSent) {
+      return next(error);
+    }
 
     if (
       error instanceof multer.MulterError
@@ -10878,10 +10895,24 @@ app.use(
       });
     }
 
-    return res.status(400).json({
-      message:
-        error?.message ||
-        "Something went wrong.",
+    // A refusal the person can act on (bad JSON, a rejected upload) says so
+    // with its own 4xx. Anything else is a fault on our side: the details go
+    // to the log, and the browser gets only a code to quote.
+    const status = error?.status;
+    if (
+      Number.isInteger(status) &&
+      status >= 400 &&
+      status <= 499 &&
+      error.expose === true
+    ) {
+      return res.status(status).json({ message: error.message });
+    }
+
+    logger.error({ err: error, reqId: req.id }, "unhandled request error");
+
+    return res.status(500).json({
+      message: `Something went wrong on our side. Try again; if it keeps happening, report it with code ${req.id}.`,
+      code: req.id,
     });
   }
 );

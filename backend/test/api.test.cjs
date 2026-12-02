@@ -1657,6 +1657,8 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/health",
   "GET /api/health/ready",
   "GET /api/test-db",
+  // Registered only when ALLOW_TEST_WRITES=true; proves the safe error answer.
+  "GET /api/__test/throw",
   "POST /api/login/student",
   "POST /api/login/supervisor",
   "POST /api/login/coordinator",

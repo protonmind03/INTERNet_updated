@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-348 routes in 29 files; 70 services in use.
+349 routes in 29 files; 71 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -21,7 +21,7 @@ flowchart LR
   doors --> pwa
   apps --> doors
   subgraph api["backend, the Express API"]
-    server["server.ts<br/>108 routes: /api/coordinator, /api/attendance, /api/notifications"]
+    server["server.ts<br/>109 routes: /api/coordinator, /api/attendance, /api/notifications"]
     routes_academics["routes/academics.ts<br/>11 routes: /api/coordinator"]
     routes_accountDetails["routes/accountDetails.ts<br/>7 routes: /api/coordinator, /api/me"]
     routes_admin["routes/admin.ts<br/>9 routes: /api/admin, /api/system-notice"]
@@ -86,6 +86,7 @@ flowchart LR
     services_listQuery["listQuery.ts"]
     services_liveNotifications["liveNotifications.ts"]
     services_liveness["liveness.ts"]
+    services_logger["logger.ts"]
     services_loopLock["loopLock.ts"]
     services_mailer["mailer.ts"]
     services_monitoringPlan["monitoringPlan.ts"]
@@ -289,6 +290,7 @@ flowchart LR
   server --> services_listQuery
   server --> services_liveNotifications
   server --> services_liveness
+  server --> services_logger
   server --> services_mailer
   server --> services_notificationKinds
   server --> services_notificationLinks
@@ -480,7 +482,7 @@ flowchart LR
 
 | File | Routes | Address families (most routes first) |
 |---|---|---|
-| `server.ts` | 108 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
+| `server.ts` | 109 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
 | `routes/academics.ts` | 11 | `/api/coordinator` |
 | `routes/accountDetails.ts` | 7 | `/api/coordinator`, `/api/me` |
 | `routes/admin.ts` | 9 | `/api/admin`, `/api/system-notice` |
@@ -561,6 +563,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `listQuery.ts` | `server.ts` |
 | `liveNotifications.ts` | `server.ts` |
 | `liveness.ts` | `routes/appeals.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `logger.ts` | `server.ts` |
 | `loopLock.ts` | `services/autoCount.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts` |
 | `mailer.ts` | `routes/console.ts`, `routes/messages.ts`, `server.ts`, `services/adminAccounts.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts`, `services/systemStatus.ts` |
 | `monitoringPlan.ts` | `routes/monitoringPlan.ts`, `services/deadlineReminders.ts` |

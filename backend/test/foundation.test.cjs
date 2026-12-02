@@ -101,3 +101,86 @@ describe("http timeouts", () => {
     assert.ok(status >= 200 && status < 500, `status ${status}`);
   });
 });
+
+describe("safe errors and request ids", () => {
+  const { jsonRequest, sendOnce, login, authHeaders, studentEmail, studentPassword } = require("./helpers.cjs");
+
+  it("an unexpected error answers 500 without internals", async () => {
+    const res = await sendOnce(new URL("/api/__test/throw", apiBaseUrl));
+    const text = await res.text();
+    assert.equal(res.status, 500);
+    assert.ok(!text.includes("secret_table"));
+    const body = JSON.parse(text);
+    assert.equal(body.code, res.headers.get("x-request-id"));
+    assert.ok(body.message.includes(body.code));
+  });
+
+  it("a bad x-request-id is replaced", async () => {
+    const res = await new Promise((resolve, reject) => {
+      const req = require("node:http").request(
+        new URL("/api/health", apiBaseUrl),
+        { headers: { "x-request-id": "short" } },
+        (r) => { r.resume(); resolve(r); }
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.match(res.headers["x-request-id"], /^[0-9a-f-]{36}$/);
+    const res2 = await sendOnce(new URL("/api/health", apiBaseUrl), {
+      headers: { "x-request-id": "bad id with spaces!!" },
+    });
+    assert.match(res2.headers.get("x-request-id"), /^[0-9a-f-]{36}$/);
+  });
+
+  it("a good x-request-id is echoed", async () => {
+    const res = await sendOnce(new URL("/api/health", apiBaseUrl), {
+      headers: { "x-request-id": "abc12345-req" },
+    });
+    assert.equal(res.headers.get("x-request-id"), "abc12345-req");
+  });
+
+  it("a 404 carries a request id", async () => {
+    const res = await sendOnce(new URL("/api/no-such-route", apiBaseUrl));
+    assert.equal(res.status, 404);
+    assert.ok(res.headers.get("x-request-id"));
+  });
+
+  it("malformed JSON answers 400", async () => {
+    const res = await sendOnce(new URL("/api/login/student", apiBaseUrl), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"email": ',
+    });
+    assert.equal(res.status, 400);
+  });
+
+  it("upload size errors keep their 400 message", async () => {
+    const session = await login("student", studentEmail, studentPassword);
+    const form = new FormData();
+    form.append(
+      "image",
+      new Blob([Buffer.alloc(5 * 1024 * 1024 + 10)], { type: "image/png" }),
+      "big.png"
+    );
+    const { response, body } = await jsonRequest("/api/attendance", {
+      method: "POST",
+      headers: authHeaders(session.token),
+      body: form,
+    });
+    assert.equal(response.status, 400);
+    assert.match(body.message, /too large/);
+  });
+
+  it("a refused upload type keeps its 400 message", async () => {
+    const session = await login("student", studentEmail, studentPassword);
+    const form = new FormData();
+    form.append("image", new Blob(["x"], { type: "text/plain" }), "a.txt");
+    const { response, body } = await jsonRequest("/api/attendance", {
+      method: "POST",
+      headers: authHeaders(session.token),
+      body: form,
+    });
+    assert.equal(response.status, 400);
+    assert.match(body.message, /Only JPG/);
+  });
+});
