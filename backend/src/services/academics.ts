@@ -62,13 +62,16 @@ export type Catalogue = { colleges: College[]; programs: Program[]; majors: Majo
 /** A block's name as displayed, for a query that joins blocks b to their program p. */
 export const BLOCK_NAME_SQL = `p.short_code || ' ' || b.year_level || UPPER(TRIM(b.section))`;
 
-export async function loadCatalogue(db: Db): Promise<Catalogue> {
+/** With a campus id (migration 094): only that campus's colleges, programs, majors and blocks. */
+export async function loadCatalogue(db: Db, campusId?: number): Promise<Catalogue> {
+  const campus = campusId ?? null;
   const [colleges, programs, majors, blocks] = await Promise.all([
-    db.query<College>(`SELECT id, name, short_name, mark_key, is_active FROM colleges ORDER BY name`),
+    db.query<College>(`SELECT id, name, short_name, mark_key, is_active FROM colleges WHERE $1::int IS NULL OR campus_id = $1 ORDER BY name`, [campus]),
     db.query<Program>(
-      `SELECT id, college_id, name, short_code, formal_name, mark_key, org_name, ojt_applies, is_active, required_hours FROM programs ORDER BY name`
+      `SELECT id, college_id, name, short_code, formal_name, mark_key, org_name, ojt_applies, is_active, required_hours FROM programs WHERE $1::int IS NULL OR campus_id = $1 ORDER BY name`,
+      [campus]
     ),
-    db.query<Major>(`SELECT id, program_id, name, mark_key, org_name, is_active FROM majors ORDER BY name`),
+    db.query<Major>(`SELECT id, program_id, name, mark_key, org_name, is_active FROM majors WHERE $1::int IS NULL OR program_id IN (SELECT id FROM programs WHERE campus_id = $1) ORDER BY name`, [campus]),
     db.query<Block>(
       `SELECT b.id, b.program_id, b.major_id, b.year_level, UPPER(TRIM(b.section)) AS section,
               b.term_id, b.is_active, ${BLOCK_NAME_SQL} AS name,
@@ -76,7 +79,9 @@ export async function loadCatalogue(db: Db): Promise<Catalogue> {
        FROM blocks b
        JOIN programs p ON p.id = b.program_id
        LEFT JOIN terms t ON t.id = b.term_id
-       ORDER BY p.short_code, b.year_level, UPPER(TRIM(b.section)), b.id`
+       WHERE $1::int IS NULL OR p.campus_id = $1
+       ORDER BY p.short_code, b.year_level, UPPER(TRIM(b.section)), b.id`,
+      [campus]
     ),
   ]);
   return { colleges: colleges.rows, programs: programs.rows, majors: majors.rows, blocks: blocks.rows };

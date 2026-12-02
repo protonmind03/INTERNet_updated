@@ -3,6 +3,7 @@ import type express from "express";
 import type { Pool, PoolClient } from "pg";
 import { PRIVACY_NOTICE, hasCurrentConsent } from "../services/privacy";
 import { categoriesFor } from "../services/notificationPreferences";
+import { campusIdForStaff } from "../services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement } from "../services/academics";
 import { phClock, phSql, phToday } from "../services/phTime";
 import { isWeighted, ojtGrade, readGrading, readOutcome, type GradedCriterion } from "../services/evaluationGrade";
@@ -925,7 +926,9 @@ export function registerExtensionRoutes(
     const knownSupervisors = new Map(
       supervisors.rows.map((row) => [row.supervisor_id, row.name])
     );
-    const catalogue = await loadCatalogue(pool);
+    // Students are imported onto the acting coordinator's campus (interim rule: services/campuses.ts).
+    const campusId = await campusIdForStaff(pool, coordinatorId);
+    const catalogue = await loadCatalogue(pool, campusId);
 
     const results: {
       row: number;
@@ -1010,8 +1013,8 @@ export function registerExtensionRoutes(
           INSERT INTO students
             (student_id, email, password, name, program, company, supervisor_id,
              required_hours, is_active, coordinator_id, must_change_password,
-             program_id, major_id, block_id)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, TRUE, $10, $11, $12)
+             program_id, major_id, block_id, campus_id)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, TRUE, $10, $11, $12, $13)
           `,
           [
             studentId,
@@ -1026,6 +1029,7 @@ export function registerExtensionRoutes(
             placement.program_id,
             placement.major_id,
             placement.block_id,
+            campusId,
           ]
         );
         return { student_id: studentId };

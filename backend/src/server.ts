@@ -100,6 +100,7 @@ import { registerTimeRecordRoutes } from "./routes/timeRecord";
 import { markActed, notificationKind, type NotificationKind } from "./services/notificationKinds";
 import { registerPasskeyRoutes } from "./routes/passkeys";
 import { recordStepVerification, verifyStep, type PasskeyStep } from "./services/passkeys";
+import { campusIdForStaff } from "./services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement, wholeHours } from "./services/academics";
 import {
   bindFilters,
@@ -6583,7 +6584,9 @@ app.post(
         return res.status(400).json({ message: hoursIssue });
       }
       // The pickers send ids; an older form sends only the program as text.
-      const catalogue = await loadCatalogue(pool);
+      // The student is on the acting coordinator's campus (interim rule: services/campuses.ts).
+      const campusId = await campusIdForStaff(pool, (req as AuthedRequest).auth?.id);
+      const catalogue = await loadCatalogue(pool, campusId);
       const placement = resolvePlacement(catalogue, {
         program_id: req.body.program_id,
         major_id: req.body.major_id,
@@ -6602,8 +6605,8 @@ app.post(
         `
         INSERT INTO students
           (student_id, email, password, name, program, company, supervisor_id, required_hours, is_active, coordinator_id, must_change_password,
-           program_id, major_id, block_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, TRUE, $10, $11, $12)
+           program_id, major_id, block_id, campus_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, TRUE, $10, $11, $12, $13)
         RETURNING id, student_id, email, name, program, company, supervisor_id, required_hours, is_active,
                   program_id, major_id, block_id
         `,
@@ -6621,6 +6624,7 @@ app.post(
           placement.program_id,
           placement.major_id,
           placement.block_id,
+          campusId,
         ]
       )).rows[0]);
 
@@ -6697,8 +6701,12 @@ app.put(
       // older row with no program chosen). An edit that sends none of them
       // leaves the program, major and block links as they are.
       const placing = sent("program_id") || sent("major_id") || sent("block_id");
+      // Looked up in the student's own campus.
+      const studentCampus = placing
+        ? (await pool.query<{ campus_id: number }>(`SELECT campus_id FROM students WHERE student_id = $1`, [String(studentId)])).rows[0]?.campus_id
+        : undefined;
       const placement = placing
-        ? resolvePlacement(await loadCatalogue(pool), {
+        ? resolvePlacement(await loadCatalogue(pool, studentCampus), {
             program_id: req.body.program_id,
             major_id: req.body.major_id,
             block_id: req.body.block_id,

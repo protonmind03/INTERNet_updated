@@ -1,5 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
+import { campusIdForStaff } from "../services/campuses";
 import { BLOCK_NAME_SQL, loadCatalogue, requiredHoursProblem, wholeHours } from "../services/academics";
 import { markKey } from "../services/psuMarks";
 
@@ -64,10 +65,11 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
 
   // Everything, inactive rows included, with how many active students each
   // program and block has. The pickers and the filter bar read this too.
-  app.get("/api/coordinator/academics", requireStaff, async (_req, res) => {
+  app.get("/api/coordinator/academics", requireStaff, async (req, res) => {
     try {
       const [catalogue, programCounts, blockCounts, without] = await Promise.all([
-        loadCatalogue(pool),
+        // The viewer's own campus (interim rule: services/campuses.ts).
+        campusIdForStaff(pool, (req as { auth?: { id?: string } }).auth?.id).then((campusId) => loadCatalogue(pool, campusId)),
         pool.query<{ program_id: number; students: number }>(
           `SELECT program_id, COUNT(*)::int AS students FROM students
            WHERE is_active = TRUE AND program_id IS NOT NULL GROUP BY program_id`
@@ -113,9 +115,10 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
     if (collegeMark) return res.status(400).json({ message: collegeMark });
     try {
       const saved = await pool.query(
-        `INSERT INTO colleges (name, short_name, mark_key) VALUES ($1, NULLIF($2, ''), $3)
+        `INSERT INTO colleges (name, short_name, mark_key, campus_id) VALUES ($1, NULLIF($2, ''), $3, $4)
          RETURNING id, name, short_name, mark_key, is_active`,
-        [name, shortName, markValue(req.body, "college")]
+        // The acting coordinator's campus (interim rule: services/campuses.ts).
+        [name, shortName, markValue(req.body, "college"), await campusIdForStaff(pool, (req as { auth?: { id?: string } }).auth?.id)]
       );
       return res.status(201).json({ message: "College added.", college: saved.rows[0] });
     } catch (error) {

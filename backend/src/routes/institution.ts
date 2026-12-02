@@ -1,6 +1,7 @@
 import type express from "express";
 import type { Pool } from "pg";
 import { SEAL_KEYS } from "../services/psuMarks";
+import { listCampuses } from "../services/campuses";
 
 /*
 |--------------------------------------------------------------------------
@@ -83,6 +84,16 @@ export function registerInstitutionRoutes(app: express.Express, deps: Dependenci
     } catch (error) {
       console.error("GET INSTITUTION ERROR:", error);
       return res.status(500).json({ message: "Failed to load the institution details." });
+    }
+  });
+
+  // The campuses, for the pickers that follow (migration 094).
+  app.get("/api/coordinator/campuses", requireCoordinator, async (_req, res) => {
+    try {
+      return res.json({ campuses: await listCampuses(pool) });
+    } catch (error) {
+      console.error("GET CAMPUSES ERROR:", error);
+      return res.status(500).json({ message: "Failed to load the campuses." });
     }
   });
 

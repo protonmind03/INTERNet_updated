@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-352 routes in 29 files; 72 services in use.
+353 routes in 29 files; 73 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -38,7 +38,7 @@ flowchart LR
     routes_geofence["routes/geofence.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_hardCopies["routes/hardCopies.ts<br/>4 routes: /api/coordinator"]
     routes_htes["routes/htes.ts<br/>12 routes: /api/coordinator, /api/company-requests, /api/students"]
-    routes_institution["routes/institution.ts<br/>2 routes: /api/coordinator"]
+    routes_institution["routes/institution.ts<br/>3 routes: /api/coordinator"]
     routes_messages["routes/messages.ts<br/>5 routes: /api/messages"]
     routes_monitoringPlan["routes/monitoringPlan.ts<br/>4 routes: /api/coordinator"]
     routes_offlineTimeIn["routes/offlineTimeIn.ts<br/>4 routes: /api/attendance, /api/offline"]
@@ -59,6 +59,7 @@ flowchart LR
     services_audit["audit.ts"]
     services_autoCount["autoCount.ts"]
     services_backups["backups.ts"]
+    services_campuses["campuses.ts"]
     services_clientErrors["clientErrors.ts"]
     services_coordinatorActions["coordinatorActions.ts"]
     services_coordinatorHome["coordinatorHome.ts"]
@@ -139,6 +140,7 @@ flowchart LR
   end
   pwa -->|"HTTPS JSON and the /api/events stream"| api
   routes_academics --> services_academics
+  routes_academics --> services_campuses
   routes_academics --> services_psuMarks
   routes_accountDetails --> services_coordinatorScope
   routes_accountDetails --> services_kpiDefinitions
@@ -181,6 +183,7 @@ flowchart LR
   routes_deliverables --> services_deliverables
   routes_deliverables --> services_ids
   routes_extensions --> services_academics
+  routes_extensions --> services_campuses
   routes_extensions --> services_coordinatorScope
   routes_extensions --> services_deliverables
   routes_extensions --> services_evaluationGrade
@@ -210,6 +213,7 @@ flowchart LR
   routes_hardCopies --> services_phTime
   routes_hardCopies --> services_traineeRecord
   routes_htes --> services_ids
+  routes_institution --> services_campuses
   routes_institution --> services_psuMarks
   routes_messages --> services_emailBudget
   routes_messages --> services_ids
@@ -272,6 +276,7 @@ flowchart LR
   server --> services_audit
   server --> services_autoCount
   server --> services_backups
+  server --> services_campuses
   server --> services_clientErrors
   server --> services_coordinatorScope
   server --> services_corsOrigins
@@ -324,6 +329,7 @@ flowchart LR
   services_autoCount --> services_phTime
   services_backups --> services_phTime
   services_backups --> services_privateFileStore
+  services_campuses --> services_staffIds
   services_coordinatorActions --> services_ids
   services_coordinatorActions --> services_insights
   services_coordinatorActions --> services_phTime
@@ -438,6 +444,7 @@ flowchart LR
   services_autoCount -.-> ext_postgres
   services_backups -.-> ext_bucket
   services_backups -.-> ext_postgres
+  services_campuses -.-> ext_postgres
   services_coordinatorActions -.-> ext_postgres
   services_coordinatorHome -.-> ext_postgres
   services_coordinatorName -.-> ext_postgres
@@ -501,7 +508,7 @@ flowchart LR
 | `routes/geofence.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/hardCopies.ts` | 4 | `/api/coordinator` |
 | `routes/htes.ts` | 12 | `/api/coordinator`, `/api/company-requests`, `/api/students` |
-| `routes/institution.ts` | 2 | `/api/coordinator` |
+| `routes/institution.ts` | 3 | `/api/coordinator` |
 | `routes/messages.ts` | 5 | `/api/messages` |
 | `routes/monitoringPlan.ts` | 4 | `/api/coordinator` |
 | `routes/offlineTimeIn.ts` | 4 | `/api/attendance`, `/api/offline` |
@@ -538,6 +545,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `audit.ts` | `server.ts` |
 | `autoCount.ts` | `server.ts` |
 | `backups.ts` | `routes/admin.ts`, `scripts/backup-cron.ts`, `server.ts`, `services/systemStatus.ts` |
+| `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/institution.ts`, `server.ts` |
 | `clientErrors.ts` | `server.ts` |
 | `coordinatorActions.ts` | `routes/console.ts` |
 | `coordinatorHome.ts` | `routes/console.ts` |
@@ -593,7 +601,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `schedules.ts` | `routes/programme.ts`, `server.ts` |
 | `semesters.ts` | `routes/extensions.ts`, `routes/semesters.ts` |
 | `staffAccounts.ts` | `services/adminAccounts.ts` |
-| `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
+| `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `services/adminAccounts.ts`, `services/campuses.ts`, `services/staffAccounts.ts` |
 | `studentScope.ts` | `routes/clearance.ts`, `routes/console.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/programme.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/insights.ts`, `services/kpis.ts`, `services/projection.ts` |
 | `supervisorDigest.ts` | `server.ts` |
 | `systemStatus.ts` | `routes/admin.ts`, `routes/console.ts` |
