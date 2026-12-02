@@ -3,7 +3,8 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { Pool, type QueryResult } from "pg";
+import { type QueryResult } from "pg";
+import { createPool } from "./services/db";
 import multer from "multer";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import path from "path";
@@ -119,7 +120,7 @@ import {
   type OfflineAction,
 } from "./services/offlineActions";
 import { registerExtensionRoutes } from "./routes/extensions";
-import { PH_PG_OPTIONS, PH_TIME_ZONE, phMoment, phToday, usePhilippineProcessTime } from "./services/phTime";
+import { PH_TIME_ZONE, phMoment, phToday, usePhilippineProcessTime } from "./services/phTime";
 import { cleanId, sameId, sqlSameId } from "./services/ids";
 import { isLivenessPrompt, pickLivenessPrompts, requiredPrompts, syncLivenessStrict, type LivenessLevel, type LivenessPrompt } from "./services/liveness";
 import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./services/photoRedo";
@@ -287,16 +288,7 @@ if (
   );
 }
 
-const databaseHost = parsedDatabaseUrl.hostname.replace(/^\[|\]$/g, "");
-const isLocalDatabase = ["localhost", "127.0.0.1", "::1"].includes(
-  databaseHost
-);
-
-const pool = new Pool({
-  connectionString: databaseUrl,
-  ssl: isLocalDatabase ? false : { rejectUnauthorized: false },
-  options: PH_PG_OPTIONS,
-});
+const pool = createPool(databaseUrl);
 
 const vapidPublicKey = process.env.WEB_PUSH_VAPID_PUBLIC_KEY;
 const vapidPrivateKey = process.env.WEB_PUSH_VAPID_PRIVATE_KEY;
@@ -10950,6 +10942,11 @@ const server = app.listen(
     startDigestScheduler(pool, [sendCoordinatorDigests, runPhotoPurgeIfDue, runUploadsPackIfDue]);
   }
 );
+
+// Slow or stalled clients are cut off instead of holding a socket open.
+server.requestTimeout = 30000;
+server.headersTimeout = 35000;
+server.keepAliveTimeout = 5000;
 
 /*
 | Stopping cleanly (audit, November 2026). The host stops the server with

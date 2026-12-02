@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-348 routes in 29 files; 68 services in use.
+348 routes in 29 files; 69 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -67,6 +67,7 @@ flowchart LR
     services_corsOrigins["corsOrigins.ts"]
     services_creditedHours["creditedHours.ts"]
     services_dayRules["dayRules.ts"]
+    services_db["db.ts"]
     services_deadlineReminders["deadlineReminders.ts"]
     services_deliverables["deliverables.ts"]
     services_deploymentClearance["deploymentClearance.ts"]
@@ -273,6 +274,7 @@ flowchart LR
   server --> services_corsOrigins
   server --> services_creditedHours
   server --> services_dayRules
+  server --> services_db
   server --> services_deadlineReminders
   server --> services_deliverables
   server --> services_deploymentClearance
@@ -324,6 +326,7 @@ flowchart LR
   services_coordinatorHome --> services_projection
   services_coordinatorHome --> services_studentScope
   services_dayRules --> services_phTime
+  services_db --> services_phTime
   services_deadlineReminders --> services_deliverables
   services_deadlineReminders --> services_emailBudget
   services_deadlineReminders --> services_loopLock
@@ -434,6 +437,7 @@ flowchart LR
   services_coordinatorName -.-> ext_postgres
   services_coordinatorScope -.-> ext_postgres
   services_dayRules -.-> ext_postgres
+  services_db -.-> ext_postgres
   services_deadlineReminders -.-> ext_postgres
   services_deliverables -.-> ext_postgres
   services_deploymentClearance -.-> ext_postgres
@@ -536,6 +540,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `corsOrigins.ts` | `server.ts`, `services/systemStatus.ts` |
 | `creditedHours.ts` | `routes/appeals.ts`, `routes/overtime.ts`, `server.ts` |
 | `dayRules.ts` | `routes/offlineTimeIn.ts`, `server.ts` |
+| `db.ts` | `server.ts` |
 | `deadlineReminders.ts` | `server.ts` |
 | `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts` |
 | `deploymentClearance.ts` | `routes/clearance.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
@@ -565,7 +570,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `passkeys.ts` | `routes/offlineTimeIn.ts`, `routes/passkeys.ts`, `server.ts` |
 | `passwordHash.ts` | `server.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
 | `performance.ts` | `routes/programme.ts`, `services/insights.ts` |
-| `phTime.ts` | `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/monitoringPlan.ts`, `routes/offlineTimeIn.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/autoCount.ts`, `services/backups.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/dayRules.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/finalGrade.ts`, `services/insights.ts`, `services/kpis.ts`, `services/monitoringPlan.ts`, `services/photoPurge.ts`, `services/projection.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts`, `services/uploadQuota.ts` |
+| `phTime.ts` | `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/monitoringPlan.ts`, `routes/offlineTimeIn.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/autoCount.ts`, `services/backups.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/dayRules.ts`, `services/db.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/finalGrade.ts`, `services/insights.ts`, `services/kpis.ts`, `services/monitoringPlan.ts`, `services/photoPurge.ts`, `services/projection.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts`, `services/uploadQuota.ts` |
 | `photoPurge.ts` | `server.ts`, `services/systemStatus.ts` |
 | `photoRedo.ts` | `routes/appeals.ts`, `server.ts`, `services/deadlineReminders.ts` |
 | `placement.ts` | `routes/companyChoices.ts`, `routes/extensions.ts`, `server.ts` |
