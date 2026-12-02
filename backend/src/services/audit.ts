@@ -260,7 +260,8 @@ export const AUDIT_RULES: Rule[] = [
     entityId: () => null,
     from: (source) => {
       const released = Array.isArray(source.result.released) ? (source.result.released as Array<{ student_id: string; grade: number }>) : [];
-      return { students: released.map((row) => `${row.student_id}: ${row.grade}`) };
+      // student_ids: who it is about, for the audit page's scope (services/auditScope.ts).
+      return { students: released.map((row) => `${row.student_id}: ${row.grade}`), student_ids: released.map((row) => row.student_id) };
     },
   },
   {

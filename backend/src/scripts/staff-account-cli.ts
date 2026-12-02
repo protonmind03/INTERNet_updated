@@ -62,7 +62,16 @@ export function runStaffAccountCli(kind: StaffKind): void {
     }
     const client = await connect();
     try {
-      const made = await createStaffAccount(client, kind, email, name, campus);
+      // The account and its grant together; the command line is the IT administrator's.
+      await client.query("BEGIN");
+      let made;
+      try {
+        made = await createStaffAccount(client, kind, email, name, campus, { role: "admin", id: "command-line" });
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      }
       console.log(`${Label} account ${made.id} created for ${made.email}.`);
       console.log(`Temporary password (shown once; they must change it at first sign-in): ${made.password}`);
     } finally {

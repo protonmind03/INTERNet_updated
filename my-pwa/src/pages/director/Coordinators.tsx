@@ -9,22 +9,24 @@ import { directorRead, directorWrite } from "./request";
 /*
 | The coordinators (Phase 1.6): add one, deactivate or reactivate, set a
 | new starting password, and choose the colleges or programs each looks
-| after. No college or program means every student, as before. Each
+| after. With none, a coordinator sees the whole campus they were made on
+| (campus_codes) if they still have it, and otherwise no student. Each
 | change says what will happen first, with the old and the new value.
 */
 
-type Coordinator = { coordinator_id: string; name: string; email: string; is_active: boolean; college_ids: number[]; program_ids: number[] };
+type Coordinator = { coordinator_id: string; name: string; email: string; is_active: boolean; college_ids: number[]; program_ids: number[]; campus_codes?: string[] };
 type Academics = {
   colleges: { id: number; name: string; short_name: string | null; is_active: boolean }[];
   programs: { id: number; college_id: number; name: string; short_code: string; is_active: boolean }[];
 };
 
-/** "Every student", or the colleges and programs by their short names. */
-function scopeWords(collegeIds: number[], programIds: number[], academics: Academics | null): string {
-  if (collegeIds.length + programIds.length === 0) return "Every student";
+/** The whole campuses they hold, then the colleges and programs by their short names; with none, no student. */
+function scopeWords(collegeIds: number[], programIds: number[], academics: Academics | null, campusCodes: string[] = []): string {
+  if (collegeIds.length + programIds.length + campusCodes.length === 0) return "No student yet";
+  const campuses = campusCodes.length > 0 ? [`Every student of ${campusCodes.join(", ")}`] : [];
   const colleges = collegeIds.map((id) => academics?.colleges.find((item) => item.id === id)?.short_name || academics?.colleges.find((item) => item.id === id)?.name || `College ${id}`);
   const programs = programIds.map((id) => academics?.programs.find((item) => item.id === id)?.short_code || `Program ${id}`);
-  return [...colleges, ...programs].join(", ");
+  return [...campuses, ...colleges, ...programs].join(", ");
 }
 
 export default function DirectorCoordinators() {
@@ -91,7 +93,7 @@ export default function DirectorCoordinators() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-(--role-ink)">{row.name}</p>
                   <p className="truncate text-xs text-slate-600">{row.email}</p>
-                  <p className="mt-1 text-sm text-slate-700">Looks after: {scopeWords(row.college_ids, row.program_ids, academics)}</p>
+                  <p className="mt-1 text-sm text-slate-700">Looks after: {scopeWords(row.college_ids, row.program_ids, academics, row.campus_codes)}</p>
                 </div>
                 {!row.is_active && <StatusBadge status="Deactivated" tone="neutral" />}
                 <Button size="sm" variant="secondary" onClick={() => setScoping(row)}>
@@ -202,10 +204,14 @@ function AddDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => v
 function ScopeDialog({ coordinator, academics, onClose, onSaved }: { coordinator: Coordinator; academics: Academics; onClose: () => void; onSaved: () => void }) {
   const [colleges, setColleges] = useState(new Set(coordinator.college_ids));
   const [programs, setPrograms] = useState(new Set(coordinator.program_ids));
+  // The campus a whole-campus grant is for: the one they hold, else the one in their ID (YY-CODE-NNN).
+  const campusCode =
+    coordinator.campus_codes?.[0] ?? /^\d{2}-([A-Z]+)-\d{3}$/.exec(coordinator.coordinator_id)?.[1] ?? HOME_CAMPUS;
+  const [wholeCampus, setWholeCampus] = useState((coordinator.campus_codes?.length ?? 0) > 0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const before = scopeWords(coordinator.college_ids, coordinator.program_ids, academics);
-  const after = scopeWords([...colleges].sort((a, b) => a - b), [...programs].sort((a, b) => a - b), academics);
+  const before = scopeWords(coordinator.college_ids, coordinator.program_ids, academics, coordinator.campus_codes);
+  const after = scopeWords([...colleges].sort((a, b) => a - b), [...programs].sort((a, b) => a - b), academics, wholeCampus ? [campusCode] : []);
   const flip = (set: Set<number>, update: (next: Set<number>) => void, id: number) => {
     const next = new Set(set);
     if (next.has(id)) next.delete(id);
@@ -220,6 +226,7 @@ function ScopeDialog({ coordinator, academics, onClose, onSaved }: { coordinator
       const data = await directorWrite<{ message: string }>(`/api/director/coordinators/${encodeURIComponent(coordinator.coordinator_id)}/scopes`, "PUT", {
         college_ids: [...colleges],
         program_ids: [...programs],
+        campus_codes: wholeCampus ? [campusCode] : [],
       });
       toast.success(data.message);
       onSaved();
@@ -236,7 +243,7 @@ function ScopeDialog({ coordinator, academics, onClose, onSaved }: { coordinator
       open
       onClose={() => !saving && onClose()}
       title={`What ${coordinator.name} looks after`}
-      description="Their students are those of the colleges and programs ticked. None ticked: every student."
+      description="Their students are those of their whole campus, if ticked, and of the colleges and programs ticked. Saved with nothing ticked, they see no student until something is."
       size="lg"
       locked={saving}
       footer={
@@ -247,6 +254,10 @@ function ScopeDialog({ coordinator, academics, onClose, onSaved }: { coordinator
       }
     >
       <div className="space-y-4">
+        <label className={`${box} rounded-lg border border-slate-200`}>
+          <input type="checkbox" className="h-4 w-4 rounded border-slate-400 text-psu-700" checked={wholeCampus} onChange={() => setWholeCampus(!wholeCampus)} />
+          <span className="text-sm text-slate-800">Every student of their campus ({campusCode})</span>
+        </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <fieldset>
             <legend className="text-sm font-semibold text-slate-900">Colleges</legend>

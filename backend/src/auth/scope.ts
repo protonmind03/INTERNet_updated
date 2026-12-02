@@ -221,6 +221,23 @@ export async function traineeInScope(pool: Db, scope: Scope, studentId: string):
   return found.rows.length > 0;
 }
 
+/**
+ * True when the block (a section) exists and its program is inside the
+ * scope: a system grant, the block's campus, college or program, or the
+ * block itself. Only staff grants reach blocks; every other scope is false.
+ */
+export async function blockInScope(pool: Db, scope: Scope, blockId: number): Promise<boolean> {
+  if (scope.kind !== "grants") return false;
+  const found = await pool.query(
+    `SELECT 1 FROM blocks b JOIN programs p ON p.id = b.program_id
+     WHERE b.id = $1
+       AND ($2::boolean OR p.campus_id = ANY($3::int[]) OR p.college_id = ANY($4::int[])
+            OR p.id = ANY($5::int[]) OR b.id = ANY($6::int[]))`,
+    [blockId, scope.system, scope.campuses, scope.colleges, scope.programs, scope.sections]
+  );
+  return found.rows.length > 0;
+}
+
 /** Throws 404, as for a student who does not exist, unless the student is inside the scope. */
 export async function assertTraineeInScope(pool: Db, scope: Scope, studentId: string): Promise<void> {
   if (!(await traineeInScope(pool, scope, studentId))) throw new NotFound("Student not found.");

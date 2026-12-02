@@ -254,7 +254,7 @@ export const HELP_ANSWERS: HelpAnswer[] = [
     roles: ["director"],
     topic: "Coordinators",
     question: "What does a coordinator see?",
-    answer: "The students of the colleges and programs you tick under their name. With none ticked, they see every student.",
+    answer: "The students of the colleges and programs you tick under their name. A new coordinator starts with every student of the campus they were made on; once you save with none ticked, they see no student until you tick some.",
     screens: ["/director/coordinators"],
   },
   {

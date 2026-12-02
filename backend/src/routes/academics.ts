@@ -1,6 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
-import { currentScope } from "../auth/scope";
+import { blockInScope, currentScope, traineeScopeSql } from "../auth/scope";
 import { campusForCreate } from "../services/campuses";
 import { BLOCK_NAME_SQL, loadCatalogue, requiredHoursProblem, wholeHours } from "../services/academics";
 import { markKey } from "../services/psuMarks";
@@ -445,17 +445,23 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
     if (blockId === null) return res.status(404).json({ message: "Block not found." });
     try {
       const block = await blockRow(blockId);
-      if (block.rows.length === 0) return res.status(404).json({ message: "Block not found." });
+      // Plan B Task 2: a block outside the coordinator's grants is not found,
+      // and only students inside them are listed (auth/scope.ts).
+      const scope = currentScope();
+      if (block.rows.length === 0 || !(await blockInScope(pool, scope, blockId))) {
+        return res.status(404).json({ message: "Block not found." });
+      }
+      const inScope = traineeScopeSql(scope, "students", 1);
       const [members, candidates] = await Promise.all([
         pool.query(
-          `SELECT student_id, name, program, is_active FROM students WHERE block_id = $1 ORDER BY name`,
-          [blockId]
+          `SELECT student_id, name, program, is_active FROM students WHERE block_id = $1 AND ${inScope.sql} ORDER BY name`,
+          [blockId, ...inScope.values]
         ),
         pool.query(
           `SELECT student_id, name, program, (program_id IS NULL) AS unlinked FROM students
-           WHERE is_active = TRUE AND block_id IS NULL AND (program_id = $1 OR program_id IS NULL)
+           WHERE is_active = TRUE AND block_id IS NULL AND (program_id = $1 OR program_id IS NULL) AND ${inScope.sql}
            ORDER BY (program_id IS NULL), name`,
-          [block.rows[0].program_id]
+          [block.rows[0].program_id, ...inScope.values]
         ),
       ]);
       return res.json({ block: block.rows[0], students: members.rows, candidates: candidates.rows });
@@ -483,21 +489,27 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
          FROM blocks b JOIN programs p ON p.id = b.program_id WHERE b.id = $1`,
         [blockId]
       );
-      if (block.rows.length === 0) return res.status(404).json({ message: "Block not found." });
+      const scope = currentScope();
+      if (block.rows.length === 0 || !(await blockInScope(pool, scope, blockId))) {
+        return res.status(404).json({ message: "Block not found." });
+      }
       if (!block.rows[0].is_active) {
         return res.status(409).json({ message: "That block is inactive. Make it active before adding students." });
       }
       const ids = (listed as string[]).map((value) => value.trim());
       // The program is set with the block, so the student is linked to it;
       // the text on an account that had none becomes the program's name.
+      // A student outside the coordinator's grants is left out as one who
+      // does not exist is (auth/scope.ts): the answer cannot tell them apart.
+      const inScope = traineeScopeSql(scope, "students", 5);
       const moved = await pool.query(
         `UPDATE students SET
            block_id = $1,
            program_id = $2,
            major_id = COALESCE($3::int, CASE WHEN program_id = $2 THEN major_id END),
            program = CASE WHEN program IS NULL OR TRIM(program) = '' THEN $4 ELSE program END
-         WHERE student_id = ANY($5::text[]) AND (program_id IS NULL OR program_id = $2)`,
-        [blockId, block.rows[0].program_id, block.rows[0].major_id, block.rows[0].program_name, ids]
+         WHERE student_id = ANY($5::text[]) AND (program_id IS NULL OR program_id = $2) AND ${inScope.sql}`,
+        [blockId, block.rows[0].program_id, block.rows[0].major_id, block.rows[0].program_name, ids, ...inScope.values]
       );
       const count = moved.rowCount ?? 0;
       const skipped = ids.length - count;

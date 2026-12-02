@@ -3,6 +3,8 @@ import type express from "express";
 import type { Pool, PoolClient } from "pg";
 import { PRIVACY_NOTICE, hasCurrentConsent } from "../services/privacy";
 import { categoriesFor } from "../services/notificationPreferences";
+import { grantRole, type GrantActor } from "../auth/grants";
+import { auditVisibilitySql } from "../services/auditScope";
 import { campusForCreate } from "../services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement } from "../services/academics";
 import { phClock, phSql, phToday } from "../services/phTime";
@@ -2379,16 +2381,14 @@ export function registerExtensionRoutes(
   |                details. An entry about, say, an attendance log is found
   |                only if its details name the student.
   |
-  | Scope (Plan B Task 2). An entry about a student (its record is the
-  | student, or its details name one) shows only when that student is in
-  | the reader's scope (auth/scope.ts); entries about no student (a holiday,
-  | a program) show to every reader. The administrator reads the whole log
-  | (account operations, never a record's content), as a system grant does.
+  | Scope (Plan B Task 2): only the entries the reader may see, by an
+  | allowlist (services/auditScope.ts). The Director reads the whole log; the
+  | administrator never an entry about a student.
   |
   */
 
   /** Reads the audit filters, or says what is wrong with them. */
-  function auditFilters(query: Record<string, unknown>, role: string | undefined):
+  function auditFilters(query: Record<string, unknown>, reader: { role: string; id: string } | undefined):
     | { problem: string }
     | { where: string; joins: string; values: unknown[]; summary: Record<string, string> } {
     const action = text(query.action).slice(0, 60);
@@ -2418,7 +2418,7 @@ export function registerExtensionRoutes(
     const read = readStudentFilters(query);
     if ("problem" in read) return read;
     // The reader's scope is applied on its own below, not as a chosen filter.
-    const { scope, ...chosenFilters } = read.filters;
+    const { scope: _scope, ...chosenFilters } = read.filters;
     const subject = { filters: chosenFilters as StudentFilters };
     const chosen = hasFilters(subject.filters)
       ? `(SELECT student_id FROM students WHERE TRUE${filterConditions(subject.filters, "")})`
@@ -2455,20 +2455,15 @@ export function registerExtensionRoutes(
                    OR (a.details->>'student_id') IN ${chosen})`
               : ""
           }
-          ${
-            scope && role !== "admin"
-              ? `AND (CASE WHEN a.entity_type = 'student' THEN a.entity_id ELSE a.details->>'student_id' END IS NULL
-                   OR CASE WHEN a.entity_type = 'student' THEN a.entity_id ELSE a.details->>'student_id' END
-                      IN (SELECT student_id FROM students WHERE TRUE${filterConditions({ scope }, "")}))`
-              : ""
-          }
       `,
       [action, actorRole, from, to, search, person, entityType, entityId],
-      { ...subject.filters, scope }
+      subject.filters
     );
+    // Only the entries the reader may see (services/auditScope.ts).
+    const visible = auditVisibilitySql({ role: reader?.role ?? "", id: reader?.id ?? "", scope: currentScope() }, bound.values.length);
     return {
       // "attendance" matches every attendance action; "attendance.approve" one.
-      where: bound.text,
+      where: bound.text + visible.sql,
       joins: `
         FROM audit_log a
         LEFT JOIN students st ON a.actor_role = 'student' AND st.student_id::text = a.actor_id
@@ -2477,7 +2472,7 @@ export function registerExtensionRoutes(
         LEFT JOIN directors dir ON a.actor_role = 'director' AND dir.director_id = a.actor_id
         LEFT JOIN system_admins adm ON a.actor_role = 'admin' AND adm.admin_id = a.actor_id
       `,
-      values: bound.values,
+      values: [...bound.values, ...visible.values],
       summary,
     };
   }
@@ -2496,7 +2491,7 @@ export function registerExtensionRoutes(
   // the log (services/audit.ts), with the filters used and how many rows.
   app.get("/api/coordinator/audit/export", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     try {
-      const filters = auditFilters(req.query as Record<string, unknown>, (req as AuthedRequest).auth?.role);
+      const filters = auditFilters(req.query as Record<string, unknown>, (req as AuthedRequest).auth);
       if ("problem" in filters) return res.status(400).json({ message: filters.problem });
 
       const [entries, total] = await Promise.all([
@@ -2545,7 +2540,7 @@ export function registerExtensionRoutes(
     try {
       const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? ""), 10) || 50, 1), 200);
       const offset = Math.max(Number.parseInt(String(req.query.offset ?? ""), 10) || 0, 0);
-      const read = auditFilters(req.query as Record<string, unknown>, (req as AuthedRequest).auth?.role);
+      const read = auditFilters(req.query as Record<string, unknown>, (req as AuthedRequest).auth);
       if ("problem" in read) return res.status(400).json({ message: read.problem });
       const { where: filters, joins, values } = read;
 
@@ -4078,6 +4073,23 @@ export function registerExtensionRoutes(
            RETURNING ${COORDINATOR_COLUMNS}`,
           [id, email, hashed, name, department || null]
         );
+        // Plan B Task 2: the new coordinator looks after the campus they are
+        // made on, granted by whoever made them (auth/grants.ts). No trigger
+        // grants it, and no campus is assumed.
+        const campusRow = await client.query<{ id: number }>(`SELECT id FROM campuses WHERE code = $1`, [campus.code]);
+        if (campusRow.rows.length === 0) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({ message: "Choose the coordinator's campus." });
+        }
+        const auth = (req as AuthedRequest).auth!;
+        await grantRole(
+          client,
+          { kind: "faculty", id },
+          "coordinator",
+          { scopeKind: "campus", scopeId: Number(campusRow.rows[0].id) },
+          { role: auth.role as GrantActor["role"], id: auth.id },
+          "A coordinator of the campus they were made on"
+        );
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK").catch(() => undefined);
@@ -4339,7 +4351,8 @@ export function registerExtensionRoutes(
     try {
       // Phase 1.6: no filters but the coordinator's scope, if they have one.
       const read = readStudentFilters({});
-      return res.json({ alerts: await coordinatorAlerts(pool, new Date(), "filters" in read ? read.filters : {}) });
+      // A problem cannot come from no filters; if it ever did, nothing is shown (fail closed).
+      return res.json({ alerts: await coordinatorAlerts(pool, new Date(), "filters" in read ? read.filters : { scope: { kind: "none" } }) });
     } catch (error) {
       console.error("GET ALERTS ERROR:", error);
       return res.status(500).json({ message: "Failed to load the alerts." });

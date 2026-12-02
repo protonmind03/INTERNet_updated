@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { Pool, PoolClient } from "pg";
 import { BCRYPT_ROUNDS } from "./passwordHash";
+import { grantRole, type GrantActor } from "../auth/grants";
 import { StaffIdError, lockStaffIds, nextStaffId, type Campus } from "./staffIds";
 
 /*
@@ -61,7 +62,9 @@ export async function createStaffAccount(
   emailGiven: string,
   nameGiven: string,
   /** An administrator's campus: its ID is YY-CODE-0NN (services/staffIds.ts). A Director's ID stays DIR-0001. */
-  campus?: Campus | null
+  campus: Campus | null | undefined,
+  /** Who makes it: the account's system grant names them (Plan B Task 2). Call inside a transaction. */
+  actor: GrantActor
 ): Promise<{ id: string; email: string; name: string; password: string }> {
   const { table, idColumn, prefix, label } = STAFF_KINDS[kind];
   const email = emailGiven.trim().toLowerCase();
@@ -89,6 +92,16 @@ export async function createStaffAccount(
     `INSERT INTO ${table} (${idColumn}, email, password, name, must_change_password, is_active)
      VALUES ($1, $2, $3, $4, TRUE, TRUE)`,
     [id, email, await bcrypt.hash(password, BCRYPT_ROUNDS), name]
+  );
+  // A Director sees the whole system; an administrator holds a system admin
+  // grant but never trainee data (auth/scope.ts). No trigger grants it.
+  await grantRole(
+    db,
+    { kind, id },
+    kind,
+    { scopeKind: "system", scopeId: null },
+    actor,
+    kind === "director" ? "Every director sees the whole system" : "Account operations only; no trainee data"
   );
   return { id, email, name, password };
 }

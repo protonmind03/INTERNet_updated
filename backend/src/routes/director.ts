@@ -1,5 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
+import { setGrants } from "../auth/grants";
 import { latestScreeningPassed } from "./htes";
 
 /*
@@ -98,13 +99,21 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
     }
   });
 
-  // Every coordinator with the colleges and programs they look after (none: every student).
+  // Every coordinator with the colleges and programs they look after, and
+  // the campuses a whole-campus grant gives them (Plan B Task 2). With none
+  // of these they see no student.
   app.get("/api/director/coordinators", requireDirector, async (_req, res) => {
     try {
       const result = await pool.query(
         `SELECT c.coordinator_id, c.name, c.email, c.is_active,
                 COALESCE(ARRAY_AGG(cs.college_id) FILTER (WHERE cs.college_id IS NOT NULL), '{}') AS college_ids,
-                COALESCE(ARRAY_AGG(cs.program_id) FILTER (WHERE cs.program_id IS NOT NULL), '{}') AS program_ids
+                COALESCE(ARRAY_AGG(cs.program_id) FILTER (WHERE cs.program_id IS NOT NULL), '{}') AS program_ids,
+                COALESCE((
+                  SELECT ARRAY_AGG(campus.code ORDER BY campus.code)
+                  FROM role_grants g JOIN campuses campus ON campus.id = g.scope_id
+                  WHERE g.account_kind = 'faculty' AND g.account_id = c.coordinator_id AND g.role = 'coordinator'
+                    AND g.scope_kind = 'campus' AND g.revoked_at IS NULL
+                ), '{}') AS campus_codes
          FROM coordinators c
          LEFT JOIN coordinator_scopes cs ON cs.coordinator_id = c.coordinator_id
          GROUP BY c.coordinator_id, c.name, c.email, c.is_active
@@ -154,11 +163,17 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
     }
   });
 
-  // Replaces a coordinator's scope. Empty lists: every student again.
+  // Replaces a coordinator's scope: colleges, programs, and whole campuses
+  // (campus_codes, optional). Nothing chosen: no grant, so no student.
   app.put("/api/director/coordinators/:coordinatorId/scopes", requireDirector, async (req, res) => {
     const colleges = ids(req.body?.college_ids);
     const programs = ids(req.body?.program_ids);
     if (!colleges || !programs) return res.status(400).json({ message: "Choose colleges and programs from the lists." });
+    const codesGiven: unknown = req.body?.campus_codes ?? [];
+    if (!Array.isArray(codesGiven) || codesGiven.length > 20 || codesGiven.some((code) => typeof code !== "string" || !/^[A-Za-z]{2,4}$/.test(code))) {
+      return res.status(400).json({ message: "Choose campuses from the list." });
+    }
+    const campusCodes = [...new Set((codesGiven as string[]).map((code) => code.toUpperCase()))];
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -178,6 +193,11 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
         await client.query("ROLLBACK");
         return res.status(400).json({ message: "One of those colleges or programs does not exist." });
       }
+      const campuses = await client.query<{ id: number }>(`SELECT id FROM campuses WHERE code = ANY($1::text[])`, [campusCodes]);
+      if (campuses.rows.length !== campusCodes.length) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ message: "One of those campuses does not exist." });
+      }
       const before = await client.query<{ college_id: number | null; program_id: number | null }>(
         `DELETE FROM coordinator_scopes WHERE coordinator_id = $1 RETURNING college_id, program_id`,
         [req.params.coordinatorId]
@@ -188,11 +208,28 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
       for (const program of programs) {
         await client.query(`INSERT INTO coordinator_scopes (coordinator_id, program_id) VALUES ($1, $2)`, [req.params.coordinatorId, program]);
       }
+      // Plan B Task 2: what the coordinator may see is their role grants
+      // (auth/grants.ts), replaced here to match, by this Director. None
+      // chosen leaves no grant: the coordinator sees no student.
+      await setGrants(
+        client,
+        { kind: "faculty", id: String(req.params.coordinatorId) },
+        "coordinator",
+        [
+          ...campuses.rows.map((campus) => ({ scopeKind: "campus" as const, scopeId: Number(campus.id) })),
+          ...colleges.map((college) => ({ scopeKind: "college" as const, scopeId: college })),
+          ...programs.map((program) => ({ scopeKind: "program" as const, scopeId: program })),
+        ],
+        { role: "director", id: String((req as Authed).auth?.id) },
+        "Set on the Director's scope page"
+      );
       await client.query("COMMIT");
       const name = coordinator.rows[0].name;
-      const every = colleges.length + programs.length === 0;
+      const none = colleges.length + programs.length + campusCodes.length === 0;
       return res.json({
-        message: every ? `${name} now sees every student.` : `${name}'s colleges and programs saved.`,
+        message: none
+          ? `${name} now has no colleges or programs, so sees no student until some are given.`
+          : `${name}'s colleges and programs saved.`,
         // For the audit log: the old and the new value.
         old: {
           college_ids: before.rows.flatMap((row) => (row.college_id ? [row.college_id] : [])),

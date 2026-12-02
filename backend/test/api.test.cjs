@@ -13815,6 +13815,11 @@ test("coordinator scopes: a scoped coordinator cannot list, open or decide a stu
     `INSERT INTO coordinators (coordinator_id, email, password, name, must_change_password) VALUES ($1, $2, $3, 'Scoped Coordinator', FALSE)`,
     [coordinatorId, `${coordinatorId.toLowerCase()}@demo.invalid`, await bcrypt.hash("ScopedCoord123", 4)]
   );
+  // Plan B Task 2: what a coordinator sees is a role grant, written by whoever makes the account (here: the test).
+  await pool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by) VALUES ('faculty', $1, 'coordinator', 'campus', (SELECT id FROM campuses WHERE code = 'LN'), 'api.test')`,
+    [coordinatorId]
+  );
   await pool.query(
     `INSERT INTO directors (director_id, email, password, name, must_change_password) VALUES ($1, $2, $3, 'Scope Director', FALSE)`,
     [directorId, `${directorId.toLowerCase()}@demo.invalid`, await bcrypt.hash("ScopeDirector123", 4)]
@@ -15708,6 +15713,8 @@ test("phase 2 review: the visit log shows a visit about one student only within 
   const companyId = (await pool.query(`INSERT INTO companies (name, status) VALUES ($1, 'approved') RETURNING id`, [`Made Up Scoped Visits ${stamp}`])).rows[0].id;
   await pool.query(`INSERT INTO coordinators (coordinator_id, email, password, name, must_change_password) VALUES ($1, $2, $3, 'Made Up Scoped', FALSE)`, [coordinatorId, `${coordinatorId.toLowerCase()}@demo.invalid`, await bcrypt.hash("ScopedVisits123", 4)]);
   await pool.query(`INSERT INTO coordinator_scopes (coordinator_id, program_id) VALUES ($1, $2)`, [coordinatorId, bsit]);
+  // Plan B Task 2: the scope is a role grant, written by whoever sets it (here: the test).
+  await pool.query(`INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by) VALUES ('faculty', $1, 'coordinator', 'program', $2, 'api.test')`, [coordinatorId, bsit]);
   for (const [sid, program] of [[inside, bsit], [outside, bpa]]) {
     await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, program_id) VALUES ($1, $2, 'x', 'Made Up Visited', TRUE, $3)`, [sid, `${sid.toLowerCase()}@demo.invalid`, program]);
   }

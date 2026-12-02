@@ -111,7 +111,7 @@ export function registerAdminRoutes(app: express.Express, deps: Dependencies): v
       if (kind === "admin" && !campus) {
         return res.status(400).json({ message: "Choose the administrator's campus." });
       }
-      const made = await createAccount(accountDeps, kind, email, name, campus);
+      const made = await createAccount(accountDeps, kind, email, name, campus, (req as Authed).auth!.id);
       // A new Director or administrator: the rest of the office is told.
       await tellTheOffice(deps, { what: "made", kind, account: made.account, actor: { id: (req as Authed).auth!.id } });
       return res.status(201).json(made);

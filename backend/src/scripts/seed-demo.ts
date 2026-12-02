@@ -2,6 +2,7 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { Client } from "pg";
+import { grantRole } from "../auth/grants";
 import { PH_PG_OPTIONS } from "../services/phTime";
 import { currentRemoteStore, deletePrivateFile, newStoredFileName, savePrivateFile } from "../services/privateFileStore";
 
@@ -433,6 +434,20 @@ async function seedDemoData() {
       ]
     );
     testCoordinatorSeeded = testCoordinatorResult.rows.length === 1;
+
+    // Plan B Task 2: what the demo and test coordinators may see is a role
+    // grant, written here (no trigger grants it): every student of Lingayen.
+    const lingayen = (await client.query<{ id: number }>(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+    for (const coordinatorId of [demoCoordinator.id, ...(testCoordinatorSeeded ? [testCoordinator.id] : [])]) {
+      await grantRole(
+        client,
+        { kind: "faculty", id: coordinatorId },
+        "coordinator",
+        { scopeKind: "campus", scopeId: Number(lingayen) },
+        { role: "admin", id: "seed-demo" },
+        "Demo data: every student of Lingayen"
+      );
+    }
 
     // The second intern is placed where the first is (program, major, block),
     // when the coordinator has placed the first.

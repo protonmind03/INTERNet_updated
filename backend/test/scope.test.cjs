@@ -102,16 +102,6 @@ test("director system grant sees both campuses", async () => {
   }
 });
 
-test("every active director holds a live system grant (backfill and insert trigger)", async () => {
-  const [row] = await sql(
-    `SELECT COUNT(*)::int AS missing FROM directors d
-     WHERE d.is_active AND NOT EXISTS (
-       SELECT 1 FROM role_grants g WHERE g.account_kind = 'director' AND g.account_id = d.director_id
-         AND g.role = 'director' AND g.scope_kind = 'system' AND g.revoked_at IS NULL)`
-  );
-  assert.equal(row.missing, 0);
-});
-
 test("an out-of-scope student and a student who does not exist look the same", async () => {
   const fx = await buildOrgFixture();
   const account = fx.coordinators.program; // sees B-FX-S-IT only
@@ -176,23 +166,219 @@ test("old token without activeRole still works", async () => {
   assert.equal((await jsonRequest(`/api/coordinator/students?q=${PREFIX}S-`, { headers: authHeaders(forged) })).response.status, 403);
 });
 
-test("backfill and triggers: a new coordinator gets a campus grant from its staff ID, scope rows become grants", async () => {
+test("no trigger grants: a coordinator inserted by SQL holds no grant, scope rows give none, deleting revokes", async () => {
   const fx = await buildOrgFixture();
   const id = `${PREFIX}${Date.now().toString(36)}`.toUpperCase();
+  const live = () =>
+    sql(`SELECT scope_kind, scope_id FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL ORDER BY scope_kind, scope_id`, [id]);
   try {
-    await sql(`INSERT INTO coordinators (coordinator_id, email, password, name) VALUES ($1, $2, 'x', $3)`, [id, `${id.toLowerCase()}@internet.test`, `${PREFIX}Trigger`]);
-    const live = () =>
-      sql(`SELECT scope_kind, scope_id FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL ORDER BY scope_kind, scope_id`, [id]);
-    assert.deepEqual(await live(), [{ scope_kind: "campus", scope_id: fx.campuses.ln }]);
+    await sql(`INSERT INTO coordinators (coordinator_id, email, password, name) VALUES ($1, $2, 'x', $3)`, [id, `${id.toLowerCase()}@internet.test`, `${PREFIX}No Trigger`]);
+    assert.deepEqual(await live(), [], "no grant for an account inserted by SQL");
     await sql(`INSERT INTO coordinator_scopes (coordinator_id, college_id) VALUES ($1, $2)`, [id, fx.acCollegeId]);
-    await sql(`INSERT INTO coordinator_scopes (coordinator_id, program_id) VALUES ($1, $2)`, [id, fx.acAbId]);
-    assert.deepEqual(await live(), [{ scope_kind: "college", scope_id: fx.acCollegeId }, { scope_kind: "program", scope_id: fx.acAbId }]);
-    await sql(`DELETE FROM coordinator_scopes WHERE coordinator_id = $1`, [id]);
-    assert.deepEqual(await live(), [{ scope_kind: "campus", scope_id: fx.campuses.ln }]);
+    assert.deepEqual(await live(), [], "coordinator_scopes rows grant nothing by themselves");
+    await sql(`INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by) VALUES ('faculty', $1, 'coordinator', 'campus', $2, 'scope.test')`, [id, fx.campuses.ac]);
     await sql(`DELETE FROM coordinators WHERE coordinator_id = $1`, [id]);
     assert.deepEqual(await live(), [], "a deleted account's grants are revoked");
   } finally {
     await sql(`DELETE FROM coordinators WHERE coordinator_id = $1`, [id]);
+  }
+});
+
+test("a coordinator made through the API holds a campus grant on its campus, granted by the maker and audited", async () => {
+  const { token } = await login("coordinator", coordinatorEmail, coordinatorPassword);
+  const stamp = Date.now().toString(36);
+  const made = await jsonRequest("/api/coordinator/coordinators", {
+    method: "POST",
+    headers: { ...authHeaders(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ campus: "AC", name: `${PREFIX}Made ${stamp}`, email: `b-fx-made-${stamp}@internet.test`, password: "StartingPass123!" }),
+  });
+  if (made.response.status === 403) return; // only while api.test.cjs has an active Director (requireOffice)
+  assert.equal(made.response.status, 201, JSON.stringify(made.body));
+  const id = made.body.coordinator.coordinator_id;
+  try {
+    const [ac] = await sql(`SELECT id FROM campuses WHERE code = 'AC'`);
+    const grants = await sql(
+      `SELECT id, role, scope_kind, scope_id, granted_by FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL`,
+      [id]
+    );
+    assert.deepEqual(grants.map(({ id: _id, ...rest }) => rest), [{ role: "coordinator", scope_kind: "campus", scope_id: ac.id, granted_by: "COORD-0001" }]);
+    const logged = await sql(
+      `SELECT actor_role, actor_id, details FROM audit_log WHERE action = 'grant.create' AND entity_type = 'role_grant' AND entity_id = $1`,
+      [String(grants[0].id)]
+    );
+    assert.equal(logged.length, 1);
+    assert.deepEqual([logged[0].actor_role, logged[0].actor_id, logged[0].details.account_id], ["coordinator", "COORD-0001", id]);
+  } finally {
+    await sql(`DELETE FROM coordinators WHERE coordinator_id = $1`, [id]);
+  }
+});
+
+test("grants are replaced by the code that changes them: setGrants, and clearing leaves none", async () => {
+  const fx = await buildOrgFixture();
+  require("tsx/cjs");
+  const { setGrants } = require("../src/auth/grants.ts");
+  const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  await db.connect();
+  const id = `${PREFIX}SET-${Date.now().toString(36)}`.toUpperCase();
+  const actor = { role: "director", id: `${PREFIX}DIRECTOR` };
+  const live = async () =>
+    (await db.query(`SELECT scope_kind, scope_id, granted_by FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL ORDER BY scope_kind, scope_id`, [id])).rows;
+  try {
+    await db.query("BEGIN");
+    await db.query(`INSERT INTO coordinators (coordinator_id, email, password, name) VALUES ($1, $2, 'x', $3)`, [id, `${id.toLowerCase()}@internet.test`, `${PREFIX}Set`]);
+    const account = { kind: "faculty", id };
+    await setGrants(db, account, "coordinator", [{ scopeKind: "campus", scopeId: fx.campuses.ac }], actor, "test");
+    await setGrants(db, account, "coordinator", [{ scopeKind: "college", scopeId: fx.acCollegeId }, { scopeKind: "program", scopeId: fx.acAbId }], actor, "test");
+    assert.deepEqual(await live(), [
+      { scope_kind: "college", scope_id: fx.acCollegeId, granted_by: actor.id },
+      { scope_kind: "program", scope_id: fx.acAbId, granted_by: actor.id },
+    ]);
+    const audited = (await db.query(`SELECT action, COUNT(*)::int AS n FROM audit_log WHERE details->>'account_id' = $1 GROUP BY action ORDER BY action`, [id])).rows;
+    assert.deepEqual(audited, [{ action: "grant.create", n: 3 }, { action: "grant.revoke", n: 1 }]);
+    await setGrants(db, account, "coordinator", [], actor, "test");
+    assert.deepEqual(await live(), [], "clearing every scope leaves no grant");
+  } finally {
+    await db.query("ROLLBACK");
+    await db.end();
+  }
+});
+
+test("a Director or administrator made by createStaffAccount holds a system grant, audited", async () => {
+  require("tsx/cjs");
+  const { createStaffAccount } = require("../src/services/staffAccounts.ts");
+  const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  await db.connect();
+  const stamp = Date.now().toString(36);
+  try {
+    // Rolled back: an active Director must never be seen by api.test.cjs running beside this.
+    await db.query("BEGIN");
+    for (const kind of ["director", "admin"]) {
+      const made = await createStaffAccount(db, kind, `b-fx-${kind}-${stamp}@internet.test`, `${PREFIX}Made ${kind}`, { code: "LN", name: "Lingayen", coordinatorFrom: 600 }, { role: "admin", id: "B-FX-ACTOR" });
+      const grants = (await db.query(`SELECT role, scope_kind, granted_by FROM role_grants WHERE account_kind = $1 AND account_id = $2 AND revoked_at IS NULL`, [kind, made.id])).rows;
+      assert.deepEqual(grants, [{ role: kind, scope_kind: "system", granted_by: "B-FX-ACTOR" }], kind);
+      const audited = (await db.query(`SELECT 1 FROM audit_log WHERE action = 'grant.create' AND details->>'account_id' = $1`, [made.id])).rows;
+      assert.equal(audited.length, 1, kind);
+    }
+  } finally {
+    await db.query("ROLLBACK");
+    await db.end();
+  }
+});
+
+test("audit entries follow the reader's scope: about a student only when that student is in scope", async () => {
+  const fx = await buildOrgFixture();
+  const stamp = Date.now().toString(36);
+  const actor = `${PREFIX}AUD-${stamp}`.toUpperCase();
+  const made = { attendance: [], appeals: [], threads: [], audit: [] };
+  const entry = async (action, entityType, entityId, details = {}) => {
+    const [row] = await sql(
+      `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details) VALUES ('coordinator', $1, $2, $3, $4, $5) RETURNING id`,
+      [actor, action, entityType, entityId === null ? null : String(entityId), JSON.stringify(details)]
+    );
+    made.audit.push(row.id);
+    return row.id;
+  };
+  try {
+    const ids = {};
+    for (const key of ["it", "ab"]) {
+      const sid = fx.trainees[key];
+      const [log] = await sql(`INSERT INTO attendance (student_id, date, time_in, status) VALUES ($1, CURRENT_DATE - 400, NOW() - INTERVAL '400 days', 'Pending') RETURNING id`, [sid]);
+      made.attendance.push(log.id);
+      const [appeal] = await sql(`INSERT INTO attendance_appeals (attendance_id, student_id, kind, reason) VALUES ($1, $2, 'time_correction', 'scope.test') RETURNING id`, [log.id, sid]);
+      made.appeals.push(appeal.id);
+      const [thread] = await sql(
+        `INSERT INTO message_threads (subject, party_a_role, party_a_id, party_b_role, party_b_id, created_by_role, created_by_id) VALUES ('scope.test', 'coordinator', $1, 'student', $2, 'coordinator', $1) RETURNING id`,
+        [actor, sid]
+      );
+      made.threads.push(thread.id);
+      ids[key] = {
+        correction: await entry("attendance.correct_times", "attendance", log.id, { reason: "scope.test" }),
+        appeal: await entry("appeal.uphold", "appeal", appeal.id, { note: "scope.test" }),
+        message: await entry("message.send", "message_thread", thread.id, { to_role: "student", to_id: sid }),
+        grade: await entry("grade.release", "student", null, { students: [`${sid}: 1.5`] }),
+        gradeNew: await entry("grade.release", "student", null, { student_ids: [sid] }),
+      };
+    }
+    const mixed = await entry("grade.release", "student", null, { students: [`${fx.trainees.it}: 1.5`, `${fx.trainees.ab}: 2.0`] });
+    const holiday = await entry("holiday.create", "holiday", 1, {});
+    const nobody = await entry("grade.release", "student", null, {});
+
+    const { token } = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
+    const { response, body } = await jsonRequest(`/api/coordinator/audit?person=${encodeURIComponent(actor)}&limit=100`, { headers: authHeaders(token) });
+    assert.equal(response.status, 200, JSON.stringify(body));
+    const seen = new Set(body.entries.map((row) => Number(row.id)));
+    for (const [name, id] of Object.entries(ids.it)) assert.ok(seen.has(Number(id)), `in scope: ${name}`);
+    for (const [name, id] of Object.entries(ids.ab)) assert.ok(!seen.has(Number(id)), `out of scope: ${name}`);
+    assert.ok(!seen.has(Number(mixed)), "a release naming one student out of scope");
+    assert.ok(!seen.has(Number(nobody)), "a release naming nobody it can resolve");
+    assert.ok(seen.has(Number(holiday)), "a holiday is programme-wide");
+    // A coordinator's own actions stay visible to them (a ZIP keeps only its filters).
+    const [own] = await sql(
+      `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details) VALUES ('coordinator', $1, 'document.bulk_download', 'document', NULL, '{}') RETURNING id`,
+      [fx.coordinators.program.id]
+    );
+    made.audit.push(own.id);
+    const mine = await jsonRequest(`/api/coordinator/audit?action=document.bulk_download&person=${encodeURIComponent(fx.coordinators.program.id)}&limit=20`, { headers: authHeaders(token) });
+    assert.ok(mine.body.entries.some((row) => Number(row.id) === Number(own.id)), "their own entry");
+
+    // The administrator: nothing about a student, operational entries kept.
+    require("tsx/cjs");
+    const { auditVisibilitySql } = require("../src/services/auditScope.ts");
+    const deactivate = await entry("account.deactivate", "coordinator", `${PREFIX}SOMEONE`, {});
+    const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+    await db.connect();
+    try {
+      const visible = auditVisibilitySql({ role: "admin", id: `${PREFIX}ADMIN`, scope: { kind: "none" } }, 1);
+      const rows = (await db.query(`SELECT a.id FROM audit_log a WHERE a.actor_id = $1${visible.sql}`, [actor, ...visible.values])).rows;
+      const admin = new Set(rows.map((row) => Number(row.id)));
+      assert.ok(!admin.has(Number(ids.it.grade)) && !admin.has(Number(ids.it.correction)), "no grade release or correction");
+      assert.ok(!admin.has(Number(ids.it.message)) && !admin.has(Number(ids.it.appeal)), "no message or appeal about a student");
+      assert.ok(admin.has(Number(deactivate)) && admin.has(Number(holiday)), "account and programme entries");
+    } finally {
+      await db.end();
+    }
+  } finally {
+    await sql(`DELETE FROM audit_log WHERE id = ANY($1::bigint[])`, [made.audit]);
+    await sql(`DELETE FROM message_threads WHERE id = ANY($1::int[])`, [made.threads]);
+    await sql(`DELETE FROM attendance_appeals WHERE id = ANY($1::int[])`, [made.appeals]);
+    await sql(`DELETE FROM attendance WHERE id = ANY($1::int[])`, [made.attendance]);
+  }
+});
+
+test("a block's students: the Lingayen coordinator can neither list nor move AC trainees", async () => {
+  const fx = await buildOrgFixture();
+  const stamp = Date.now().toString(36);
+  const unlinked = `${PREFIX}${stamp}-UNL`.toUpperCase();
+  const blocks = [];
+  try {
+    await sql(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', $3, TRUE, $4)`, [unlinked, `${unlinked.toLowerCase()}@internet.test`, `${PREFIX}Unlinked`, fx.campuses.ac]);
+    const section = `F${stamp.slice(-4)}`.toUpperCase();
+    const [lnBlock] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 6, $2) RETURNING id`, [fx.lnBsitId, section]);
+    const [acBlock] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 6, $2) RETURNING id`, [fx.acBsitId, section]);
+    blocks.push(lnBlock.id, acBlock.id);
+    const { token } = await login("coordinator", coordinatorEmail, coordinatorPassword);
+    const get = (id) => jsonRequest(`/api/coordinator/blocks/${id}/students`, { headers: authHeaders(token) });
+    const post = (id, ids) => jsonRequest(`/api/coordinator/blocks/${id}/students`, { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify({ student_ids: ids }) });
+
+    const own = await get(lnBlock.id);
+    assert.equal(own.response.status, 200, JSON.stringify(own.body));
+    const listed = [...own.body.students, ...own.body.candidates].map((row) => row.student_id);
+    assert.ok(!listed.includes(unlinked), "an AC student with no program is no candidate on Lingayen");
+    const moved = await post(lnBlock.id, [unlinked]);
+    assert.equal(moved.response.status, 200, JSON.stringify(moved.body));
+    assert.deepEqual([moved.body.count, moved.body.skipped], [0, 1], "left out as if not found");
+    const [still] = await sql(`SELECT block_id FROM students WHERE student_id = $1`, [unlinked]);
+    assert.equal(still.block_id, null);
+
+    // An AC block is not found for a Lingayen coordinator.
+    assert.equal((await get(acBlock.id)).response.status, 404);
+    assert.equal((await post(acBlock.id, [fx.trainees.it])).response.status, 404);
+    const [it] = await sql(`SELECT block_id FROM students WHERE student_id = $1`, [fx.trainees.it]);
+    assert.notEqual(it.block_id, acBlock.id);
+  } finally {
+    await sql(`UPDATE students SET block_id = NULL WHERE block_id = ANY($1::int[])`, [blocks]);
+    await sql(`DELETE FROM blocks WHERE id = ANY($1::int[])`, [blocks]);
+    await sql(`DELETE FROM students WHERE student_id = $1`, [unlinked]);
   }
 });
 

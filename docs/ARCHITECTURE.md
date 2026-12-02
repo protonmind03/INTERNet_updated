@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-353 routes in 29 files; 73 services in use.
+353 routes in 29 files; 74 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -57,6 +57,7 @@ flowchart LR
     services_adminAccounts["adminAccounts.ts"]
     services_analyticsRange["analyticsRange.ts"]
     services_audit["audit.ts"]
+    services_auditScope["auditScope.ts"]
     services_autoCount["autoCount.ts"]
     services_backups["backups.ts"]
     services_campuses["campuses.ts"]
@@ -183,6 +184,7 @@ flowchart LR
   routes_deliverables --> services_deliverables
   routes_deliverables --> services_ids
   routes_extensions --> services_academics
+  routes_extensions --> services_auditScope
   routes_extensions --> services_campuses
   routes_extensions --> services_coordinatorScope
   routes_extensions --> services_deliverables
@@ -540,6 +542,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `adminAccounts.ts` | `routes/admin.ts` |
 | `analyticsRange.ts` | `server.ts` |
 | `audit.ts` | `server.ts` |
+| `auditScope.ts` | `routes/extensions.ts` |
 | `autoCount.ts` | `server.ts` |
 | `backups.ts` | `routes/admin.ts`, `scripts/backup-cron.ts`, `server.ts`, `services/systemStatus.ts` |
 | `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/institution.ts`, `server.ts` |

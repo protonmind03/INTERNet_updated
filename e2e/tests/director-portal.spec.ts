@@ -113,19 +113,22 @@ test("a coordinator's colleges are chosen with the value now and after shown bef
   await signInAsDirector(page);
   await page.goto("/director/coordinators");
   const row = page.getByRole("listitem").filter({ hasText: "coordinator.demo@internet.test" });
-  await expect(row.getByText("Looks after: Every student")).toBeVisible();
+  // Seeded with a whole-campus grant on Lingayen (Plan B: role grants).
+  await expect(row.getByText("Looks after: Every student of LN")).toBeVisible();
   await row.getByRole("button", { name: /Colleges and programs/ }).click();
   const dialog = page.getByRole("dialog", { name: /What .* looks after/ });
+  await dialog.getByRole("checkbox", { name: /Every student of their campus/ }).uncheck();
   await dialog.getByRole("checkbox", { name: "College of Computing Sciences" }).check();
-  await expect(dialog.getByText("Every student", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Every student of LN", { exact: true })).toBeVisible();
   await expect(dialog.getByText("CCS", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Save colleges and programs" }).click();
   await expect(row.getByText("Looks after: CCS")).toBeVisible();
-  // Back to every student, so the other journeys see what they expect.
+  // Back to the whole campus, so the other journeys see what they expect.
   await row.getByRole("button", { name: /Colleges and programs/ }).click();
   await dialog.getByRole("checkbox", { name: "College of Computing Sciences" }).uncheck();
+  await dialog.getByRole("checkbox", { name: /Every student of their campus/ }).check();
   await dialog.getByRole("button", { name: "Save colleges and programs" }).click();
-  await expect(row.getByText("Looks after: Every student")).toBeVisible();
+  await expect(row.getByText("Looks after: Every student of LN")).toBeVisible();
 });
 
 test("Approvals: an agency's change and a section's release say the value now and after; each part is axe clean", async ({ page }) => {
