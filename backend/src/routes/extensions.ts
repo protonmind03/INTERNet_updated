@@ -2350,21 +2350,36 @@ export function registerExtensionRoutes(
         return res.status(409).json({ code: "TERM_OUTSIDE_SCOPE", message: `${outside} in this term belong to other programs or campuses; ask the OJT Director to close it.` });
       }
       // Deactivate, never delete: every record of these students stays.
+      // Task 4 (fix round 3): the term row's lock does not stop a student
+      // being added to the term meanwhile, so the writes themselves stay
+      // inside the closer's scope (TRUE for a system grant), and the count
+      // is made again before committing (below).
+      const scope = currentScope();
+      const studentsInScope = traineeScopeSql(scope, "s", 1);
       const deactivated = await client.query<{ student_id: string }>(
-        `UPDATE students SET is_active = FALSE
-         WHERE term_id = $1 AND is_active = TRUE
-         RETURNING student_id`,
-        [id]
+        `UPDATE students s SET is_active = FALSE
+         WHERE s.term_id = $1 AND s.is_active = TRUE AND ${studentsInScope.sql}
+         RETURNING s.student_id`,
+        [id, ...studentsInScope.values]
       );
       const ids = deactivated.rows.map((row) => String(row.student_id));
       // The term's blocks go with it, and are remembered the same way, so
       // they stop being offered in pickers and filters.
+      const blocksInScope = blockScopeSql(scope, "b", 1);
       const blocks = await client.query<{ id: number }>(
-        `UPDATE blocks SET is_active = FALSE, updated_at = NOW()
-         WHERE term_id = $1 AND is_active = TRUE
-         RETURNING id`,
-        [id]
+        `UPDATE blocks b SET is_active = FALSE, updated_at = NOW()
+         WHERE b.term_id = $1 AND b.is_active = TRUE AND ${blocksInScope.sql}
+         RETURNING b.id`,
+        [id, ...blocksInScope.values]
       );
+      // Anyone outside the scope who joined the term since the first count
+      // (each statement sees what is committed when it starts): still active
+      // here, so the term would be half closed. Undo it all, as above.
+      const joined = await outsideTermScope(client, `s.term_id = $1 AND s.is_active = TRUE`, `b.term_id = $1 AND b.is_active = TRUE`, [id]);
+      if (joined) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ code: "TERM_OUTSIDE_SCOPE", message: `${joined} in this term belong to other programs or campuses; ask the OJT Director to close it.` });
+      }
       await client.query(
         `UPDATE terms SET is_closed = TRUE, closed_at = NOW(),
                 closed_student_ids = $2::jsonb, closed_block_ids = $3::jsonb

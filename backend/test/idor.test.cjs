@@ -761,3 +761,51 @@ test("a block is added only to a program inside the grant; a missing block is no
     await sql(`DELETE FROM blocks WHERE id = $1`, [outside.id]);
   }
 });
+
+test("closing a term counts again before it commits: someone outside the scope who joins meanwhile undoes the close", async () => {
+  // The race, made certain: a trigger of the test's own (only for this term)
+  // adds an AB trainee, outside the program coordinator's scope, to the term
+  // right after the close deactivates the students, inside the close's own
+  // transaction. The first count saw only the BSIT trainee; the second must
+  // see the newcomer, roll everything back and answer 409.
+  const { fx, coordinator } = await setup();
+  const term = await pastTerm("idor term race");
+  const { it, drop } = await termTrainees(fx, "TR", term);
+  const late = `${PREFIX}TR-LATE-${Date.now().toString(36).toUpperCase()}`;
+  const fn = `b_fx_race_${term}`;
+  await sql(`DELETE FROM students WHERE student_id = $1`, [late]);
+  // An AB trainee from termTrainees is outside the scope: take it out of this term first.
+  await sql(`UPDATE students SET term_id = NULL WHERE term_id = $1 AND student_id <> $2`, [term, it]);
+  await sql(
+    `CREATE FUNCTION ${fn}() RETURNS trigger AS $f$
+     BEGIN
+       IF EXISTS (SELECT 1 FROM changed WHERE term_id = ${Number(term)} AND is_active = FALSE) THEN
+         INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id, term_id)
+         VALUES ('${late}', '${late.toLowerCase()}@internet.test', 'x', 'B-FX-Late trainee', TRUE, ${Number(fx.campuses.ac)}, ${Number(fx.acAbId)}, ${Number(term)})
+         ON CONFLICT DO NOTHING;
+       END IF;
+       RETURN NULL;
+     END $f$ LANGUAGE plpgsql`
+  );
+  await sql(`CREATE TRIGGER ${fn} AFTER UPDATE ON students REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION ${fn}()`);
+  try {
+    const closed = await call(coordinator, "POST", `/api/coordinator/terms/${term}/close`, {});
+    assert.equal(closed.response.status, 409, JSON.stringify(closed.body));
+    assert.deepEqual(closed.body, {
+      code: "TERM_OUTSIDE_SCOPE",
+      message: "1 student in this term belong to other programs or campuses; ask the OJT Director to close it.",
+    });
+    // Rolled back: the term is open, the BSIT trainee active, the newcomer never committed.
+    const [row] = await sql(`SELECT is_closed FROM terms WHERE id = $1`, [term]);
+    assert.equal(row.is_closed, false);
+    const [mine] = await sql(`SELECT is_active FROM students WHERE student_id = $1`, [it]);
+    assert.equal(mine.is_active, true);
+    assert.equal((await sql(`SELECT 1 FROM students WHERE student_id = $1`, [late])).length, 0);
+  } finally {
+    await sql(`DROP TRIGGER IF EXISTS ${fn} ON students`);
+    await sql(`DROP FUNCTION IF EXISTS ${fn}()`);
+    await sql(`DELETE FROM students WHERE student_id = $1`, [late]);
+    await drop();
+    await dropTerm(term);
+  }
+});
