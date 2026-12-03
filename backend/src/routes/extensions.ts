@@ -2290,6 +2290,38 @@ export function registerExtensionRoutes(
     }
   });
 
+  /**
+   * Task 4 (fix round 2): how many of the students and blocks a term close or
+   * reopen would touch are outside the reader's scope, in words ("3 students
+   * and 1 block"), or null when none is (always, for a system grant). Counts
+   * only: who they are is not told. `students` and `blocks` are conditions on
+   * `s` and `b` using `values` as $1, $2, ...
+   */
+  async function outsideTermScope(
+    db: Pick<PoolClient, "query">,
+    students: string,
+    blocks: string,
+    values: unknown[]
+  ): Promise<string | null> {
+    const scope = currentScope();
+    if (seesEveryone(scope)) return null;
+    const studentsInScope = traineeScopeSql(scope, "s", values.length);
+    const blocksInScope = blockScopeSql(scope, "b", values.length);
+    const counted = await db.query<{ students: number; blocks: number }>(
+      `SELECT (SELECT COUNT(*)::int FROM students s WHERE ${students} AND NOT (${studentsInScope.sql})) AS students,
+              (SELECT COUNT(*)::int FROM blocks b WHERE ${blocks} AND NOT (${blocksInScope.sql})) AS blocks`,
+      // Both clauses take the same four values, in the same order.
+      [...values, ...studentsInScope.values]
+    );
+    const { students: n, blocks: m } = counted.rows[0];
+    if (n === 0 && m === 0) return null;
+    const words = [
+      n > 0 ? `${n} student${n === 1 ? "" : "s"}` : "",
+      m > 0 ? `${m} block${m === 1 ? "" : "s"}` : "",
+    ].filter(Boolean);
+    return words.join(" and ");
+  }
+
   app.post("/api/coordinator/terms/:id/close", requireCoordinator, async (req, res) => {
     const id = termId(req.params.id);
     if (id === null) return res.status(404).json({ message: "Term not found." });
@@ -2308,27 +2340,30 @@ export function registerExtensionRoutes(
         await client.query("ROLLBACK");
         return res.status(409).json({ message: "That term is already closed." });
       }
+      // Task 4 (ruled, fix round 2): a term is the university's and closes
+      // for everyone in it, so only someone who can see everyone in it may
+      // close it. Active students or blocks outside the closer's scope: 409,
+      // with counts only, and nothing changes. A system grant closes any.
+      const outside = await outsideTermScope(client, `s.term_id = $1 AND s.is_active = TRUE`, `b.term_id = $1 AND b.is_active = TRUE`, [id]);
+      if (outside) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ code: "TERM_OUTSIDE_SCOPE", message: `${outside} in this term belong to other programs or campuses; ask the OJT Director to close it.` });
+      }
       // Deactivate, never delete: every record of these students stays.
-      // Task 4 (ruled): terms are the university's, but a coordinator closing
-      // one deactivates only the students and blocks inside their scope; a
-      // system grant closes it for everyone.
-      const scope = currentScope();
-      const studentsInScope = traineeScopeSql(scope, "s", 1);
       const deactivated = await client.query<{ student_id: string }>(
-        `UPDATE students s SET is_active = FALSE
-         WHERE s.term_id = $1 AND s.is_active = TRUE AND ${studentsInScope.sql}
-         RETURNING s.student_id`,
-        [id, ...studentsInScope.values]
+        `UPDATE students SET is_active = FALSE
+         WHERE term_id = $1 AND is_active = TRUE
+         RETURNING student_id`,
+        [id]
       );
       const ids = deactivated.rows.map((row) => String(row.student_id));
       // The term's blocks go with it, and are remembered the same way, so
       // they stop being offered in pickers and filters.
-      const blocksInScope = blockScopeSql(scope, "b", 1);
       const blocks = await client.query<{ id: number }>(
-        `UPDATE blocks b SET is_active = FALSE, updated_at = NOW()
-         WHERE b.term_id = $1 AND b.is_active = TRUE AND ${blocksInScope.sql}
-         RETURNING b.id`,
-        [id, ...blocksInScope.values]
+        `UPDATE blocks SET is_active = FALSE, updated_at = NOW()
+         WHERE term_id = $1 AND is_active = TRUE
+         RETURNING id`,
+        [id]
       );
       await client.query(
         `UPDATE terms SET is_closed = TRUE, closed_at = NOW(),
@@ -2386,6 +2421,16 @@ export function registerExtensionRoutes(
       const ids = Array.isArray(term.rows[0].closed_student_ids)
         ? term.rows[0].closed_student_ids.map(String)
         : [];
+      // Task 4 (ruled, fix round 2): reopened only by someone who can see
+      // every student and block the closing switched off (a system grant: any).
+      const closedBlocks = Array.isArray(term.rows[0].closed_block_ids)
+        ? term.rows[0].closed_block_ids.map(Number).filter(Number.isSafeInteger)
+        : [];
+      const outside = await outsideTermScope(client, `s.student_id = ANY($1::text[])`, `b.id = ANY($2::int[])`, [ids, closedBlocks]);
+      if (outside) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ code: "TERM_OUTSIDE_SCOPE", message: `${outside} closed with this term belong to other programs or campuses; ask the OJT Director to reopen it.` });
+      }
       const reactivated = await client.query(
         `UPDATE students SET is_active = TRUE
          WHERE term_id = $1 AND is_active = FALSE AND student_id = ANY($2::text[])`,

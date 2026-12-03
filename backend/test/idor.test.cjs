@@ -508,6 +508,39 @@ async function pastTerm(label) {
   ]);
   return term.id;
 }
+/**
+ * Two trainees of the test's own on AC, placed at the IDOR company: IT
+ * (BSIT, inside the program coordinator's scope) and AB (outside). Not the
+ * fixture's: buildOrgFixture puts its trainees' terms back on every call,
+ * and other files call it while these tests run. Made and put in `termId`
+ * (or in no term) in one transaction, so they never join the running term.
+ */
+async function termTrainees(fx, label, termId) {
+  const stamp = Date.now().toString(36).toUpperCase();
+  const ids = { it: `${PREFIX}${label}-IT-${stamp}`, ab: `${PREFIX}${label}-AB-${stamp}` };
+  const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  await db.connect();
+  try {
+    await db.query("BEGIN");
+    for (const [id, programId] of [[ids.it, fx.acBsitId], [ids.ab, fx.acAbId]]) {
+      await db.query(
+        `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id, company)
+         VALUES ($1, $2, 'x', $3, TRUE, $4, $5, $6)`,
+        [id, `${id.toLowerCase()}@internet.test`, `${PREFIX}${label} trainee`, fx.campuses.ac, programId, fx.companies.idor.name]
+      );
+    }
+    await db.query(`UPDATE students SET term_id = $2 WHERE student_id = ANY($1)`, [[ids.it, ids.ab], termId]);
+    await db.query("COMMIT");
+  } finally {
+    await db.end();
+  }
+  const drop = async () => {
+    await sql(`DELETE FROM notifications WHERE student_id = ANY($1)`, [[ids.it, ids.ab]]);
+    await sql(`DELETE FROM students WHERE student_id = ANY($1)`, [[ids.it, ids.ab]]);
+  };
+  return { ...ids, drop };
+}
+
 async function dropTerm(termId) {
   await sql(`UPDATE students SET term_id = NULL, is_active = TRUE WHERE term_id = $1 AND student_id LIKE 'B-FX-%'`, [termId]);
   await sql(`UPDATE students SET term_id = NULL WHERE term_id = $1`, [termId]);
@@ -577,11 +610,11 @@ test("the monitoring plan lists and plans only companies inside the scope", asyn
   }
 });
 
-test("adding students to a term and closing it touch only students inside the scope", async () => {
+test("adding students to a term touches only students inside the scope", async () => {
   const { fx, coordinator } = await setup();
-  const { it, ab } = fx.idorTrainees;
   const termOf = async (id) => (await sql(`SELECT term_id, is_active FROM students WHERE student_id = $1`, [id]))[0];
   const term = await pastTerm("idor term add");
+  const { it, ab, drop } = await termTrainees(fx, "TA", null);
   try {
     const added = await call(coordinator, "POST", `/api/coordinator/terms/${term}/students`, { student_ids: [it, ab, MISSING_STUDENT] });
     assert.equal(added.response.status, 200, JSON.stringify(added.body));
@@ -593,19 +626,55 @@ test("adding students to a term and closing it touch only students inside the sc
     assert.equal(everyone.response.status, 200, JSON.stringify(everyone.body));
     assert.equal((await termOf(ab)).term_id, null, "unassigned: true leaves the trainee outside the scope alone");
   } finally {
+    await drop();
     await dropTerm(term);
   }
 
-  // Closing: the term closes, and only the students inside the scope are deactivated (ruled).
+});
+
+test("a term closes and reopens only for someone who can see everyone in it", async () => {
+  const { fx, coordinator } = await setup();
+  const campus = await login("coordinator", fx.coordinators.campus.email, fx.coordinators.campus.password);
+  const state = async (id) => (await sql(`SELECT term_id, is_active FROM students WHERE student_id = $1`, [id]))[0];
+  const termRow = async (id) => (await sql(`SELECT is_closed FROM terms WHERE id = $1`, [id]))[0];
   const closing = await pastTerm("idor term close");
+  const { it, ab, drop } = await termTrainees(fx, "TC", closing);
+  const [abBlock] = await sql(`INSERT INTO blocks (program_id, year_level, section, term_id) VALUES ($1, 5, $2, $3) RETURNING id`, [
+    fx.acAbId,
+    `T${String(Date.now()).slice(-6)}`,
+    closing,
+  ]);
   try {
-    await sql(`UPDATE students SET term_id = $1 WHERE student_id = ANY($2)`, [closing, [it, ab]]);
-    const closed = await call(coordinator, "POST", `/api/coordinator/terms/${closing}/close`, {});
+    // The program coordinator (BSIT) cannot see I-AB or the AB block: refused, counts only, nothing changes.
+    const refused = await call(coordinator, "POST", `/api/coordinator/terms/${closing}/close`, {});
+    assert.equal(refused.response.status, 409, JSON.stringify(refused.body));
+    assert.deepEqual(refused.body, {
+      code: "TERM_OUTSIDE_SCOPE",
+      message: "1 student and 1 block in this term belong to other programs or campuses; ask the OJT Director to close it.",
+    });
+    assert.equal((await termRow(closing)).is_closed, false, "the term is unchanged");
+    assert.equal((await state(it)).is_active, true);
+    assert.equal((await state(ab)).is_active, true);
+
+    // The AC coordinator sees everyone in it: the term closes for all.
+    const closed = await call(campus.token, "POST", `/api/coordinator/terms/${closing}/close`, {});
     assert.equal(closed.response.status, 200, JSON.stringify(closed.body));
-    assert.equal(closed.body.deactivated, 1);
-    assert.equal((await termOf(it)).is_active, false);
-    assert.equal((await termOf(ab)).is_active, true, "the trainee outside the scope stays active");
+    assert.equal(closed.body.deactivated, 2);
+    assert.equal(closed.body.blocks_deactivated, 1);
+    assert.equal((await termRow(closing)).is_closed, true);
+
+    // Reopening: the program coordinator cannot see every student the closing switched off.
+    const notReopened = await call(coordinator, "POST", `/api/coordinator/terms/${closing}/reopen`, {});
+    assert.equal(notReopened.response.status, 409, JSON.stringify(notReopened.body));
+    assert.equal(notReopened.body.code, "TERM_OUTSIDE_SCOPE");
+    assert.equal((await termRow(closing)).is_closed, true, "still closed");
+    assert.equal((await state(ab)).is_active, false);
+    const reopened = await call(campus.token, "POST", `/api/coordinator/terms/${closing}/reopen`, {});
+    assert.equal(reopened.response.status, 200, JSON.stringify(reopened.body));
+    assert.equal(reopened.body.reactivated, 2);
   } finally {
+    await sql(`DELETE FROM blocks WHERE id = $1`, [abBlock.id]);
+    await drop();
     await dropTerm(closing);
   }
 });
@@ -637,11 +706,10 @@ test("a block outside the grant is not found; a block's schedule reaches only st
 
 test("company choices and assigning a company stay inside the scope", async () => {
   const { fx, coordinator } = await setup();
-  const { it, ab } = fx.idorTrainees;
   const { idor, idorLn } = fx.companies;
   const term = await pastTerm("idor choices");
+  const { it, ab, drop } = await termTrainees(fx, "CH", term);
   try {
-    await sql(`UPDATE students SET term_id = $1 WHERE student_id = ANY($2)`, [term, [it, ab]]);
     await sql(`INSERT INTO company_choices (student_id, term_id, rank, company_id) VALUES ($1, $3, 1, $4), ($2, $3, 1, $4), ($2, $3, 2, $5)`, [
       it,
       ab,
@@ -662,9 +730,8 @@ test("company choices and assigning a company stay inside the scope", async () =
     const done = await call(coordinator, "POST", `/api/coordinator/students/${enc(it)}/assign-company`, assign(idor.id));
     assert.equal(done.response.status, 200, JSON.stringify(done.body));
   } finally {
-    await sql(`DELETE FROM notifications WHERE student_id = $1 AND title = 'Your agency is assigned'`, [it]);
+    await drop();
     await dropTerm(term);
-    await buildOrgFixture(); // placements back as they were
   }
 });
 

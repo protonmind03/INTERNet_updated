@@ -7093,7 +7093,7 @@ test("the performance table is the coordinator's, takes the filters, and its hou
   const ids = [`P5-A-${stamp}`, `P5-B-${stamp}`];
   let blockId;
   try {
-    const program = (await pool.query(`SELECT id FROM programs WHERE short_code = 'BSIT'`)).rows[0].id;
+    const program = (await pool.query(`SELECT p.id FROM programs p JOIN campuses c ON c.id = p.campus_id WHERE p.short_code = 'BSIT' AND c.code = 'LN'`)).rows[0].id;
     blockId = (await pool.query(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 4, $2) RETURNING id`, [program, `P${String(stamp).slice(-6)}`])).rows[0].id;
     for (const [index, id] of ids.entries()) {
       await pool.query(
@@ -7321,7 +7321,7 @@ test("one schedule is set for a block: a preview first, then those with a differ
   let blockId;
   const active = async (id) => (await pool.query(`SELECT INITCAP(day) AS day, TO_CHAR(start_time, 'HH24:MI') AS start, TO_CHAR(end_time, 'HH24:MI') AS "end", hours::float AS hours FROM ojt_schedule WHERE student_id = $1 AND is_active = TRUE ORDER BY day`, [id])).rows;
   try {
-    const program = (await pool.query(`SELECT id FROM programs WHERE short_code = 'BSIT'`)).rows[0].id;
+    const program = (await pool.query(`SELECT p.id FROM programs p JOIN campuses c ON c.id = p.campus_id WHERE p.short_code = 'BSIT' AND c.code = 'LN'`)).rows[0].id;
     blockId = (await pool.query(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 4, $2) RETURNING id`, [program, `S${String(stamp).slice(-6)}`])).rows[0].id;
     for (const [kind, id] of Object.entries(ids)) {
       await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, program_id, block_id) VALUES ($1, $2, 'x', $3, $4, $5, $6)`, [id, `${id.toLowerCase()}@p5.test`, `Sched ${kind}`, kind !== "inactive", program, blockId]);
