@@ -24,7 +24,7 @@ grant (a coordinator's live role grants), system (everything; for templates, the
 
 ## Notes on rules
 
-Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked "addition" below.
+Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; a supervisor reads what is addressed to them; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked "addition" below.
 
 The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;
 transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;
@@ -52,7 +52,7 @@ all account ops = read, create, update.
 | coordinator | supervisor profile | verify | grant | addition: includes suspending or restoring a supervisor (status PATCH) |
 | student | announcement / message | send | own | addition: direct messages to their own supervisor and the coordinators (routes/messages.ts) |
 | supervisor | announcement / message | send | supervised | includes direct messages to their interns and the coordinators (addition) |
-| supervisor | announcement / message | read | own | what is addressed to them |
+| supervisor | announcement / message | read | own | addition: what is addressed to them |
 | coordinator | announcement / message | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | admin | announcement / message | send | system | system notices |
 | student | form template | read | system | published |
@@ -116,6 +116,7 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `PUT /api/admin/notice` | announcement.send |  |
 | `GET /api/coordinator/audit` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
+| `POST /api/coordinator/supervisors` | account.create |  |
 | `GET /api/admin/accounts` | account.read |  |
 | `POST /api/admin/accounts` | account.create |  |
 | `POST /api/admin/accounts/:role/:id` | account.update |  |

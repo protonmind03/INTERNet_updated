@@ -28,7 +28,8 @@ import { Forbidden } from "../services/httpError";
 | writes (a role that writes a record reads it in the same scope); direct
 | messages a trainee or supervisor writes to their own supervisor, interns
 | or coordinator (announcement.send: own for a trainee, supervised for a
-| supervisor); suspending or restoring a supervisor (PATCH
+| supervisor); a supervisor reading what is addressed to them
+| (announcement.read, own); suspending or restoring a supervisor (PATCH
 | /api/coordinator/supervisors/:supervisorId/status) is supervisorProfile.verify.
 | Each such row says so in `note`.
 |
@@ -146,7 +147,7 @@ export const RULES: readonly Rule[] = Object.freeze([
     note: "addition: direct messages to their own supervisor and the coordinators (routes/messages.ts)",
   },
   { role: "supervisor", resource: "announcement", action: "send", scope: "supervised", note: "includes direct messages to their interns and the coordinators (addition)" },
-  { role: "supervisor", resource: "announcement", action: "read", scope: "own", note: "what is addressed to them" },
+  { role: "supervisor", resource: "announcement", action: "read", scope: "own", note: "addition: what is addressed to them" },
   { role: "instructor", resource: "announcement", action: "send", scope: "section" },
   { role: "coordinator", resource: "announcement", action: "send", scope: "grant" },
   { role: "coordinator", resource: "announcement", action: "read", scope: "grant", note: WRITES_IMPLY_READ },
@@ -266,6 +267,7 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
 
   // accounts
   "POST /api/coordinator/students": { resource: "account", action: "create" },
+  "POST /api/coordinator/supervisors": { resource: "account", action: "create" },
   "GET /api/admin/accounts": { resource: "account", action: "read" },
   "POST /api/admin/accounts": { resource: "account", action: "create" },
   "POST /api/admin/accounts/:role/:id": { resource: "account", action: "update" },
@@ -354,7 +356,7 @@ export function permissionMatrixMarkdown(): string {
     "",
     "## Notes on rules",
     "",
-    "Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked \"addition\" below.",
+    "Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; a supervisor reads what is addressed to them; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked \"addition\" below.",
     "",
     "The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;",
     "transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;",

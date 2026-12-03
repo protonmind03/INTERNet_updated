@@ -10,7 +10,8 @@
 // campuses and no grant; a Director and an administrator, both inactive.
 //
 // Task 3 (permission matrix): sign-in for two trainees, two AC companies
-// with two supervisors each, and records to decide (see below).
+// with two supervisors each, a Lingayen company with one supervisor and
+// no trainee, and records to decide (see below).
 //
 // It talks to the database directly (DATABASE_PUBLIC_URL), as the seed does.
 const { Client } = require("pg");
@@ -139,17 +140,20 @@ async function buildOrgFixture() {
     // test that decides them can run again. The links are put back too: a
     // test that moves a trainee calls this again to undo it.
     const traineeHash = await bcrypt.hash(TRAINEE_PASSWORD, 4);
-    const company = async (letter) => {
+    const company = async (letter, campusId = ac) => {
       const name = `${PREFIX}Company ${letter}`;
       const row =
         (await one(`SELECT id FROM companies WHERE LOWER(TRIM(name)) = LOWER($1)`, [name])) ??
         (await one(`INSERT INTO companies (name, address, is_active) VALUES ($1, 'B-FX Street, Alaminos', TRUE) RETURNING id`, [name]));
-      // A new company is linked to Lingayen by a trigger (094): these are AC's only.
-      await db.query(`DELETE FROM company_campuses WHERE company_id = $1 AND campus_id <> $2`, [row.id, ac]);
-      await db.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [row.id, ac]);
+      // A new company is linked to Lingayen by a trigger (094): each is on its one campus only.
+      await db.query(`DELETE FROM company_campuses WHERE company_id = $1 AND campus_id <> $2`, [row.id, campusId]);
+      await db.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [row.id, campusId]);
       return { id: row.id, name };
     };
-    const companies = { a: await company("A"), b: await company("B") };
+    // A and B on AC; LN on Lingayen, outside every AC grant, with a
+    // supervisor and no trainee: the probes that reach outside the scope
+    // touch only these, never the seed's (api.test.cjs works on those).
+    const companies = { a: await company("A"), b: await company("B"), ln: await company("LN", ln) };
     const supervisor = async (key, placed) => {
       const made = await account("supervisors", "supervisor_id", `${PREFIX}SUP-${key}`);
       await db.query(
@@ -163,6 +167,7 @@ async function buildOrgFixture() {
       a2: await supervisor("A2", companies.a),
       b1: await supervisor("B1", companies.b),
       b2: await supervisor("B2", companies.b),
+      ln: await supervisor("LN", companies.ln),
     };
     const place = [
       ["it", companies.a, supervisors.a1],

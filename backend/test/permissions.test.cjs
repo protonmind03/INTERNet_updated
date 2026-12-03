@@ -109,28 +109,14 @@ function call(token, method, route, body) {
 }
 
 /*
-| The world the probes act in: the fixture, a Lingayen company and
-| supervisor from the seed (outside every AC grant), and one token per role.
+| The world the probes act in: the fixture (its Lingayen company and
+| supervisor are the "outside the grant" ones; the probes never touch the
+| seed's people, which api.test.cjs works on), and one token per role.
 */
 let world;
 async function setup() {
   if (world) return world;
   const fx = await buildOrgFixture();
-  const [lnCompany] = await sql(
-    `SELECT c.id, c.name FROM companies c
-     WHERE EXISTS (SELECT 1 FROM company_campuses cc JOIN campuses k ON k.id = cc.campus_id WHERE cc.company_id = c.id AND k.code = 'LN')
-       AND NOT EXISTS (SELECT 1 FROM company_campuses cc JOIN campuses k ON k.id = cc.campus_id WHERE cc.company_id = c.id AND k.code <> 'LN')
-     ORDER BY c.id LIMIT 1`
-  );
-  // One with active interns: asked to deactivate it, the open hole answers 409 and changes nothing.
-  const [lnSupervisor] = await sql(
-    `SELECT sup.supervisor_id FROM supervisors sup JOIN company_campuses cc ON cc.company_id = sup.company_id
-     JOIN campuses k ON k.id = cc.campus_id
-     WHERE k.code = 'LN' AND sup.is_active = TRUE
-       AND EXISTS (SELECT 1 FROM students s WHERE s.supervisor_id = sup.supervisor_id AND s.is_active = TRUE)
-     ORDER BY sup.id LIMIT 1`
-  );
-  assert.ok(lnCompany && lnSupervisor, "the seed put a company and a supervisor on Lingayen");
   const student = await login("student", fx.traineeLogins.it.email, fx.traineeLogins.it.password);
   const supervisor = await login("supervisor", fx.supervisors.a1.email, fx.supervisors.a1.password);
   const coordinator = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
@@ -139,8 +125,9 @@ async function setup() {
     jwt.sign({ role, id, authVersion: 0, activeRole: role, accountKind }, process.env.JWT_SECRET, { expiresIn: "1h" });
   world = {
     fx,
-    lnCompany,
-    lnSupervisor: lnSupervisor.supervisor_id,
+    // Outside every AC grant, and the fixture's own: nothing api.test.cjs uses.
+    lnCompany: fx.companies.ln,
+    lnSupervisor: fx.supervisors.ln.id,
     tokens: {
       student: student.token,
       supervisor: supervisor.token,
@@ -336,6 +323,7 @@ const PROBES = {
     },
     "attendance.approve": {
       routes: ["PATCH /api/attendance/:id/status"],
+      reset: true,
       request: (w) => ({ method: "PATCH", path: `/api/attendance/${w.fx.records.it.attendanceId}/status`, body: { status: "Verified" } }),
       check: (w, token) =>
         byId({
@@ -356,6 +344,7 @@ const PROBES = {
     },
     "journal.update": {
       routes: ["PATCH /api/journals/:id/review"],
+      reset: true,
       request: (w) => ({ method: "PATCH", path: `/api/journals/${w.fx.records.it.journalId}/review`, body: { status: "Reviewed", notes: "B-FX noted." } }),
       check: (w, token) =>
         byId({
@@ -513,6 +502,7 @@ const PROBES = {
     },
     "attendance.update": {
       routes: ["PATCH /api/attendance/:id/status"],
+      reset: true,
       request: (w) => ({ method: "PATCH", path: `/api/attendance/${w.fx.records.it.attendanceId}/status`, body: { status: "Verified" } }),
       check: (w, token) =>
         byId({
@@ -672,11 +662,12 @@ const PROBES = {
           inside: w.fx.supervisors.a1.id,
           outside: w.lnSupervisor,
           missing: MISSING_SUPERVISOR,
-          // In scope: active stays active. Outside: a deactivation the open
-          // hole refuses (409, the supervisor has interns), so it changes and
-          // audits nothing; once closed, 404 as for a missing supervisor.
+          // In scope: active stays active. Outside: the fixture's own
+          // Lingayen supervisor (no interns), asked to deactivate; while the
+          // hole is open it is deactivated, and the fixture makes it active
+          // again. Once closed, 404 as for a missing supervisor.
           body: (id) => ({ is_active: id === w.fx.supervisors.a1.id }),
-        }),
+        }).finally(() => buildOrgFixture()),
     },
     "announcement.read": {
       routes: ["GET /api/coordinator/announcements"],
@@ -708,19 +699,31 @@ const PROBES = {
       check: (w, token) => succeeds({ token, method: "GET", route: "/api/coordinator/audit" }),
     },
     "account.create": {
-      routes: ["POST /api/coordinator/students"],
-      request: () => ({ method: "POST", path: "/api/coordinator/students", body: {} }),
+      // A supervisor account, not a trainee: a new trainee joins the running
+      // term (trigger, migration 021), which the Terms page counts for every
+      // campus, so api.test.cjs's term counts would see it come and go.
+      routes: ["POST /api/coordinator/supervisors"],
+      request: () => ({ method: "POST", path: "/api/coordinator/supervisors", body: {} }),
       check: async (w, token) => {
-        const id = `${PREFIX}NEW-${Date.now().toString(36)}`.toUpperCase();
+        const id = `${PREFIX}NEW-SUP-${Date.now().toString(36)}`.toUpperCase();
         try {
-          return await succeeds({
+          const problems = await succeeds({
             token,
             method: "POST",
-            route: "/api/coordinator/students",
-            body: { student_id: id, email: `${id.toLowerCase()}@internet.test`, password: "StartingPass123!", name: `${PREFIX}Made Trainee`, program: "BSIT" },
+            route: "/api/coordinator/supervisors",
+            body: {
+              supervisor_id: id,
+              email: `${id.toLowerCase()}@internet.test`,
+              password: "StartingPass123!",
+              name: `${PREFIX}Made Supervisor`,
+              company: w.fx.companies.a.name,
+            },
           });
+          if (problems.length > 0) return problems;
+          const [made] = await sql(`SELECT supervisor_id FROM supervisors WHERE supervisor_id = $1`, [id]);
+          return made ? [] : ["answered 2xx but no supervisor was made"];
         } finally {
-          await sql(`DELETE FROM students WHERE student_id = $1`, [id]);
+          await sql(`DELETE FROM supervisors WHERE supervisor_id = $1`, [id]);
         }
       },
     },
@@ -852,7 +855,10 @@ async function checkCell(cell) {
         problems.push(`${route} is ${meant.resource}.${meant.action} for ${cell.role} in ROUTE_PERMISSIONS`);
       }
     }
-    await buildOrgFixture(); // records back to "waiting", interns back with their supervisors
+    // Only before a probe that decides a record: the log or report back to
+    // "waiting". Rebuilding before every cell loaded the API enough to slow
+    // a timed test running beside this file (audit-scope-perf.test.cjs).
+    if (probe.reset) await buildOrgFixture();
     return [...problems, ...(await probe.check(w, w.tokens[cell.role]))];
   }
 
