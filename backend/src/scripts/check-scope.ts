@@ -27,9 +27,21 @@ import { ROUTE_PERMISSIONS } from "../auth/permissions";
 //         - or the route path has :studentId, or appears in auth/scope.ts
 //           (the SCOPED_RECORDS / COMPANY_RECORDS / BLOCK_ROUTES /
 //           PERSON_ROUTES middleware maps check it before the handler runs),
-//         - or the handler compares to the signed-in id (sameId( or
-//           auth.id / auth?.id): an own-record check done inline,
-//         - or the route is in the allowlist.
+//         - or it is an own-record route: its middleware is requireRole with
+//           only student and/or supervisor, AND the handler compares the
+//           signed-in id to a student/supervisor id (sameId(auth.id, ...
+//           studentId ...), or "student_id = $n" / "supervisor_id = $n" with
+//           auth.id bound in the same query). Merely reading auth.id (to log
+//           it, say) does not count, and nor does any coordinator route,
+//         - or the route is in the allowlist's "unscoped" section.
+//   (a) can be skipped only by the "unmapped" section; (b) only by "unscoped".
+//   Both sections need a non-empty reason, and an entry whose route is gone,
+//   or no longer needs it, fails as stale.
+//
+// Fail closed: a second pass finds every X.get/post/put/patch/delete/all/
+// route/use( call that looks like a route (a "/api" path, or a router-like
+// receiver with a path that is not a plain string) and fails if the main
+// pass did not register it, so a new registration style cannot hide.
 //
 // The heuristic is textual and imperfect. A helper that holds the SQL outside
 // the handler is not seen (a false negative); a scoped read in a handler that
@@ -57,10 +69,9 @@ const GUARDED = [
 const readsGuarded = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:public\.)?(?:${GUARDED.join("|")})\b`, "i");
 const HELPERS =
   /\b(?:traineeScopeSql|assertTraineeInScope|companyScopeSql|supervisorScopeSql|blockScopeSql|scopeCondition|filterConditions|filterOfStudent|bindFilters|readStudentFilters|scopeForFilters|currentScope)\(/;
-const OWN_RECORD = /\bsameId\(|\bauth\??\.id\b/;
 const SCOPE_COMMENT = /\/\/\s*scope:\s*\S/;
 
-export type Route = { method: string; path: string; where: string; handler: string; before: string };
+export type Route = { method: string; path: string; where: string; handler: string; before: string; head: string };
 
 function filesUnder(directory: string): string[] {
   if (!fs.existsSync(directory)) return [];
@@ -87,6 +98,7 @@ export function routesIn(files: string[], root: string): Route[] {
         where: `${path.relative(root, file).replace(/\\/g, "/")}:${line}`,
         handler: text.slice(start, end),
         before: text.slice(0, start).split("\n").slice(-4).join("\n"),
+        head: text.slice(start, end).split(/=>|\bfunction\b/)[0],
       });
     });
   }
@@ -99,40 +111,131 @@ function middlewarePaths(): Set<string> {
   return new Set([...text.matchAll(/["'](\/api\/[^"'\s]*)["']/g)].map((m) => m[1]));
 }
 
+const AUTH_ID = String.raw`(?:req\.)?auth\??\.id`;
+
+/** True when the middleware names only student and/or supervisor roles. */
+export function ownRoleOnly(head: string): boolean {
+  if (/\brequire(?!Role\b)[A-Z]\w*/.test(head)) return false;
+  const calls = [...head.matchAll(/\brequireRole\(\s*(\[[^\]]*\]|["'][^"']*["'])\s*\)/g)];
+  if (calls.length === 0) return false;
+  const roles = calls.flatMap((call) => [...call[1].matchAll(/["']([^"']*)["']/g)].map((m) => m[1]));
+  return roles.length > 0 && roles.every((role) => role === "student" || role === "supervisor");
+}
+
+/** True when the handler compares the signed-in id to a student or supervisor id. */
+export function comparesAuthId(handler: string): boolean {
+  const same = new RegExp(String.raw`\bsameId\([^)]*\b${AUTH_ID}\b[^)]*\)`, "g");
+  for (const m of handler.matchAll(same)) if (/student|supervisor/i.test(m[0])) return true;
+  for (const m of handler.matchAll(/\b(?:student|supervisor)_id\s*=\s*\$\d+/gi)) {
+    const at = m.index ?? 0;
+    if (new RegExp(AUTH_ID).test(handler.slice(Math.max(0, at - 300), at + 400))) return true;
+  }
+  return false;
+}
+
 export function unscoped(route: Route, covered: Set<string>): boolean {
   if (!readsGuarded.test(route.handler)) return false;
   if (HELPERS.test(route.handler)) return false;
   if (SCOPE_COMMENT.test(route.before) || SCOPE_COMMENT.test(route.handler)) return false;
   if (route.path.includes(":studentId") || covered.has(route.path)) return false;
-  if (OWN_RECORD.test(route.handler)) return false;
+  if (ownRoleOnly(route.head) && comparesAuthId(route.handler)) return false;
   return true;
 }
 
-export function check(directory: string, allowlist: Record<string, string>, covered: Set<string>, permissions: boolean) {
+const ROUTERS = new Set(["app", "router", "api", "server", "routes", "apiRouter"]);
+
+/** Registrations the main pass did not read: fail closed on what we cannot parse. */
+export function unparsedRegistrations(file: string, text: string, root: string): string[] {
+  const main = new Set(
+    [...text.matchAll(/\bapp\.(?:get|post|put|patch|delete)\(\s*(["'`])\/api[^"'`]*\1/g)].map((m) => m.index)
+  );
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b(\w+)\.(get|post|put|patch|delete|all|route|use)\(\s*(["'`])?(\/[^"'`]*)?/g)) {
+    const [, receiver, verb, quote, literal] = m;
+    const known = ROUTERS.has(receiver);
+    const apiLiteral = quote !== undefined && literal !== undefined && literal.startsWith("/api");
+    let suspicious = false;
+    if (apiLiteral) suspicious = true;
+    else if (known && verb !== "use") suspicious = true;
+    else if (known && verb === "use" && quote !== undefined && literal !== undefined) suspicious = true;
+    // app.use("/api", (req, res, next) => ...) is middleware, not a route; a
+    // path followed by anything else (a router) is a sub-router.
+    if (verb === "use") {
+      const after = text.slice((m.index ?? 0) + m[0].length);
+      const inline = /^["'`]\s*,\s*(?:async\s*)?(?:\(|function\b|\w+\s*=>)/.test(after);
+      if (inline) continue;
+    }
+    if (!suspicious || main.has(m.index)) continue;
+    const line = text.slice(0, m.index).split("\n").length;
+    out.push(`${path.relative(root, file).replace(/\\/g, "/")}:${line}  ${m[0].trim()}  is a route registration the lint cannot read`);
+  }
+  return out;
+}
+
+export type Allowlist = { unscoped: Record<string, string>; unmapped: Record<string, string> };
+
+export function check(
+  directory: string,
+  allowlist: Allowlist,
+  covered: Set<string>,
+  permissions: Set<string> | null
+) {
   const files = filesUnder(directory).filter((file) => !file.includes(`${path.sep}scripts${path.sep}`));
   const routes = routesIn(files, backendRoot);
   const problems: string[] = [];
+  for (const file of files) problems.push(...unparsedRegistrations(file, fs.readFileSync(file, "utf8"), backendRoot));
+  const keys = new Set(routes.map((r) => `${r.method} ${r.path}`));
+  for (const [section, entries] of Object.entries(allowlist)) {
+    for (const [key, reason] of Object.entries(entries)) {
+      if (typeof reason !== "string" || reason.trim() === "") problems.push(`allowlist ${section} entry ${key} has no reason`);
+    }
+  }
   for (const route of routes) {
     const key = `${route.method} ${route.path}`;
-    if (key in allowlist) continue;
-    if (permissions && !(key in ROUTE_PERMISSIONS)) {
-      problems.push(`${key}  (${route.where})  is in neither ROUTE_PERMISSIONS nor scope-allowlist.json`);
+    const bad = unscoped(route, covered);
+    const mapped = permissions === null || permissions.has(key);
+    if (!mapped && !(key in allowlist.unmapped)) {
+      problems.push(`${key}  (${route.where})  is in neither ROUTE_PERMISSIONS nor the allowlist's "unmapped" section`);
     }
-    if (unscoped(route, covered)) {
-      problems.push(`${key}  (${route.where})  reads trainee records with no scope helper, "// scope: <reason>" comment or allowlist entry`);
+    if (bad && !(key in allowlist.unscoped)) {
+      problems.push(`${key}  (${route.where})  reads trainee records with no scope helper, "// scope: <reason>" comment or "unscoped" allowlist entry`);
     }
+    if (!bad && key in allowlist.unscoped) problems.push(`stale allowlist entry: unscoped ${key} no longer needs it, remove it`);
+    if (mapped && key in allowlist.unmapped) problems.push(`stale allowlist entry: unmapped ${key} is in ROUTE_PERMISSIONS, remove it`);
+  }
+  for (const key of Object.keys(allowlist.unscoped)) {
+    if (!keys.has(key)) problems.push(`stale allowlist entry: unscoped ${key} — the route no longer exists, remove it`);
+  }
+  for (const key of Object.keys(allowlist.unmapped)) {
+    if (!keys.has(key)) problems.push(`stale allowlist entry: unmapped ${key} — the route no longer exists, remove it`);
   }
   return { routes, problems };
 }
 
+function option(name: string): string | undefined {
+  const at = process.argv.indexOf(name);
+  return at >= 0 ? process.argv[at + 1] : undefined;
+}
+
 function main() {
-  const argument = process.argv[2];
-  const fixture = argument !== undefined;
-  const directory = fixture ? path.resolve(argument) : path.join(backendRoot, "src");
-  const allowlist: Record<string, string> = fixture
-    ? {}
-    : JSON.parse(fs.readFileSync(path.join(backendRoot, "scope-allowlist.json"), "utf8"));
-  const { routes, problems } = check(directory, allowlist, middlewarePaths(), !fixture);
+  const argument = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : undefined;
+  const directory = argument ? path.resolve(argument) : path.join(backendRoot, "src");
+  // A directory argument is the test's fixture mode: its own allowlist
+  // (--allowlist) and permission keys (--permissions, a JSON array; without
+  // it rule (a) is not checked).
+  const allowlistFile = option("--allowlist") ?? (argument ? undefined : path.join(backendRoot, "scope-allowlist.json"));
+  const allowlist: Allowlist = allowlistFile
+    ? JSON.parse(fs.readFileSync(path.resolve(allowlistFile), "utf8"))
+    : { unscoped: {}, unmapped: {} };
+  allowlist.unscoped ??= {};
+  allowlist.unmapped ??= {};
+  const permissionsFile = option("--permissions");
+  const permissions = argument
+    ? permissionsFile
+      ? new Set<string>(JSON.parse(fs.readFileSync(path.resolve(permissionsFile), "utf8")))
+      : null
+    : new Set(Object.keys(ROUTE_PERMISSIONS));
+  const { routes, problems } = check(directory, allowlist, middlewarePaths(), permissions);
   if (routes.length === 0) {
     console.error("No routes were found; the registration pattern no longer matches.");
     process.exit(1);
@@ -143,7 +246,8 @@ function main() {
     console.error("Scope the query, add a '// scope: <reason>' comment, or (temporarily) list it in backend/scope-allowlist.json.");
     process.exit(1);
   }
-  console.log(`All ${routes.length} routes are in the permission map and scoped (${Object.keys(allowlist).length} allowlisted).`);
+  const size = Object.keys(allowlist.unscoped).length + Object.keys(allowlist.unmapped).length;
+  console.log(`All ${routes.length} routes are in the permission map and scoped (${size} allowlisted).`);
 }
 
 if (require.main === module) main();

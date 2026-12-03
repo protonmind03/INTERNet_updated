@@ -1,0 +1,1 @@
+{ "unscoped": { "GET /api/fixture/unscoped": "fixture: allowed unscoped" }, "unmapped": {} }
