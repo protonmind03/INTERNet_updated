@@ -67,6 +67,10 @@ async function buildOrgFixture() {
     const abAc = await program(arts.id, "BFXAB", "AB Communication");
 
     const trainees = { it: `${PREFIX}S-IT`, cs: `${PREFIX}S-CS`, ab: `${PREFIX}S-AB` };
+    // A new student joins the running term (trigger, migration 021). These
+    // stay in no term, made and taken out in one transaction, so no other
+    // test file ever sees them in one (api.test.cjs counts its term's trainees).
+    await db.query("BEGIN");
     for (const [key, programId] of [["it", bsitAc.id], ["cs", bscsAc.id], ["ab", abAc.id]]) {
       await db.query(
         `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id)
@@ -75,6 +79,8 @@ async function buildOrgFixture() {
         [trainees[key], `${trainees[key].toLowerCase()}@internet.test`, `${PREFIX}Trainee ${key.toUpperCase()}`, ac, programId]
       );
     }
+    await db.query(`UPDATE students SET term_id = NULL WHERE student_id = ANY($1::text[]) AND term_id IS NOT NULL`, [Object.values(trainees)]);
+    await db.query("COMMIT");
 
     const hash = await bcrypt.hash(STAFF_PASSWORD, 4);
     const account = async (table, idColumn, id, active = true) => {

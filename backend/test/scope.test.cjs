@@ -21,6 +21,28 @@ async function sql(text, params = []) {
   }
 }
 
+/**
+ * Inserts a trainee and takes it out of the running term in one
+ * transaction: a new student joins the running term (trigger, migration
+ * 021), and api.test.cjs compares its term's trainee count with a scoped
+ * list, so a trainee of this file must never be seen in it.
+ */
+async function traineeInNoTerm(insert, params, studentId) {
+  const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  await db.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query(insert, params);
+    await db.query(`UPDATE students SET term_id = NULL WHERE student_id = $1`, [studentId]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    await db.end();
+  }
+}
+
 /** The fixture's trainees a coordinator's student list shows. */
 async function listed(token) {
   const { response, body } = await jsonRequest(`/api/coordinator/students?q=${PREFIX}S-`, { headers: authHeaders(token) });
@@ -368,7 +390,14 @@ test("a block's students: the Lingayen coordinator can neither list nor move AC 
   const unlinked = `${PREFIX}${stamp}-UNL`.toUpperCase();
   const blocks = [];
   try {
-    await sql(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', $3, TRUE, $4)`, [unlinked, `${unlinked.toLowerCase()}@internet.test`, `${PREFIX}Unlinked`, fx.campuses.ac]);
+    // Active (the candidate list shows only active trainees), but in no term:
+    // made and taken out of the running term in one transaction (trigger,
+    // migration 021), so api.test.cjs's term counts never see it.
+    await traineeInNoTerm(
+      `INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', $3, TRUE, $4)`,
+      [unlinked, `${unlinked.toLowerCase()}@internet.test`, `${PREFIX}Unlinked`, fx.campuses.ac],
+      unlinked
+    );
     const section = `F${stamp.slice(-4)}`.toUpperCase();
     const [lnBlock] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 6, $2) RETURNING id`, [fx.lnBsitId, section]);
     const [acBlock] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 6, $2) RETURNING id`, [fx.acBsitId, section]);
@@ -424,10 +453,15 @@ test("a new student or college takes the campus of the acting coordinator's gran
     jsonRequest(path, { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const student = (n) => ({ student_id: `${PREFIX}${stamp}-${n}`, email: `b-fx-${stamp}-${n}@internet.test`.toLowerCase(), password: "StartPass123!", name: `${PREFIX}New ${n}` });
   const campusOf = async (studentId) => (await sql(`SELECT campus_id FROM students WHERE student_id = $1`, [studentId]))[0]?.campus_id;
+  // A trainee made through the API joins the running term (trigger, migration
+  // 021) and cannot be kept out of it: taken out at once, so api.test.cjs's
+  // term counts can see it for a few milliseconds at most.
+  const outOfTerm = () => sql(`UPDATE students SET term_id = NULL WHERE student_id LIKE $1 AND term_id IS NOT NULL`, [`${PREFIX}${stamp}-%`]);
   try {
     // One campus among the grants (a program grant): that campus.
     const one = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
     const made = await post(one.token, "/api/coordinator/students", student(1));
+    await outOfTerm();
     assert.equal(made.response.status, 201, JSON.stringify(made.body));
     assert.equal(await campusOf(student(1).student_id), fx.campuses.ac);
 
@@ -436,6 +470,7 @@ test("a new student or college takes the campus of the acting coordinator's gran
     assert.equal((await post(two.token, "/api/coordinator/students", student(2))).response.status, 400);
     assert.equal((await post(two.token, "/api/coordinator/students", { ...student(2), campus_id: fx.campuses.ln })).response.status, 403);
     const named = await post(two.token, "/api/coordinator/students", { ...student(2), campus_id: fx.campuses.ac });
+    await outOfTerm();
     assert.equal(named.response.status, 201, JSON.stringify(named.body));
     assert.equal(await campusOf(student(2).student_id), fx.campuses.ac);
     const imported = await post(two.token, "/api/coordinator/students/import", { students: [student(3)] });

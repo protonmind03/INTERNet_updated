@@ -45,47 +45,61 @@ test("the same program code may exist on two campuses, but not twice on one", as
 test("program text links within the student's campus", async () => {
   const fx = await buildOrgFixture();
   const stamp = Date.now();
-  const [ac] = await sql(
-    `INSERT INTO students (student_id, email, password, name, program, campus_id) VALUES ($1, $2, 'x', $3, 'BSIT', $4) RETURNING program_id`,
-    [`${PREFIX}${stamp}-AC`, `b-fx-${stamp}-ac@internet.test`, `${PREFIX}AC Student`, fx.campuses.ac]
-  );
-  const [ln] = await sql(
-    `INSERT INTO students (student_id, email, password, name, program, campus_id) VALUES ($1, $2, 'x', $3, 'BSIT', $4) RETURNING program_id`,
-    [`${PREFIX}${stamp}-LN`, `b-fx-${stamp}-ln@internet.test`, `${PREFIX}LN Student`, fx.campuses.ln]
-  );
-  assert.equal(ac.program_id, fx.acBsitId);
-  assert.equal(ln.program_id, fx.lnBsitId);
+  // Inactive: the link does not depend on it, and an active trainee would
+  // join the running term (trigger, migration 021) that api.test.cjs counts.
+  try {
+    const [ac] = await sql(
+      `INSERT INTO students (student_id, email, password, name, program, campus_id, is_active) VALUES ($1, $2, 'x', $3, 'BSIT', $4, FALSE) RETURNING program_id`,
+      [`${PREFIX}${stamp}-AC`, `b-fx-${stamp}-ac@internet.test`, `${PREFIX}AC Student`, fx.campuses.ac]
+    );
+    const [ln] = await sql(
+      `INSERT INTO students (student_id, email, password, name, program, campus_id, is_active) VALUES ($1, $2, 'x', $3, 'BSIT', $4, FALSE) RETURNING program_id`,
+      [`${PREFIX}${stamp}-LN`, `b-fx-${stamp}-ln@internet.test`, `${PREFIX}LN Student`, fx.campuses.ln]
+    );
+    assert.equal(ac.program_id, fx.acBsitId);
+    assert.equal(ln.program_id, fx.lnBsitId);
+  } finally {
+    await sql(`DELETE FROM students WHERE student_id = ANY($1::text[])`, [[`${PREFIX}${stamp}-AC`, `${PREFIX}${stamp}-LN`]]);
+  }
 });
 
 test("a student a coordinator creates is on the coordinator's campus", async () => {
   const fx = await buildOrgFixture();
   const { token } = await login("coordinator", fx.acCoordinator.email, fx.acCoordinator.password);
   const stamp = Date.now();
-  const { response, body } = await jsonRequest("/api/coordinator/students", {
-    method: "POST",
-    headers: { ...authHeaders(token), "Content-Type": "application/json" },
-    body: JSON.stringify({
-      student_id: `${PREFIX}${stamp}-API`,
-      email: `b-fx-${stamp}-api@internet.test`,
-      password: "StartPass123!",
-      name: `${PREFIX}API Student`,
-      program: "BSIT",
-    }),
-  });
-  assert.equal(response.status, 201, JSON.stringify(body));
-  assert.equal(body.student.program_id, fx.acBsitId);
-  const [row] = await sql(`SELECT campus_id FROM students WHERE student_id = $1`, [`${PREFIX}${stamp}-API`]);
-  assert.equal(row.campus_id, fx.campuses.ac);
-  // An LN program's id is not a program of this campus.
-  const wrong = await jsonRequest("/api/coordinator/students", {
-    method: "POST",
-    headers: { ...authHeaders(token), "Content-Type": "application/json" },
-    body: JSON.stringify({
-      student_id: `${PREFIX}${stamp}-BAD`, email: `b-fx-${stamp}-bad@internet.test`,
-      password: "StartPass123!", name: `${PREFIX}Bad`, program_id: fx.lnBsitId,
-    }),
-  });
-  assert.equal(wrong.response.status, 400);
+  try {
+    const { response, body } = await jsonRequest("/api/coordinator/students", {
+      method: "POST",
+      headers: { ...authHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        student_id: `${PREFIX}${stamp}-API`,
+        email: `b-fx-${stamp}-api@internet.test`,
+        password: "StartPass123!",
+        name: `${PREFIX}API Student`,
+        program: "BSIT",
+      }),
+    });
+    // Made through the API, it joined the running term (trigger, migration
+    // 021): taken out at once, so api.test.cjs's term counts can see it for a
+    // few milliseconds at most.
+    await sql(`UPDATE students SET term_id = NULL WHERE student_id LIKE $1`, [`${PREFIX}${stamp}-%`]);
+    assert.equal(response.status, 201, JSON.stringify(body));
+    assert.equal(body.student.program_id, fx.acBsitId);
+    const [row] = await sql(`SELECT campus_id FROM students WHERE student_id = $1`, [`${PREFIX}${stamp}-API`]);
+    assert.equal(row.campus_id, fx.campuses.ac);
+    // An LN program's id is not a program of this campus.
+    const wrong = await jsonRequest("/api/coordinator/students", {
+      method: "POST",
+      headers: { ...authHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        student_id: `${PREFIX}${stamp}-BAD`, email: `b-fx-${stamp}-bad@internet.test`,
+        password: "StartPass123!", name: `${PREFIX}Bad`, program_id: fx.lnBsitId,
+      }),
+    });
+    assert.equal(wrong.response.status, 400);
+  } finally {
+    await sql(`DELETE FROM students WHERE student_id LIKE $1`, [`${PREFIX}${stamp}-%`]);
+  }
 });
 
 test("the campus list is readable by a coordinator", async () => {
