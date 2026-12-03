@@ -1,6 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
-import { blockInScope, currentScope, traineeScopeSql } from "../auth/scope";
+import { blockInScope, currentScope, programInScope, traineeScopeSql } from "../auth/scope";
 import { campusForCreate } from "../services/campuses";
 import { BLOCK_NAME_SQL, loadCatalogue, requiredHoursProblem, wholeHours } from "../services/academics";
 import { markKey } from "../services/psuMarks";
@@ -382,8 +382,10 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
     const programId = optionalId(req.body?.program_id);
     if (programId === "bad" || programId === null) return res.status(400).json({ message: "Choose the block's program." });
     try {
-      const program = await pool.query(`SELECT 1 FROM programs WHERE id = $1`, [programId]);
-      if (program.rows.length === 0) return res.status(400).json({ message: "That program does not exist." });
+      // Task 4: a program outside the coordinator's grant is refused as one that does not exist.
+      if (!(await programInScope(pool, currentScope(), programId))) {
+        return res.status(400).json({ message: "That program does not exist." });
+      }
       // A new block has no year or section until they are sent.
       const fields = await blockFields(
         { major_id: null, term_id: null, ...(req.body ?? {}) },

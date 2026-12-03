@@ -7308,9 +7308,11 @@ test("one schedule is set for a block: a preview first, then those with a differ
   const as = (method, path, payload) => jsonRequest(path, jsonBody(coordinatorToken, method, payload));
   assert.equal((await as("PUT", "/api/coordinator/blocks/999999999/schedule", body)).response.status, 404);
   assert.equal((await as("POST", "/api/coordinator/blocks/999999999/schedule/preview", body)).response.status, 404);
-  assert.equal((await as("PUT", "/api/coordinator/blocks/999999999/schedule", { schedule: week })).response.status, 400, "overwrite or skip must be said");
-  assert.equal((await as("PUT", "/api/coordinator/blocks/999999999/schedule", { schedule: [], existing: "skip" })).response.status, 400);
-  assert.equal((await as("POST", "/api/coordinator/blocks/999999999/schedule/preview", { schedule: [{ day: "Monday", start_time: "17:00", end_time: "08:00" }] })).response.status, 400);
+  // A block that does not exist is not found whatever the body says, in the
+  // words a block outside the coordinator's grant gets (idor.test.cjs).
+  const missingBlock = await as("PUT", "/api/coordinator/blocks/999999999/schedule", { schedule: week });
+  assert.equal(missingBlock.response.status, 404);
+  assert.deepEqual(missingBlock.body, { message: "Block not found." });
 
   if (needsWrites(t)) return;
   const pool = localTestPool();
@@ -7326,6 +7328,11 @@ test("one schedule is set for a block: a preview first, then those with a differ
     }
     await pool.query(`INSERT INTO ojt_schedule (student_id, day, start_time, end_time, hours, is_active) VALUES ($1, 'Monday', '08:00', '17:00', 9, TRUE), ($1, 'Wednesday', '08:00', '12:30', 4.5, TRUE)`, [ids.same]);
     await pool.query(`INSERT INTO ojt_schedule (student_id, day, start_time, end_time, hours, is_active) VALUES ($1, 'Friday', '13:00', '17:00', 4, TRUE)`, [ids.different]);
+
+    // Validation, on this real block (nothing is written).
+    assert.equal((await as("PUT", `/api/coordinator/blocks/${blockId}/schedule`, { schedule: week })).response.status, 400, "overwrite or skip must be said");
+    assert.equal((await as("PUT", `/api/coordinator/blocks/${blockId}/schedule`, { schedule: [], existing: "skip" })).response.status, 400);
+    assert.equal((await as("POST", `/api/coordinator/blocks/${blockId}/schedule/preview`, { schedule: [{ day: "Monday", start_time: "17:00", end_time: "08:00" }] })).response.status, 400);
 
     // THE PREVIEW changes nothing and names who stands where.
     const preview = await as("POST", `/api/coordinator/blocks/${blockId}/schedule/preview`, { schedule: week });

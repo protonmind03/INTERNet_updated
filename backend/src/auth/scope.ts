@@ -374,6 +374,23 @@ export function blockScopeSql(scope: Scope, alias: string, paramOffset: number):
   };
 }
 
+/**
+ * True when the program exists and is inside the scope: a system grant, its
+ * campus, college or itself, or a granted section of it. Only staff grants
+ * reach programs; every other scope is false.
+ */
+export async function programInScope(pool: Db, scope: Scope, programId: number): Promise<boolean> {
+  if (scope.kind !== "grants") return false;
+  const found = await pool.query(
+    `SELECT 1 FROM programs p
+     WHERE p.id = $1
+       AND ($2::boolean OR p.campus_id = ANY($3::int[]) OR p.college_id = ANY($4::int[]) OR p.id = ANY($5::int[])
+            OR p.id IN (SELECT b.program_id FROM blocks b WHERE b.id = ANY($6::int[])))`,
+    [programId, scope.system, scope.campuses, scope.colleges, scope.programs, scope.sections]
+  );
+  return found.rows.length > 0;
+}
+
 /** Throws 404, as for a student who does not exist, unless the student is inside the scope. */
 export async function assertTraineeInScope(pool: Db, scope: Scope, studentId: string): Promise<void> {
   if (!(await traineeInScope(pool, scope, studentId))) throw new NotFound("Student not found.");
@@ -598,14 +615,9 @@ export async function outsideScopeAnswer(
     return (await supervisorInScope(pool, scope, params.supervisorId ?? "")) ? null : "Supervisor not found.";
   }
   if (BLOCK_ROUTES.has(path)) {
-    // A block that does not exist is the handler's to answer: api.test.cjs
-    // ("one schedule is set for a block…") checks a schedule's validation on
-    // a missing block. Waiting on a ruling (task-4-report.md, fix round 1).
+    // Missing and outside alike, before the body is read (one lookup).
     const id = params.id ?? "";
-    if (!/^[0-9]{1,9}$/.test(id)) return null;
-    const exists = await pool.query(`SELECT 1 FROM blocks WHERE id = $1`, [Number(id)]);
-    if (exists.rows.length === 0) return null;
-    return (await blockInScope(pool, scope, Number(id))) ? null : "Block not found.";
+    return /^[0-9]{1,9}$/.test(id) && (await blockInScope(pool, scope, Number(id))) ? null : "Block not found.";
   }
   return personAnswer(pool, scope, req, role);
 }

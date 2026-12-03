@@ -667,3 +667,30 @@ test("company choices and assigning a company stay inside the scope", async () =
     await buildOrgFixture(); // placements back as they were
   }
 });
+
+test("a block is added only to a program inside the grant; a missing block is not found before the body is read", async () => {
+  const { fx, coordinator } = await setup();
+  const section = `N${String(Date.now()).slice(-6)}`;
+  try {
+    const made = await call(coordinator, "POST", "/api/coordinator/blocks", { program_id: fx.acBsitId, year_level: 5, section });
+    assert.equal(made.response.status, 201, JSON.stringify(made.body));
+    // A program outside the grant (AB) is refused as one that does not exist.
+    await sameAsMissing(coordinator, "POST", () => "/api/coordinator/blocks", fx.acAbId, Number(MISSING_RECORD), 400, (id) => ({ program_id: id, year_level: 5, section }));
+    const [none] = await sql(`SELECT COUNT(*)::int AS n FROM blocks WHERE program_id = $1 AND section = $2`, [fx.acAbId, section]);
+    assert.equal(none.n, 0);
+  } finally {
+    await sql(`DELETE FROM blocks WHERE section = $1`, [section]);
+  }
+  // A body the route would refuse: an out-of-scope block and a missing one are still alike.
+  const stamp = String(Date.now()).slice(-6);
+  const [outside] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 5, $2) RETURNING id`, [fx.acAbId, `Q${stamp}`]);
+  try {
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/blocks/${id}/schedule`, outside.id, MISSING_RECORD, 404, { schedule: [] });
+    await sameAsMissing(coordinator, "POST", (id) => `/api/coordinator/blocks/${id}/schedule/preview`, outside.id, MISSING_RECORD, 404, {
+      schedule: [{ day: "Monday", start_time: "17:00", end_time: "08:00" }],
+    });
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/blocks/${id}`, outside.id, MISSING_RECORD, 404, { is_active: "maybe" });
+  } finally {
+    await sql(`DELETE FROM blocks WHERE id = $1`, [outside.id]);
+  }
+});

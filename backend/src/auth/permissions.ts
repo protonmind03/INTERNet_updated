@@ -204,6 +204,7 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   // Terms and blocks (sections): who is in them, and their schedule (Task 4 fix round 1).
   "POST /api/coordinator/terms/:id/students": { resource: "trainee", action: "update" },
   "POST /api/coordinator/terms/:id/close": { resource: "trainee", action: "update" },
+  "POST /api/coordinator/blocks": { resource: "trainee", action: "update" },
   "PUT /api/coordinator/blocks/:id": { resource: "trainee", action: "update" },
   "POST /api/coordinator/blocks/:id/schedule/preview": { resource: "trainee", action: "read" },
   "PUT /api/coordinator/blocks/:id/schedule": { resource: "trainee", action: "update" },

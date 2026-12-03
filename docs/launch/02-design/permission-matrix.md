@@ -84,6 +84,7 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `PUT /api/coordinator/students/:studentId` | trainee.update |  |
 | `POST /api/coordinator/terms/:id/students` | trainee.update |  |
 | `POST /api/coordinator/terms/:id/close` | trainee.update |  |
+| `POST /api/coordinator/blocks` | trainee.update |  |
 | `PUT /api/coordinator/blocks/:id` | trainee.update |  |
 | `POST /api/coordinator/blocks/:id/schedule/preview` | trainee.read |  |
 | `PUT /api/coordinator/blocks/:id/schedule` | trainee.update |  |
