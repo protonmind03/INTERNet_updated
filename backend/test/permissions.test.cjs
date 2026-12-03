@@ -28,9 +28,9 @@
 //   capable until Task 6); its rows are checked with can() only.
 // - cells whose routes do not exist yet (NO_ROUTE_YET, with the reason).
 //
-// KNOWN_GAPS are the cells that fail today: the scope holes Task 4 closes.
-// The last test asserts the failing cells are exactly these, so a new hole
-// and a silently fixed one both fail. Task 4 leaves it empty.
+// KNOWN_GAPS are the cells that fail today: none since Task 4 closed the
+// scope holes. The last test asserts the failing cells are exactly these, so
+// a new hole and a silently fixed one both fail.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -45,34 +45,21 @@ const permissions = require("../src/auth/permissions.ts");
 const { resolveScope, traineeScopeSql } = require("../src/auth/scope.ts");
 const { RULES, can, ROUTE_PERMISSIONS, permissionFor, ROLES, requirePermission, permissionMatrixMarkdown } = permissions;
 
-/**
- * The cells that fail today, each with why. Task 4 empties this.
- *
- * Scope holes (a coordinator reaches outside the grant, or can tell an
- * out-of-scope record from a missing one):
- */
-const SCOPE_HOLES = {
-  "coordinator trainee.read": "GET /api/messages/recipient/student/:id answers 200 for a trainee outside the grant (messages.ts refusal)",
-  "coordinator attendance.update": "PATCH /api/attendance/:id/status: an out-of-scope log answers 404 'Student not found.', a missing one 'Attendance record not found.' (scope.ts SCOPED_RECORDS)",
-  "coordinator deployment.update": "POST /api/coordinator/supervisors/:supervisorId/reassign moves interns outside the grant (extensions.ts reassign)",
-  "coordinator company.read": "company-records, companies and company-records/:id/page show Lingayen companies to an AC grant",
-  "coordinator company.update": "POST /api/coordinator/company-records/:id/screenings records a screening on a Lingayen company (htes.ts)",
-  "coordinator supervisorProfile.read": "GET /api/coordinator/supervisors and supervisors/:id/page show Lingayen supervisors (server.ts supervisors list)",
-  "coordinator supervisorProfile.verify": "PATCH /api/coordinator/supervisors/:supervisorId/status reaches a Lingayen supervisor (409 'still has interns' where a missing one is 404; server.ts, not in Task 4's list)",
-  "coordinator announcement.send": "POST /api/coordinator/announcements reaches trainees outside the grant (extensions.ts recipients)",
-  "student supervisorProfile.read": "GET /api/messages/recipient/supervisor/:id: another supervisor 403, a missing one 404 (messages.ts refusal)",
-  "student announcement.send": "POST /api/messages to another supervisor 403, to a missing one 404 (messages.ts refusal)",
-  "supervisor trainee.read": "GET /api/student/:studentId answers another trainee 403; the recipient lookup answers 403 against a missing one's 404 (messages.ts)",
-  "supervisor announcement.send": "POST /api/messages to another supervisor's trainee 403, to a missing one 404 (messages.ts refusal)",
-};
-
 /*
  * Ruled (B Task 3 amendment): a trainee's or supervisor's own-record route
  * may refuse another person's id with 403, provided an id that does not
  * exist gets exactly the same status and body. Staff routes (grant scope)
  * still answer 404. See byId.
  */
-const KNOWN_GAPS = { ...SCOPE_HOLES };
+
+/**
+ * The cells that fail, each with why. Task 4 closed the twelve scope holes
+ * Task 3 found (messages, attendance status, reassign, companies,
+ * supervisors, announcements; idor.test.cjs has a focused test for each):
+ * none is left. A cell that fails now is a regression, and the last test
+ * says which.
+ */
+const KNOWN_GAPS = {};
 
 /** Cells whose route is not built yet: checked with can() only. */
 const NO_ROUTE_YET = {

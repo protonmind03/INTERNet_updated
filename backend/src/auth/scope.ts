@@ -211,6 +211,123 @@ export function traineeScopeSql(scope: Scope, alias: string, paramOffset: number
   }
 }
 
+/*
+| Companies and supervisors (Plan B Task 4). A company is on the campuses it
+| is linked to (company_campuses, migration 094). A staff grant sees:
+|
+|   companies   linked to a campus the grant reaches (a campus grant's own;
+|               the campus a granted college, program or section is on),
+|               or where a trainee inside the scope is placed
+|   supervisors of those companies, or of a trainee inside the scope
+|
+| A trainee sees their own company and supervisor; a supervisor their own
+| company and themselves. As for trainees: 'none' is FALSE, a system grant
+| TRUE.
+|
+| A supervisor linked to no company record (their company typed, not yet
+| recorded) is on Lingayen, as a company linked to no campus is (migration
+| 094 links every new company there until a campus is chosen): a grant
+| reaching Lingayen sees them; any other grant only when they supervise a
+| trainee inside it.
+*/
+
+/** SQL: the id of the campus a row with none is on (migration 094's default). */
+const DEFAULT_CAMPUS_SQL = "(SELECT id FROM campuses WHERE code = 'LN')";
+
+/** SQL: the ids of the campuses a staff grant reaches. Its four values are the trainee clause's, in the same order. */
+function grantCampusesSql(at: (n: number) => string): string {
+  return (
+    `SELECT id FROM campuses WHERE id = ANY(${at(1)}::int[])` +
+    ` UNION SELECT campus_id FROM colleges WHERE id = ANY(${at(2)}::int[])` +
+    ` UNION SELECT campus_id FROM programs WHERE id = ANY(${at(3)}::int[])` +
+    ` UNION SELECT p.campus_id FROM blocks b JOIN programs p ON p.id = b.program_id WHERE b.id = ANY(${at(4)}::int[])`
+  );
+}
+
+/**
+ * SQL: the companies row under `alias` is inside the scope. Values numbered
+ * from paramOffset + 1. Never empty: 'none' is FALSE, a system grant TRUE.
+ */
+export function companyScopeSql(scope: Scope, alias: string, paramOffset: number): { sql: string; values: unknown[] } {
+  if (!ALIAS.test(alias)) throw new Error(`Not a table alias: ${alias}`);
+  const at = (n: number) => `$${paramOffset + n}`;
+  switch (scope.kind) {
+    case "student":
+      return {
+        sql: `${alias}.id IN (SELECT scope_s.company_id FROM students scope_s WHERE TRIM(scope_s.student_id::text) = TRIM(${at(1)}::text))`,
+        values: [scope.studentId],
+      };
+    case "supervisor":
+      return {
+        sql: `${alias}.id IN (SELECT scope_p.company_id FROM supervisors scope_p WHERE TRIM(scope_p.supervisor_id::text) = TRIM(${at(1)}::text))`,
+        values: [scope.supervisorId],
+      };
+    case "grants": {
+      if (scope.system) return { sql: "TRUE", values: [] };
+      // The trainee clause takes the same four values in the same order: one set serves both.
+      const trainees = traineeScopeSql(scope, "scope_s", paramOffset);
+      return {
+        sql:
+          `(${alias}.id IN (SELECT scope_cc.company_id FROM company_campuses scope_cc WHERE scope_cc.campus_id IN (${grantCampusesSql(at)}))` +
+          ` OR ${alias}.id IN (SELECT scope_s.company_id FROM students scope_s WHERE scope_s.company_id IS NOT NULL AND ${trainees.sql}))`,
+        values: trainees.values,
+      };
+    }
+    default:
+      return { sql: "FALSE", values: [] };
+  }
+}
+
+/**
+ * SQL: the supervisors row under `alias` is inside the scope. Values
+ * numbered from paramOffset + 1. Never empty: 'none' is FALSE, a system
+ * grant TRUE.
+ */
+export function supervisorScopeSql(scope: Scope, alias: string, paramOffset: number): { sql: string; values: unknown[] } {
+  if (!ALIAS.test(alias)) throw new Error(`Not a table alias: ${alias}`);
+  const at = (n: number) => `$${paramOffset + n}`;
+  switch (scope.kind) {
+    case "student":
+      return {
+        sql: `TRIM(${alias}.supervisor_id::text) IN (SELECT TRIM(scope_s.supervisor_id::text) FROM students scope_s WHERE TRIM(scope_s.student_id::text) = TRIM(${at(1)}::text))`,
+        values: [scope.studentId],
+      };
+    case "supervisor":
+      return { sql: `TRIM(${alias}.supervisor_id::text) = TRIM(${at(1)}::text)`, values: [scope.supervisorId] };
+    case "grants": {
+      if (scope.system) return { sql: "TRUE", values: [] };
+      const companies = companyScopeSql(scope, "scope_c", paramOffset);
+      const trainees = traineeScopeSql(scope, "scope_t", paramOffset);
+      return {
+        sql:
+          `(${alias}.company_id IN (SELECT scope_c.id FROM companies scope_c WHERE ${companies.sql})` +
+          ` OR (${alias}.company_id IS NULL AND ${DEFAULT_CAMPUS_SQL} IN (${grantCampusesSql(at)}))` +
+          ` OR EXISTS (SELECT 1 FROM students scope_t WHERE TRIM(scope_t.supervisor_id::text) = TRIM(${alias}.supervisor_id::text) AND ${trainees.sql}))`,
+        values: companies.values,
+      };
+    }
+    default:
+      return { sql: "FALSE", values: [] };
+  }
+}
+
+/** True when the company exists and is inside the scope (one lookup: missing and outside alike). */
+export async function companyInScope(pool: Db, scope: Scope, companyId: string): Promise<boolean> {
+  const inScope = companyScopeSql(scope, "c", 1);
+  const found = await pool.query(`SELECT 1 FROM companies c WHERE c.id::text = $1 AND ${inScope.sql}`, [companyId, ...inScope.values]);
+  return found.rows.length > 0;
+}
+
+/** True when the supervisor exists and is inside the scope (one lookup: missing and outside alike). */
+export async function supervisorInScope(pool: Db, scope: Scope, supervisorId: string): Promise<boolean> {
+  const inScope = supervisorScopeSql(scope, "sup", 1);
+  const found = await pool.query(
+    `SELECT 1 FROM supervisors sup WHERE TRIM(sup.supervisor_id::text) = TRIM($1) AND ${inScope.sql}`,
+    [supervisorId, ...inScope.values]
+  );
+  return found.rows.length > 0;
+}
+
 /** True when the student exists and is inside the scope: one scoped lookup, so missing and outside are the same answer. */
 export async function traineeInScope(pool: Db, scope: Scope, studentId: string): Promise<boolean> {
   const inScope = traineeScopeSql(scope, "s", 1);
@@ -263,37 +380,46 @@ export function scopeCondition(studentIdColumn: string, paramsSoFar: number): { 
 | Records named by their id, and whose (which student's) they are. Only
 | records about one student are here; programme-wide records (terms,
 | holidays, requirements, colleges, announcements) have no student.
+|
+| `notFound` is what the route answers for a record that does not exist; a
+| record of a student outside the scope gets the same 404 and words, so the
+| two cannot be told apart.
 */
 
 /** A concern's student: its filer, or the intern a supervisor's concern is about (reported_student_id). */
 const CONCERN_STUDENT = "SELECT COALESCE(student_id, reported_student_id) AS student_id FROM complaints WHERE id::text = $1";
 /** A site visit or planned check-in's student, when it is about one (Phase 2.3). */
 const VISIT_STUDENT = "SELECT student_id FROM site_visits WHERE id::text = $1";
+const ATTENDANCE_STUDENT = "SELECT student_id FROM attendance WHERE id::text = $1";
+const ATTACHMENT_STUDENT = "SELECT student_id FROM attachments WHERE id::text = $1";
+const DOCUMENT_STUDENT = "SELECT student_id FROM documents WHERE id::text = $1";
 
-const SCOPED_RECORDS: Record<string, { param: string; student: string }> = {
-  "/api/attendance/:id/status": { param: "id", student: "SELECT student_id FROM attendance WHERE id::text = $1" },
-  "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: "SELECT student_id FROM attendance WHERE id::text = $1" },
-  "/api/absences/:id/review": { param: "id", student: "SELECT student_id FROM absences WHERE id::text = $1" },
-  "/api/coordinator/appeals/:id": { param: "id", student: "SELECT student_id FROM attendance_appeals WHERE id::text = $1" },
-  "/api/coordinator/complaints/:id/resolve": { param: "id", student: CONCERN_STUDENT },
-  "/api/complaints/:id/messages": { param: "id", student: CONCERN_STUDENT },
-  "/api/evaluations/:id": { param: "id", student: "SELECT student_id FROM evaluations WHERE id::text = $1" },
-  "/api/attachments/:id/preview": { param: "id", student: "SELECT student_id FROM attachments WHERE id::text = $1" },
-  "/api/attachments/:id/file": { param: "id", student: "SELECT student_id FROM attachments WHERE id::text = $1" },
-  "/api/documents/:documentId/review": { param: "documentId", student: "SELECT student_id FROM documents WHERE id::text = $1" },
-  "/api/documents/:documentId/file": { param: "documentId", student: "SELECT student_id FROM documents WHERE id::text = $1" },
+type ScopedRecord = { param: string; student: string; notFound: string };
+
+const SCOPED_RECORDS: Record<string, ScopedRecord> = {
+  "/api/attendance/:id/status": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
+  "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
+  "/api/absences/:id/review": { param: "id", student: "SELECT student_id FROM absences WHERE id::text = $1", notFound: "Absence not found." },
+  "/api/coordinator/appeals/:id": { param: "id", student: "SELECT student_id FROM attendance_appeals WHERE id::text = $1", notFound: "Appeal not found." },
+  "/api/coordinator/complaints/:id/resolve": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found." },
+  "/api/complaints/:id/messages": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found." },
+  "/api/evaluations/:id": { param: "id", student: "SELECT student_id FROM evaluations WHERE id::text = $1", notFound: "Evaluation not found." },
+  "/api/attachments/:id/preview": { param: "id", student: ATTACHMENT_STUDENT, notFound: "Picture not found." },
+  "/api/attachments/:id/file": { param: "id", student: ATTACHMENT_STUDENT, notFound: "Picture not found." },
+  "/api/documents/:documentId/review": { param: "documentId", student: DOCUMENT_STUDENT, notFound: "Document not found." },
+  "/api/documents/:documentId/file": { param: "documentId", student: DOCUMENT_STUDENT, notFound: "Document not found." },
   // Phase 1.4: an overtime request's signed form.
-  "/api/overtime/:id/form": { param: "id", student: "SELECT student_id FROM overtime_requests WHERE id::text = $1" },
+  "/api/overtime/:id/form": { param: "id", student: "SELECT student_id FROM overtime_requests WHERE id::text = $1", notFound: "Form not found." },
   // Phase 2.3: a check-in about one student (none: about the whole company).
-  "/api/coordinator/monitoring-plan/:id": { param: "id", student: VISIT_STUDENT },
-  "/api/coordinator/monitoring-plan/:id/done": { param: "id", student: VISIT_STUDENT },
-  "/api/coordinator/site-visits/:id": { param: "id", student: VISIT_STUDENT },
+  "/api/coordinator/monitoring-plan/:id": { param: "id", student: VISIT_STUDENT, notFound: "Check-in not found." },
+  "/api/coordinator/monitoring-plan/:id/done": { param: "id", student: VISIT_STUDENT, notFound: "Check-in not found." },
+  "/api/coordinator/site-visits/:id": { param: "id", student: VISIT_STUDENT, notFound: "Visit not found." },
 };
 
 /** Routes that name a person by kind and id: only a student is scoped. */
-const PERSON_ROUTES: Record<string, { kind: string; id: string; student: string }> = {
-  "/api/coordinator/people/:role/:id/details": { kind: "role", id: "id", student: "student" },
-  "/api/coordinator/:kind/:id/reset-password": { kind: "kind", id: "id", student: "students" },
+const PERSON_ROUTES: Record<string, { kind: string; id: string; student: string; notFound: string }> = {
+  "/api/coordinator/people/:role/:id/details": { kind: "role", id: "id", student: "student", notFound: "That account was not found." },
+  "/api/coordinator/:kind/:id/reset-password": { kind: "kind", id: "id", student: "students", notFound: "Account not found." },
 };
 
 /**
@@ -304,38 +430,118 @@ const PERSON_ROUTES: Record<string, { kind: string; id: string; student: string 
  */
 const ROUTES_SCOPED_IN_HANDLER = new Set(["/api/coordinator/students/:studentId/performance"]);
 
+/*
+| Routes about one company or one supervisor (Plan B Task 4). For staff, the
+| check before the handler answers a company or supervisor that is missing or
+| outside the scope with the route's own 404, before anything else is read,
+| so no answer (not even a refusal of the request's body) tells them apart.
+| A record that belongs to a company (a screening) is checked by its company.
+|
+| Not here: POST /api/coordinator/supervisors/:supervisorId/reassign, which
+| moves only the interns inside the scope and answers 404 itself when there
+| are none (routes/extensions.ts).
+*/
+const COMPANY_NOT_FOUND = "Company not found.";
+const COMPANY_ROUTES: Record<string, string> = {
+  "/api/coordinator/company-records/:id": "id",
+  "/api/coordinator/company-records/:id/status": "id",
+  "/api/coordinator/company-records/:id/page": "id",
+  "/api/coordinator/company-records/:id/hte-status": "id",
+  "/api/coordinator/company-records/:id/screenings": "id",
+  "/api/coordinator/company-records/:id/moa": "id",
+  "/api/coordinator/company-records/:id/moa-notarized": "id",
+  "/api/coordinator/company-records/:id/programs": "id",
+  "/api/coordinator/company-records/:id/geofence": "id",
+};
+const COMPANY_RECORDS: Record<string, { param: string; company: string; notFound: string }> = {
+  "/api/coordinator/company-screenings/:screeningId": {
+    param: "screeningId",
+    company: "SELECT company_id FROM company_screenings WHERE id::text = $1",
+    notFound: "Screening not found.",
+  },
+};
+const SUPERVISOR_ROUTES = new Set([
+  "/api/coordinator/supervisors/:supervisorId",
+  "/api/coordinator/supervisors/:supervisorId/status",
+  "/api/coordinator/supervisors/:supervisorId/page",
+  "/api/coordinator/supervisors/:supervisorId/remind",
+]);
+
 type RouteRequest = { route?: unknown; params: object };
+
+const routePath = (req: RouteRequest): string => {
+  const route = req.route as { path?: unknown } | undefined;
+  return typeof route?.path === "string" ? route.path : "";
+};
 
 /**
  * The student a request is about, when the route names one: by :studentId,
  * by a person route naming a student, or by a record in SCOPED_RECORDS.
  * Undefined when the route is not about one student; null when the record
- * does not exist (the route answers its own 404).
+ * does not exist (the route answers its own 404). `notFound`: the route's
+ * words for a missing one.
  */
-async function studentOf(pool: Db, req: RouteRequest): Promise<string | null | undefined> {
+async function studentOf(pool: Db, req: RouteRequest): Promise<{ student: string | null; notFound: string } | undefined> {
   const params = req.params as Record<string, string | undefined>;
-  const route = req.route as { path?: unknown } | undefined;
-  const path = typeof route?.path === "string" ? route.path : "";
+  const path = routePath(req);
   if (ROUTES_SCOPED_IN_HANDLER.has(path)) return undefined;
-  if (params.studentId) return params.studentId;
+  if (params.studentId) return { student: params.studentId, notFound: "Student not found." };
   const person = PERSON_ROUTES[path];
-  if (person) return params[person.kind] === person.student ? params[person.id] ?? null : undefined;
+  if (person) return params[person.kind] === person.student ? { student: params[person.id] ?? null, notFound: person.notFound } : undefined;
   const record = SCOPED_RECORDS[path];
   if (!record) return undefined;
   const id = params[record.param];
-  if (!id) return null;
+  if (!id) return { student: null, notFound: record.notFound };
   const found = await pool.query<{ student_id: string | null }>(record.student, [id]);
-  return found.rows[0]?.student_id ?? null;
+  return { student: found.rows[0]?.student_id ?? null, notFound: record.notFound };
 }
 
 /**
- * True when a staff request names a student it may not see: one outside the
- * scope or one who does not exist, alike (one scoped lookup), so the 404 it
- * leads to says nothing about who is there. A system grant sees everyone.
+ * For a staff request: the words of the 404 to answer when it names a
+ * student, company or supervisor it may not see, or null to go on to the
+ * handler. A student outside the scope gets the route's words for a missing
+ * record (the record itself, when missing, is the handler's to answer); a
+ * company or supervisor missing or outside, alike (one scoped lookup). A
+ * system grant sees everything.
+ *
+ * Companies and supervisors are checked for coordinators. The Director's
+ * routes about a company (its status, its screenings: requireOffice,
+ * requireStaff) are the office's decisions over every agency, as the
+ * Director's agency list (routes/director.ts) is.
  */
+export async function outsideScopeAnswer(
+  pool: Db,
+  scope: Scope,
+  req: RouteRequest,
+  role: "coordinator" | "director" = "coordinator"
+): Promise<string | null> {
+  if (seesEveryone(scope)) return null;
+  const params = req.params as Record<string, string | undefined>;
+  const path = routePath(req);
+  if (role !== "coordinator") return studentAnswer(pool, scope, req);
+  const companyParam = COMPANY_ROUTES[path];
+  if (companyParam) return (await companyInScope(pool, scope, params[companyParam] ?? "")) ? null : COMPANY_NOT_FOUND;
+  const companyRecord = COMPANY_RECORDS[path];
+  if (companyRecord) {
+    const found = await pool.query<{ company_id: number | null }>(companyRecord.company, [params[companyRecord.param] ?? ""]);
+    const company = found.rows[0]?.company_id;
+    if (company === undefined || company === null) return null; // missing: the handler's 404
+    return (await companyInScope(pool, scope, String(company))) ? null : companyRecord.notFound;
+  }
+  if (SUPERVISOR_ROUTES.has(path)) {
+    return (await supervisorInScope(pool, scope, params.supervisorId ?? "")) ? null : "Supervisor not found.";
+  }
+  return studentAnswer(pool, scope, req);
+}
+
+/** outsideScopeAnswer for a route about one student: the route's words for a missing record, or null. */
+async function studentAnswer(pool: Db, scope: Scope, req: RouteRequest): Promise<string | null> {
+  const about = await studentOf(pool, req);
+  if (!about?.student) return null;
+  return (await traineeInScope(pool, scope, about.student)) ? null : about.notFound;
+}
+
+/** True when a staff request names a student, company or supervisor it may not see (outsideScopeAnswer). */
 export async function outsideScope(pool: Db, scope: Scope, req: RouteRequest): Promise<boolean> {
-  if (seesEveryone(scope)) return false;
-  const student = await studentOf(pool, req);
-  if (!student) return false;
-  return !(await traineeInScope(pool, scope, student));
+  return (await outsideScopeAnswer(pool, scope, req)) !== null;
 }

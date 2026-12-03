@@ -1,6 +1,8 @@
 import path from "node:path";
 import type express from "express";
 import type { Pool } from "pg";
+import { currentScope, seesEveryone, traineeScopeSql } from "../auth/scope";
+import { campusForCreate } from "../services/campuses";
 import { sameId } from "../services/ids";
 
 /*
@@ -373,12 +375,16 @@ export function registerHteRoutes(app: express.Express, deps: Dependencies): voi
 
   app.get("/api/coordinator/company-requests", requireStaff, async (_req, res) => {
     try {
+      // Plan B Task 4: a student's suggestion only when the student is inside the scope.
+      const studentsInScope = traineeScopeSql(currentScope(), "st", 0);
       const rows = await pool.query(
         `SELECT ${REQUEST_COLUMNS}, COALESCE(st.name, co.name) AS requested_by_name
          FROM company_requests r
          LEFT JOIN students st ON r.requested_by_role = 'student' AND st.student_id = r.requested_by_id
          LEFT JOIN coordinators co ON r.requested_by_role = 'coordinator' AND co.coordinator_id = r.requested_by_id
-         ORDER BY (r.status IN ('submitted', 'screening')) DESC, r.created_at DESC LIMIT 200`
+         WHERE r.requested_by_role <> 'student' OR (st.student_id IS NOT NULL AND ${studentsInScope.sql})
+         ORDER BY (r.status IN ('submitted', 'screening')) DESC, r.created_at DESC LIMIT 200`,
+        studentsInScope.values
       );
       return res.json({ requests: rows.rows });
     } catch (error) {
@@ -395,6 +401,11 @@ export function registerHteRoutes(app: express.Express, deps: Dependencies): voi
     if (!["screening", "approve", "reject"].includes(decision)) return res.status(400).json({ message: "Decide: screening, approve or reject." });
     const note = text(req.body?.note, 500) || null;
     if (decision === "reject" && !note) return res.status(400).json({ message: "Say why, so the person who suggested it knows." });
+    // Plan B Task 4: an approved company goes on a campus of the coordinator
+    // who approves it, so it is inside their scope (as in POST company-records).
+    const scope = currentScope();
+    const namedCampus = req.body?.campus_id !== undefined && req.body?.campus_id !== null && req.body?.campus_id !== "";
+    const campusId = decision !== "approve" || (seesEveryone(scope) && !namedCampus) ? null : await campusForCreate(pool, scope, req.body?.campus_id);
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -427,6 +438,10 @@ export function registerHteRoutes(app: express.Express, deps: Dependencies): voi
           [request.company_name, request.address, request.contact, request.hte_type]
         );
         companyId = made.rows[0].id;
+        if (campusId !== null) {
+          await client.query(`DELETE FROM company_campuses WHERE company_id = $1`, [companyId]);
+          await client.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2)`, [companyId, campusId]);
+        }
       }
       const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "screening";
       const saved = await client.query(

@@ -1,6 +1,7 @@
 import type express from "express";
 import type { Pool } from "pg";
 import { CONCERN_OLD_AFTER_DAYS } from "../services/kpiDefinitions";
+import { currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
 
 /*
@@ -232,6 +233,9 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
     try {
       if (!/^\d+$/.test(String(req.params.id))) return res.status(404).json({ message: "Company not found." });
       const id = Number(req.params.id);
+      // Plan B Task 4: a company outside the scope never gets here (auth/scope.ts);
+      // its students are counted only inside the scope.
+      const studentsInScope = traineeScopeSql(currentScope(), "s", 1);
       const company = await pool.query(
         `SELECT c.id, c.name, c.address, c.contact_person, c.contact_email, c.contact_phone,
                 TO_CHAR(c.moa_start, 'YYYY-MM-DD') AS moa_start, TO_CHAR(c.moa_expiry, 'YYYY-MM-DD') AS moa_expiry,
@@ -240,18 +244,18 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
                 c.moa_document_name AS moa_file,
                 c.latitude::float AS latitude, c.longitude::float AS longitude, c.radius_m,
                 COALESCE((SELECT ARRAY_AGG(cp.program_id ORDER BY cp.program_id) FROM company_programs cp WHERE cp.company_id = c.id), ARRAY[]::int[]) AS program_ids,
-                (SELECT COUNT(*)::int FROM students s WHERE s.company_id = c.id AND s.is_active = TRUE) AS students
+                (SELECT COUNT(*)::int FROM students s WHERE s.company_id = c.id AND s.is_active = TRUE AND ${studentsInScope.sql}) AS students
          FROM companies c WHERE c.id = $1`,
-        [id]
+        [id, ...studentsInScope.values]
       );
       if (company.rows.length === 0) return res.status(404).json({ message: "Company not found." });
       const [supervisors, visits] = await Promise.all([
         pool.query(
           `SELECT p.supervisor_id, p.name, p.email, p.department, p.job_title AS position, p.is_active,
-                  (SELECT COUNT(*)::int FROM students s WHERE s.supervisor_id = p.supervisor_id AND s.is_active = TRUE) AS interns
+                  (SELECT COUNT(*)::int FROM students s WHERE s.supervisor_id = p.supervisor_id AND s.is_active = TRUE AND ${studentsInScope.sql}) AS interns
            FROM supervisors p WHERE p.company_id = $1
            ORDER BY p.is_active DESC, p.name`,
-          [id]
+          [id, ...studentsInScope.values]
         ),
         pool.query(
           `SELECT id, TO_CHAR(visit_date, 'YYYY-MM-DD') AS visit_date, visited_by_name, findings, follow_up

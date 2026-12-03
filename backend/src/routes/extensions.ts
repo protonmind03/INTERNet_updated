@@ -21,6 +21,7 @@ import { sameId, sqlSameId } from "../services/ids";
 import { PlacementError, withPlacement } from "../services/placement";
 import { markActed } from "../services/notificationKinds";
 import { currentScope, scopeCondition } from "../services/coordinatorScope";
+import { companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
 import { isSemester } from "../services/semesters";
 import { StaffIdError, campusOf, lockStaffIds, nextStaffId } from "../services/staffIds";
 
@@ -1266,21 +1267,26 @@ export function registerExtensionRoutes(
 
       // An optional company narrows the audience to that host company.
       const company = text(req.body?.company) || null;
+      // Plan B Task 4: never past the sender's scope (auth/scope.ts). The
+      // audience builder of Plan C replaces this.
+      const scope = currentScope();
+      const studentsInScope = traineeScopeSql(scope, "s", 1);
+      const supervisorsInScope = supervisorScopeSql(scope, "sup", 1);
 
       const [students, supervisors] = await Promise.all([
         audience === "supervisors"
           ? Promise.resolve({ rows: [] as { student_id: string }[] })
           : pool.query<{ student_id: string }>(
-              `SELECT student_id FROM students
-               WHERE is_active = TRUE AND ($1::text IS NULL OR company = $1::text)`,
-              [company]
+              `SELECT s.student_id FROM students s
+               WHERE s.is_active = TRUE AND ($1::text IS NULL OR s.company = $1::text) AND ${studentsInScope.sql}`,
+              [company, ...studentsInScope.values]
             ),
         audience === "students"
           ? Promise.resolve({ rows: [] as { supervisor_id: string }[] })
           : pool.query<{ supervisor_id: string }>(
-              `SELECT supervisor_id FROM supervisors
-               WHERE is_active = TRUE AND ($1::text IS NULL OR company = $1::text)`,
-              [company]
+              `SELECT sup.supervisor_id FROM supervisors sup
+               WHERE sup.is_active = TRUE AND ($1::text IS NULL OR sup.company = $1::text) AND ${supervisorsInScope.sql}`,
+              [company, ...supervisorsInScope.values]
             ),
       ]);
       const recipients = students.rows.length + supervisors.rows.length;
@@ -1332,13 +1338,20 @@ export function registerExtensionRoutes(
 
   app.get("/api/coordinator/companies", requireCoordinator, async (_req, res) => {
     try {
+      // Plan B Task 4: the names on the students and supervisors inside the scope.
+      const scope = currentScope();
+      const studentsInScope = traineeScopeSql(scope, "s", 0);
+      const supervisorsInScope = supervisorScopeSql(scope, "sup", studentsInScope.values.length);
       const result = await pool.query<{ company: string }>(
         `
-        SELECT company FROM students WHERE is_active = TRUE AND company IS NOT NULL AND company <> ''
+        SELECT s.company FROM students s
+        WHERE s.is_active = TRUE AND s.company IS NOT NULL AND s.company <> '' AND ${studentsInScope.sql}
         UNION
-        SELECT company FROM supervisors WHERE is_active = TRUE AND company IS NOT NULL AND company <> ''
+        SELECT sup.company FROM supervisors sup
+        WHERE sup.is_active = TRUE AND sup.company IS NOT NULL AND sup.company <> '' AND ${supervisorsInScope.sql}
         ORDER BY company
-        `
+        `,
+        [...studentsInScope.values, ...supervisorsInScope.values]
       );
       return res.json({ companies: result.rows.map((row) => row.company) });
     } catch (error) {
@@ -1438,21 +1451,30 @@ export function registerExtensionRoutes(
         if (!to || to === from) {
           return res.status(400).json({ message: "Choose a different supervisor to move them to." });
         }
+        // Plan B Task 4: the new supervisor must be inside the scope too; one
+        // outside it is refused exactly as a missing one.
+        const scope = currentScope();
+        const targetInScope = supervisorScopeSql(scope, "sup", 1);
         const target = await pool.query<{ name: string; company: string | null; is_active: boolean }>(
-          `SELECT name, company, is_active FROM supervisors WHERE supervisor_id = $1`,
-          [to]
+          `SELECT sup.name, sup.company, sup.is_active FROM supervisors sup
+           WHERE sup.supervisor_id = $1 AND ${targetInScope.sql}`,
+          [to, ...targetInScope.values]
         );
         if (target.rows.length === 0 || !target.rows[0].is_active) {
           return res.status(400).json({ message: "Choose an active supervisor to move them to." });
         }
+        // Only the interns inside the scope move. None (a supervisor missing,
+        // outside the scope, or with no active intern in it): one 404, so
+        // which of these it was is not told.
+        const internsInScope = traineeScopeSql(scope, "s", 2);
         const moved = await pool.query<{ student_id: string; name: string }>(
-          `UPDATE students SET supervisor_id = $1
-           WHERE supervisor_id = $2 AND is_active = TRUE
-           RETURNING student_id, name`,
-          [to, from]
+          `UPDATE students s SET supervisor_id = $1
+           WHERE s.supervisor_id = $2 AND s.is_active = TRUE AND ${internsInScope.sql}
+           RETURNING s.student_id, s.name`,
+          [to, from, ...internsInScope.values]
         );
         if (moved.rows.length === 0) {
-          return res.status(409).json({ message: "That supervisor has no active interns to move." });
+          return res.status(404).json({ message: "That supervisor has no active interns of yours to move." });
         }
 
         const names = moved.rows.map((row) => row.name).join(", ");
@@ -1852,35 +1874,45 @@ export function registerExtensionRoutes(
 
   app.get("/api/coordinator/company-records", requireCoordinator, async (_req, res) => {
     try {
+      // Plan B Task 4: the companies inside the coordinator's scope (auth/scope.ts
+      // companyScopeSql), counting only the students inside it.
+      const scope = currentScope();
+      const companiesInScope = companyScopeSql(scope, "c", 0);
+      const studentsInScope = traineeScopeSql(scope, "s", companiesInScope.values.length);
+      const typedStudents = traineeScopeSql(scope, "s", 0);
+      const typedSupervisors = supervisorScopeSql(scope, "sup", typedStudents.values.length);
       const [companies, unlinked] = await Promise.all([
         pool.query(
           `
           SELECT ${COMPANY_COLUMNS},
                  (SELECT COUNT(*)::int FROM students s
-                   WHERE s.company_id = c.id AND s.is_active = TRUE) AS active_students,
-                 (SELECT COUNT(*)::int FROM students s WHERE s.company_id = c.id) AS students,
+                   WHERE s.company_id = c.id AND s.is_active = TRUE AND ${studentsInScope.sql}) AS active_students,
+                 (SELECT COUNT(*)::int FROM students s WHERE s.company_id = c.id AND ${studentsInScope.sql}) AS students,
                  (SELECT COUNT(*)::int FROM supervisors p
                    WHERE p.company_id = c.id AND p.is_active = TRUE) AS supervisors,
                  (SELECT COUNT(*)::int FROM site_visits v WHERE v.company_id = c.id AND v.status = 'done') AS visits,
                  (SELECT TO_CHAR(MAX(v.visit_date), 'YYYY-MM-DD') FROM site_visits v
                    WHERE v.company_id = c.id AND v.status = 'done') AS last_visit
           FROM companies c
+          WHERE ${companiesInScope.sql}
           ORDER BY c.is_active DESC, LOWER(c.name)
-          `
+          `,
+          [...companiesInScope.values, ...studentsInScope.values]
         ),
-        // Names typed on accounts that match no company record yet.
+        // Names typed on accounts inside the scope that match no company record yet.
         pool.query<{ name: string; people: number }>(
           `
           SELECT MIN(TRIM(company)) AS name, COUNT(*)::int AS people
           FROM (
-            SELECT company FROM students WHERE company_id IS NULL AND is_active = TRUE
+            SELECT s.company FROM students s WHERE s.company_id IS NULL AND s.is_active = TRUE AND ${typedStudents.sql}
             UNION ALL
-            SELECT company FROM supervisors WHERE company_id IS NULL AND is_active = TRUE
+            SELECT sup.company FROM supervisors sup WHERE sup.company_id IS NULL AND sup.is_active = TRUE AND ${typedSupervisors.sql}
           ) typed
           WHERE company IS NOT NULL AND TRIM(company) <> ''
           GROUP BY LOWER(TRIM(company))
           ORDER BY LOWER(MIN(TRIM(company)))
-          `
+          `,
+          [...typedStudents.values, ...typedSupervisors.values]
         ),
       ]);
       return res.json({ companies: companies.rows, unlinked: unlinked.rows });
@@ -1909,6 +1941,13 @@ export function registerExtensionRoutes(
     const read = readCompany(req.body);
     if ("problem" in read) return res.status(400).json({ message: read.problem });
     const company = read.company;
+    // Plan B Task 4: on a campus of the coordinator who adds it, so it is
+    // inside their scope (services/campuses.ts; a refusal is answered by the
+    // global handler). A new company is otherwise linked to Lingayen by a
+    // trigger (migration 094): a system grant naming no campus keeps that.
+    const scope = currentScope();
+    const namedCampus = req.body?.campus_id !== undefined && req.body?.campus_id !== null && req.body?.campus_id !== "";
+    const campusId = seesEveryone(scope) && !namedCampus ? null : await campusForCreate(pool, scope, req.body?.campus_id);
 
     const client = await pool.connect();
     try {
@@ -1938,6 +1977,10 @@ export function registerExtensionRoutes(
           company.hte_type === "private" ? "applied" : "approved",
         ]
       );
+      if (campusId !== null) {
+        await client.query(`DELETE FROM company_campuses WHERE company_id = $1`, [saved.rows[0].id]);
+        await client.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2)`, [saved.rows[0].id, campusId]);
+      }
       // Accounts that already carry this name become its people.
       await linkTypedNames(client, saved.rows[0].id, company.name);
       const result = await client.query(
@@ -2100,25 +2143,39 @@ export function registerExtensionRoutes(
     return { term: { name, start, end, given, semester, academicYear } };
   }
 
-  const TERM_COLUMNS = `
+  /**
+   * A term's columns. Its students are counted inside the reader's scope only
+   * (Plan B Task 4), as monitoring lists them: the Terms page and a term's
+   * monitoring agree. Values numbered after the query's own `paramsSoFar`.
+   */
+  const termColumns = (paramsSoFar: number) => {
+    const inScope = traineeScopeSql(currentScope(), "s", paramsSoFar);
+    return {
+      sql: `
     t.id, t.name,
     TO_CHAR(t.start_date, 'YYYY-MM-DD') AS start_date,
     TO_CHAR(t.end_date, 'YYYY-MM-DD') AS end_date,
     t.is_closed, t.closed_at, t.semester, t.academic_year,
-    (SELECT COUNT(*)::int FROM students s WHERE s.term_id = t.id) AS students,
-    (SELECT COUNT(*)::int FROM students s WHERE s.term_id = t.id AND s.is_active = TRUE) AS active_students,
+    (SELECT COUNT(*)::int FROM students s WHERE s.term_id = t.id AND ${inScope.sql}) AS students,
+    (SELECT COUNT(*)::int FROM students s WHERE s.term_id = t.id AND s.is_active = TRUE AND ${inScope.sql}) AS active_students,
     JSONB_ARRAY_LENGTH(t.closed_student_ids) AS deactivated_on_close
-  `;
+  `,
+      values: inScope.values,
+    };
+  };
 
   const termId = (value: unknown): number | null =>
     /^\d{1,9}$/.test(String(value)) ? Number(value) : null;
 
   app.get("/api/coordinator/terms", requireCoordinator, async (_req, res) => {
     try {
+      const columns = termColumns(0);
+      const unassignedInScope = traineeScopeSql(currentScope(), "s", 0);
       const [terms, unassigned] = await Promise.all([
-        pool.query(`SELECT ${TERM_COLUMNS} FROM terms t ORDER BY t.start_date DESC, t.id DESC`),
+        pool.query(`SELECT ${columns.sql} FROM terms t ORDER BY t.start_date DESC, t.id DESC`, columns.values),
         pool.query<{ count: number }>(
-          `SELECT COUNT(*)::int AS count FROM students WHERE term_id IS NULL AND is_active = TRUE`
+          `SELECT COUNT(*)::int AS count FROM students s WHERE s.term_id IS NULL AND s.is_active = TRUE AND ${unassignedInScope.sql}`,
+          unassignedInScope.values
         ),
       ]);
       return res.json({ terms: terms.rows, unassigned_active_students: unassigned.rows[0].count });
@@ -2143,8 +2200,10 @@ export function registerExtensionRoutes(
         `INSERT INTO terms (name, start_date, end_date, semester, academic_year) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
         [read.term.name, read.term.start, read.term.end, read.term.semester, read.term.academicYear]
       );
-      const result = await pool.query(`SELECT ${TERM_COLUMNS} FROM terms t WHERE t.id = $1`, [
+      const columns = termColumns(1);
+      const result = await pool.query(`SELECT ${columns.sql} FROM terms t WHERE t.id = $1`, [
         saved.rows[0].id,
+        ...columns.values,
       ]);
       return res.status(201).json({ message: "Term added.", term: result.rows[0] });
     } catch (error) {
@@ -2174,7 +2233,8 @@ export function registerExtensionRoutes(
         [id, read.term.name, read.term.start, read.term.end, read.term.given, read.term.semester, read.term.academicYear]
       );
       if (updated.rows.length === 0) return res.status(404).json({ message: "Term not found." });
-      const result = await pool.query(`SELECT ${TERM_COLUMNS} FROM terms t WHERE t.id = $1`, [id]);
+      const columns = termColumns(1);
+      const result = await pool.query(`SELECT ${columns.sql} FROM terms t WHERE t.id = $1`, [id, ...columns.values]);
       return res.json({ message: "Term updated.", term: result.rows[0] });
     } catch (error) {
       console.error("UPDATE TERM ERROR:", error);

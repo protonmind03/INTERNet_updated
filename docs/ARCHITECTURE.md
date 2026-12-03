@@ -214,6 +214,7 @@ flowchart LR
   routes_hardCopies --> services_deliverables
   routes_hardCopies --> services_phTime
   routes_hardCopies --> services_traineeRecord
+  routes_htes --> services_campuses
   routes_htes --> services_ids
   routes_institution --> services_campuses
   routes_institution --> services_psuMarks
@@ -545,7 +546,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `auditScope.ts` | `routes/extensions.ts` |
 | `autoCount.ts` | `server.ts` |
 | `backups.ts` | `routes/admin.ts`, `scripts/backup-cron.ts`, `server.ts`, `services/systemStatus.ts` |
-| `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/institution.ts`, `server.ts` |
+| `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/htes.ts`, `routes/institution.ts`, `server.ts` |
 | `clientErrors.ts` | `server.ts` |
 | `coordinatorActions.ts` | `routes/console.ts` |
 | `coordinatorHome.ts` | `routes/console.ts` |

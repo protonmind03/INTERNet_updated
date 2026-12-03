@@ -1,5 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
+import { currentScope, supervisorInScope, traineeInScope } from "../auth/scope";
 import { EmailLimitError } from "../services/emailBudget";
 import { isEmailConfigured, sendEmail } from "../services/mailer";
 import { sameId } from "../services/ids";
@@ -23,7 +24,13 @@ import { markActed } from "../services/notificationKinds";
 |
 |   student      their own supervisor; any active coordinator
 |   supervisor   their own active interns; any active coordinator
-|   coordinator  any active student, supervisor or other coordinator
+|   coordinator  any active student or supervisor inside their scope
+|                (auth/scope.ts), and any other coordinator
+|
+| Nobody can tell who is there by asking (Plan B Task 4). To a coordinator,
+| someone outside the scope is "not found", as someone who does not exist
+| is. To a student or supervisor, anyone they may not write to, there or
+| not, gets the one same refusal.
 |
 | A reply goes to the other person in the thread. Ten messages a sender a
 | day (MESSAGES_PER_DAY), new or replies.
@@ -94,15 +101,35 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     return row ? { role, id: String(row.id), name: row.name, email: row.email, active: row.active, supervisor_id: row.supervisor_id ?? null } : null;
   }
 
-  /** Why `from` may not write to `to`, or null when they may. */
-  function refusal(from: Person, to: Person): string | null {
-    if (from.role === to.role && sameId(from.id, to.id)) return "You cannot write to yourself.";
-    if (!to.active) return "That account is not active.";
-    if (from.role === "coordinator") return null;
-    if (to.role === "coordinator") return null;
-    if (from.role === "student" && to.role === "supervisor" && sameId(from.supervisor_id, to.id)) return null;
-    if (from.role === "supervisor" && to.role === "student" && sameId(to.supervisor_id, from.id)) return null;
-    return "You can write to your own supervisor or interns, and to the OJT coordinator.";
+  const NOT_FOUND = { status: 404, message: "That person was not found." };
+  const NOT_YOURS = { status: 403, message: "You can write to your own supervisor or interns, and to the OJT coordinator." };
+
+  /** Whether a coordinator may see this student or supervisor: inside their scope. */
+  async function inCoordinatorScope(to: Person): Promise<boolean> {
+    if (to.role === "student") return traineeInScope(pool, currentScope(), to.id);
+    if (to.role === "supervisor") return supervisorInScope(pool, currentScope(), to.id);
+    return true;
+  }
+
+  /**
+   * Why `from` may not write to `to` (null: nobody by that id), as the status
+   * and words to answer, or null when they may. Someone missing and someone
+   * the sender may not reach get the same answer (see the top of the file).
+   */
+  async function refusal(from: Person, to: Person | null): Promise<{ status: number; message: string } | null> {
+    if (to && from.role === to.role && sameId(from.id, to.id)) return { status: 403, message: "You cannot write to yourself." };
+    if (from.role === "coordinator") {
+      if (!to || !(await inCoordinatorScope(to))) return NOT_FOUND;
+    } else {
+      const mine =
+        to !== null &&
+        (to.role === "coordinator" ||
+          (from.role === "student" && to.role === "supervisor" && sameId(from.supervisor_id, to.id)) ||
+          (from.role === "supervisor" && to.role === "student" && sameId(to.supervisor_id, from.id)));
+      if (!mine) return NOT_YOURS;
+    }
+    if (!to.active) return { status: 403, message: "That account is not active." };
+    return null;
   }
 
   /** Stores one message, notifies and emails the recipient, and says how it went. */
@@ -193,9 +220,8 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       if (!isRole(req.params.role)) return res.status(404).json({ message: "That person was not found." });
       const [from, to] = await Promise.all([person(auth.role, auth.id), person(req.params.role, String(req.params.id))]);
       if (!from) return res.status(401).json({ message: "Sign in again." });
-      if (!to) return res.status(404).json({ message: "That person was not found." });
-      const refused = refusal(from, to);
-      if (refused) return res.status(403).json({ message: refused });
+      const refused = await refusal(from, to);
+      if (refused || !to) return res.status(refused?.status ?? 404).json({ message: refused?.message ?? NOT_FOUND.message });
       return res.json({ recipient: { role: to.role, id: to.id, name: to.name, email: to.email } });
     } catch (error) {
       console.error("MESSAGE RECIPIENT ERROR:", error);
@@ -224,9 +250,8 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
 
       const [from, to] = await Promise.all([person(auth.role, auth.id), person(req.body.to_role, req.body.to_id.trim())]);
       if (!from) return res.status(401).json({ message: "Sign in again." });
-      if (!to) return res.status(404).json({ message: "That person was not found." });
-      const refused = refusal(from, to);
-      if (refused) return res.status(403).json({ message: refused });
+      const refused = await refusal(from, to);
+      if (refused || !to) return res.status(refused?.status ?? 404).json({ message: refused?.message ?? NOT_FOUND.message });
       if (await overLimit(from)) {
         return res.status(429).json({ code: "MESSAGE_LIMIT", message: `You have sent ${MESSAGES_PER_DAY} messages today, the most for one day. Try again tomorrow.` });
       }
@@ -363,8 +388,8 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       if (!from) return res.status(401).json({ message: "Sign in again." });
       if (!to || !to.active) return res.status(409).json({ message: "That account is no longer active, so the reply was not sent." });
       // The same rule as a new message: an intern moved to another supervisor is no longer written to by the old one.
-      const refused = refusal(from, to);
-      if (refused) return res.status(403).json({ message: refused });
+      const refused = await refusal(from, to);
+      if (refused) return res.status(refused.status).json({ message: refused.message });
       if (await overLimit(from)) {
         return res.status(429).json({ code: "MESSAGE_LIMIT", message: `You have sent ${MESSAGES_PER_DAY} messages today, the most for one day. Try again tomorrow.` });
       }

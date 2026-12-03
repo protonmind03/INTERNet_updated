@@ -13,6 +13,12 @@
 // with two supervisors each, a Lingayen company with one supervisor and
 // no trainee, and records to decide (see below).
 //
+// Task 4 (scope holes, idor.test.cjs): its own people, so its writes never
+// meet the permission probes': company IDOR on AC with supervisors I1 (two
+// interns: I-IT in BSIT, I-AB in AB) and I2 (none), and company IDOR-LN on
+// Lingayen with supervisor ILN and no trainee. Their ids are not "B-FX-S-",
+// so the lists other tests read (q=B-FX-S-) do not change.
+//
 // It talks to the database directly (DATABASE_PUBLIC_URL), as the seed does.
 const { Client } = require("pg");
 const bcrypt = require("bcryptjs");
@@ -67,19 +73,29 @@ async function buildOrgFixture() {
     const abAc = await program(arts.id, "BFXAB", "AB Communication");
 
     const trainees = { it: `${PREFIX}S-IT`, cs: `${PREFIX}S-CS`, ab: `${PREFIX}S-AB` };
+    // Task 4's own (idor.test.cjs), on the same footing.
+    const idorTrainees = { it: `${PREFIX}I-IT`, ab: `${PREFIX}I-AB` };
     // A new student joins the running term (trigger, migration 021). These
     // stay in no term, made and taken out in one transaction, so no other
     // test file ever sees them in one (api.test.cjs counts its term's trainees).
     await db.query("BEGIN");
-    for (const [key, programId] of [["it", bsitAc.id], ["cs", bscsAc.id], ["ab", abAc.id]]) {
+    for (const [id, label, programId] of [
+      [trainees.it, "IT", bsitAc.id],
+      [trainees.cs, "CS", bscsAc.id],
+      [trainees.ab, "AB", abAc.id],
+      [idorTrainees.it, "I-IT", bsitAc.id],
+      [idorTrainees.ab, "I-AB", abAc.id],
+    ]) {
       await db.query(
         `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id)
          VALUES ($1, $2, 'x', $3, TRUE, $4, $5)
          ON CONFLICT (student_id) DO NOTHING`,
-        [trainees[key], `${trainees[key].toLowerCase()}@internet.test`, `${PREFIX}Trainee ${key.toUpperCase()}`, ac, programId]
+        [id, `${id.toLowerCase()}@internet.test`, `${PREFIX}Trainee ${label}`, ac, programId]
       );
     }
-    await db.query(`UPDATE students SET term_id = NULL WHERE student_id = ANY($1::text[]) AND term_id IS NOT NULL`, [Object.values(trainees)]);
+    await db.query(`UPDATE students SET term_id = NULL WHERE student_id = ANY($1::text[]) AND term_id IS NOT NULL`, [
+      [...Object.values(trainees), ...Object.values(idorTrainees)],
+    ]);
     await db.query("COMMIT");
 
     const hash = await bcrypt.hash(STAFF_PASSWORD, 4);
@@ -159,7 +175,13 @@ async function buildOrgFixture() {
     // A and B on AC; LN on Lingayen, outside every AC grant, with a
     // supervisor and no trainee: the probes that reach outside the scope
     // touch only these, never the seed's (api.test.cjs works on those).
-    const companies = { a: await company("A"), b: await company("B"), ln: await company("LN", ln) };
+    const companies = {
+      a: await company("A"),
+      b: await company("B"),
+      ln: await company("LN", ln),
+      idor: await company("IDOR"),
+      idorLn: await company("IDOR-LN", ln),
+    };
     const supervisor = async (key, placed) => {
       const made = await account("supervisors", "supervisor_id", `${PREFIX}SUP-${key}`);
       await db.query(
@@ -174,19 +196,23 @@ async function buildOrgFixture() {
       b1: await supervisor("B1", companies.b),
       b2: await supervisor("B2", companies.b),
       ln: await supervisor("LN", companies.ln),
+      i1: await supervisor("I1", companies.idor),
+      i2: await supervisor("I2", companies.idor),
+      iLn: await supervisor("ILN", companies.idorLn),
     };
     const place = [
-      ["it", companies.a, supervisors.a1],
-      ["cs", companies.b, supervisors.b1],
+      ["it", trainees.it, "IT", companies.a, supervisors.a1],
+      ["cs", trainees.cs, "CS", companies.b, supervisors.b1],
+      ["iIt", idorTrainees.it, "I-IT", companies.idor, supervisors.i1],
+      ["iAb", idorTrainees.ab, "I-AB", companies.idor, supervisors.i1],
     ];
     const records = {};
-    for (const [key, placed, by] of place) {
-      const studentId = trainees[key];
+    for (const [key, studentId, label, placed, by] of place) {
       await db.query(
         `UPDATE students SET password = $2, must_change_password = FALSE, is_active = TRUE,
                 company_id = $3, company = $4, supervisor_id = $5, name = $6, email = $7
          WHERE student_id = $1`,
-        [studentId, traineeHash, placed.id, placed.name, by.id, `${PREFIX}Trainee ${key.toUpperCase()}`, `${studentId.toLowerCase()}@internet.test`]
+        [studentId, traineeHash, placed.id, placed.name, by.id, `${PREFIX}Trainee ${label}`, `${studentId.toLowerCase()}@internet.test`]
       );
       await db.query(
         `INSERT INTO attendance (student_id, date, time_in, time_out, hours, status)
@@ -214,6 +240,10 @@ async function buildOrgFixture() {
       records,
       traineeLogins: Object.fromEntries(
         Object.entries(trainees).map(([key, id]) => [key, { id, email: `${id.toLowerCase()}@internet.test`, password: TRAINEE_PASSWORD }])
+      ),
+      idorTrainees,
+      idorLogins: Object.fromEntries(
+        Object.entries(idorTrainees).map(([key, id]) => [key, { id, email: `${id.toLowerCase()}@internet.test`, password: TRAINEE_PASSWORD }])
       ),
       campuses: { ln, ac, as: asCampus },
       acCollegeId: college.id,

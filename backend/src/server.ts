@@ -32,7 +32,16 @@ import { runUploadsPackIfDue } from "./services/backups";
 import { stripImageMetadata } from "./services/imageMetadata";
 import { requireCorsOrigins } from "./services/corsOrigins";
 import { NOTIFICATION_COLUMN, type AccountRole } from "./services/accountRoles";
-import { currentScope, outsideScope, resolveScope, scopeCondition, tokenRoles, withScope } from "./auth/scope";
+import {
+  currentScope,
+  outsideScopeAnswer,
+  resolveScope,
+  scopeCondition,
+  supervisorScopeSql,
+  tokenRoles,
+  traineeScopeSql,
+  withScope,
+} from "./auth/scope";
 import { registerClearanceRoutes } from "./routes/clearance";
 import { registerDirectorRoutes } from "./routes/director";
 import { registerAdminRoutes } from "./routes/admin";
@@ -1210,15 +1219,17 @@ async function requireCoordinator(
 /**
  * Plan B Task 2: every signed-in request runs inside its scope (auth/scope.ts),
  * read fresh from role grants, so a revoked grant stops at the next request.
- * For staff, a record of a student outside the scope is "not found", as a
- * missing one is; the shared student filters add the scope to every list.
+ * For staff, a record of a student, company or supervisor outside the scope
+ * is "not found", in the route's own words for a missing one; the shared
+ * student filters add the scope to every list.
  */
 async function enterScope(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
   try {
     const auth = req.auth!;
     const scope = await resolveScope(pool, auth);
-    if ((auth.role === "coordinator" || auth.role === "director") && (await outsideScope(pool, scope, req))) {
-      return res.status(404).json({ message: "Student not found." });
+    if (auth.role === "coordinator" || auth.role === "director") {
+      const notFound = await outsideScopeAnswer(pool, scope, req, auth.role);
+      if (notFound) return res.status(404).json({ message: notFound });
     }
     return withScope(scope, () => next());
   } catch (error) {
@@ -6888,6 +6899,11 @@ app.get(
   async (req, res) => {
     try {
       const q = typeof req.query.q === "string" ? `%${req.query.q}%` : "%";
+      // Plan B Task 4: only the supervisors inside the coordinator's scope
+      // (auth/scope.ts supervisorScopeSql), counting only their interns in it.
+      const scope = currentScope();
+      const supervisorsInScope = supervisorScopeSql(scope, "sup", 1);
+      const internsInScope = traineeScopeSql(scope, "s", 1 + supervisorsInScope.values.length);
 
       const result = await listQuery(req, { order: "name ASC, supervisor_id ASC" },
         `
@@ -6896,13 +6912,14 @@ app.get(
           sup.department, sup.is_active,
           (SELECT COUNT(*) FROM students s
             WHERE ${sqlSameId("s.supervisor_id", "sup.supervisor_id")}
-              AND s.is_active = TRUE
+              AND s.is_active = TRUE AND ${internsInScope.sql}
           ) AS intern_count
         FROM supervisors sup
         WHERE (sup.name ILIKE $1 OR sup.email ILIKE $1 OR sup.company ILIKE $1 OR sup.department ILIKE $1)
+          AND ${supervisorsInScope.sql}
         ORDER BY sup.name ASC
         `,
-        [q]
+        [q, ...supervisorsInScope.values, ...internsInScope.values]
       );
 
       return res.json({ supervisors: result.rows, ...result.page });
@@ -6937,6 +6954,7 @@ app.get(
       // Phase 1.6: a scoped coordinator finds only their students and their concerns.
       const studentsInScope = scopeCondition("student_id", 1);
       const concernsInScope = scopeCondition("concerning.student_id", 1);
+      const supervisorsInScope = supervisorScopeSql(currentScope(), "sup", 1);
       const [students, supervisors, complaints] = await Promise.all([
         pool.query(
           `SELECT student_id, name, company, program
@@ -6952,15 +6970,16 @@ app.get(
         ),
         pool.query(
           `SELECT supervisor_id, name, company, department
-           FROM supervisors
-           WHERE name ILIKE $1
+           FROM supervisors sup
+           WHERE (name ILIKE $1
              OR email ILIKE $1
              OR supervisor_id::text ILIKE $1
              OR company ILIKE $1
-             OR department ILIKE $1
+             OR department ILIKE $1)
+             AND ${supervisorsInScope.sql}
            ORDER BY name ASC
            LIMIT 5`,
-          [pattern]
+          [pattern, ...supervisorsInScope.values]
         ),
         pool.query(
           `SELECT id, category, description, reported_student_name,
