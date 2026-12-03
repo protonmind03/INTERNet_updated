@@ -366,3 +366,100 @@ test("the Terms page counts only the students inside the scope, as monitoring do
     await sql(`DELETE FROM terms WHERE id = $1`, [term.id]);
   }
 });
+
+/*
+| Task 4 pre-review fix: every staff route checks scope before anything else.
+*/
+
+test("supervisor details and password reset: inside works; outside and missing are one 404, before the body is read", async () => {
+  const { fx, coordinator } = await setup();
+  const { i1, iLn } = fx.supervisors;
+  const details = (id) => `/api/coordinator/people/supervisor/${enc(id)}/details`;
+  const inside = await call(coordinator, "GET", details(i1.id));
+  assert.equal(inside.response.status, 200, JSON.stringify(inside.body));
+  await sameAsMissing(coordinator, "GET", details, iLn.id, MISSING_SUPERVISOR, 404);
+  // A body the route would refuse: still not found first.
+  await sameAsMissing(coordinator, "PUT", details, iLn.id, MISSING_SUPERVISOR, 404, { email: "not an email" });
+  await sameAsMissing(coordinator, "PUT", details, iLn.id, MISSING_SUPERVISOR, 404, {});
+
+  const reset = (id) => `/api/coordinator/supervisors/${enc(id)}/reset-password`;
+  await sameAsMissing(coordinator, "POST", reset, iLn.id, MISSING_SUPERVISOR, 404, { password: "TemporaryPass123!" });
+  await sameAsMissing(coordinator, "POST", reset, iLn.id, MISSING_SUPERVISOR, 404, { password: "short" });
+  // Inside the scope: a supervisor of its own (a reset ends their sessions).
+  const own = `${PREFIX}SUP-RESET-${Date.now().toString(36)}`.toUpperCase();
+  await sql(`INSERT INTO supervisors (supervisor_id, email, password, name, company, is_active) VALUES ($1, $2, 'x', $3, $4, TRUE)`, [
+    own,
+    `${own.toLowerCase()}@internet.test`,
+    `${PREFIX}Reset`,
+    fx.companies.idor.name,
+  ]);
+  try {
+    const done = await call(coordinator, "POST", reset(own), { password: "TemporaryPass123!" });
+    assert.equal(done.response.status, 200, JSON.stringify(done.body));
+    assert.equal((await call(coordinator, "POST", reset(own), { password: "short" })).response.status, 400, "inside, the body is checked");
+  } finally {
+    await sql(`DELETE FROM supervisors WHERE supervisor_id = $1`, [own]);
+  }
+  // A trainee's, as before: outside and missing alike.
+  await sameAsMissing(coordinator, "POST", (id) => `/api/coordinator/students/${enc(id)}/reset-password`, fx.idorTrainees.ab, MISSING_STUDENT, 404, { password: "short" });
+});
+
+test("company request decisions: a suggestion from a trainee outside the scope is as one that does not exist", async () => {
+  const { fx, coordinator } = await setup();
+  const stamp = Date.now().toString(36);
+  const made = async (studentId) =>
+    (
+      await sql(
+        `INSERT INTO company_requests (requested_by_role, requested_by_id, company_name, hte_type, reason)
+         VALUES ('student', $1, $2, 'private', 'B-FX idor suggestion, a good place.') RETURNING id`,
+        [studentId, `${PREFIX}Suggested ${studentId} ${stamp}`]
+      )
+    )[0].id;
+  const inside = await made(fx.idorTrainees.it);
+  const outside = await made(fx.idorTrainees.ab);
+  try {
+    const decide = (id) => `/api/coordinator/company-requests/${id}/decision`;
+    const decided = await call(coordinator, "PUT", decide(inside), { decision: "screening", expected_version: 1 });
+    assert.equal(decided.response.status, 200, JSON.stringify(decided.body));
+    await sameAsMissing(coordinator, "PUT", decide, outside, MISSING_RECORD, 404, { decision: "screening", expected_version: 1 });
+    await sameAsMissing(coordinator, "PUT", decide, outside, MISSING_RECORD, 404, { decision: "nonsense" });
+    const [still] = await sql(`SELECT status FROM company_requests WHERE id = $1`, [outside]);
+    assert.equal(still.status, "submitted", "the other campus's suggestion is untouched");
+    // The list shows the one inside only.
+    const listed = await call(coordinator, "GET", "/api/coordinator/company-requests");
+    const ids = listed.body.requests.map((row) => row.id);
+    assert.ok(ids.includes(inside) && !ids.includes(outside));
+  } finally {
+    await sql(`DELETE FROM company_requests WHERE id = ANY($1)`, [[inside, outside]]);
+  }
+});
+
+test("student-record routes look the record up through the scope before reading the body", async () => {
+  const { fx, coordinator } = await setup();
+  const ab = fx.idorTrainees.ab;
+  // Attendance: a status the route would refuse (400) does not tell outside from missing.
+  await sameAsMissing(coordinator, "PATCH", (id) => `/api/attendance/${id}/status`, fx.records.iAb.attendanceId, MISSING_RECORD, 404, { status: "Bogus" });
+  await sameAsMissing(coordinator, "PATCH", (id) => `/api/attendance/${id}/status`, fx.records.iAb.attendanceId, MISSING_RECORD, 404, { status: "Rejected" });
+  const [absence] = await sql(`INSERT INTO absences (student_id, date, reason, status) VALUES ($1, '2001-02-03', 'B-FX idor absence', 'Pending') RETURNING id`, [ab]);
+  const [evaluation] = await sql(
+    `INSERT INTO evaluations (student_id, evaluator_type, evaluator_id, evaluator_name, category, rating, comments)
+     VALUES ($1, 'supervisor', $2, 'B-FX', 'Work quality', 4, 'B-FX idor evaluation') RETURNING id`,
+    [ab, fx.supervisors.i1.id]
+  );
+  const [visit] = await sql(
+    `INSERT INTO site_visits (company_id, student_id, visit_date, visited_by, visited_by_name, findings)
+     VALUES ($1, $2, '2026-01-05', 'B-FX', 'B-FX', 'B-FX idor visit findings.') RETURNING id`,
+    [fx.companies.idor.id, ab]
+  );
+  try {
+    await sameAsMissing(coordinator, "PATCH", (id) => `/api/absences/${id}/review`, absence.id, MISSING_RECORD, 404, { status: "Unexcused" });
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/evaluations/${id}`, evaluation.id, MISSING_RECORD, 404, { rating: 9 });
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/site-visits/${id}`, visit.id, MISSING_RECORD, 404, {});
+    const [kept] = await sql(`SELECT status FROM absences WHERE id = $1`, [absence.id]);
+    assert.equal(kept.status, "Pending");
+  } finally {
+    await sql(`DELETE FROM absences WHERE id = $1`, [absence.id]);
+    await sql(`DELETE FROM evaluations WHERE id = $1`, [evaluation.id]);
+    await sql(`DELETE FROM site_visits WHERE id = $1`, [visit.id]);
+  }
+});

@@ -103,11 +103,14 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/coordinator/company-records/:id/page` | company.read |  |
 | `POST /api/coordinator/company-records` | company.create |  |
 | `POST /api/coordinator/company-records/:id/screenings` | company.update |  |
+| `PUT /api/coordinator/company-requests/:id/decision` | company.create |  |
 | `GET /api/supervisors/:supervisorId/profile` | supervisorProfile.read |  |
 | `PUT /api/supervisors/:supervisorId/profile` | supervisorProfile.update |  |
 | `GET /api/coordinator/supervisors` | supervisorProfile.read |  |
 | `GET /api/coordinator/supervisors/:supervisorId/page` | supervisorProfile.read |  |
 | `PATCH /api/coordinator/supervisors/:supervisorId/status` | supervisorProfile.verify |  |
+| `GET /api/coordinator/people/:role/:id/details` | supervisorProfile.read |  |
+| `PUT /api/coordinator/people/:role/:id/details` | supervisorProfile.verify |  |
 | `GET /api/messages/recipient/:role/:id` | supervisorProfile.read | supervisor: trainee.read; coordinator: trainee.read |
 | `GET /api/announcements` | announcement.read |  |
 | `POST /api/messages` | announcement.send |  |
@@ -117,6 +120,7 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/coordinator/audit` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
 | `POST /api/coordinator/supervisors` | account.create |  |
+| `POST /api/coordinator/:kind/:id/reset-password` | account.create |  |
 | `GET /api/admin/accounts` | account.read |  |
 | `POST /api/admin/accounts` | account.create |  |
 | `POST /api/admin/accounts/:role/:id` | account.update |  |

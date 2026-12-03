@@ -236,6 +236,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/company-records/:id/page": { resource: "company", action: "read" },
   "POST /api/coordinator/company-records": { resource: "company", action: "create" },
   "POST /api/coordinator/company-records/:id/screenings": { resource: "company", action: "update" },
+  // Deciding an agency a trainee suggested (approving one makes the company).
+  "PUT /api/coordinator/company-requests/:id/decision": { resource: "company", action: "create" },
 
   // supervisor profile
   "GET /api/supervisors/:supervisorId/profile": { resource: "supervisorProfile", action: "read" },
@@ -244,6 +246,10 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/supervisors/:supervisorId/page": { resource: "supervisorProfile", action: "read" },
   // Suspending or restoring a supervisor (verification status, design B §8).
   "PATCH /api/coordinator/supervisors/:supervisorId/status": { resource: "supervisorProfile", action: "verify" },
+  // A supervisor's (or a trainee's) contact details; editing them is part of
+  // verifying the profile. Scoped by the person named (auth/scope.ts PERSON_ROUTES).
+  "GET /api/coordinator/people/:role/:id/details": { resource: "supervisorProfile", action: "read" },
+  "PUT /api/coordinator/people/:role/:id/details": { resource: "supervisorProfile", action: "verify" },
   // The To line of a message: a trainee looks up their supervisor; a
   // supervisor or coordinator looks up a trainee.
   "GET /api/messages/recipient/:role/:id": {
@@ -268,6 +274,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   // accounts
   "POST /api/coordinator/students": { resource: "account", action: "create" },
   "POST /api/coordinator/supervisors": { resource: "account", action: "create" },
+  // A temporary password for a trainee or supervisor in the grant: new sign-in credentials.
+  "POST /api/coordinator/:kind/:id/reset-password": { resource: "account", action: "create" },
   "GET /api/admin/accounts": { resource: "account", action: "read" },
   "POST /api/admin/accounts": { resource: "account", action: "create" },
   "POST /api/admin/accounts/:role/:id": { resource: "account", action: "update" },

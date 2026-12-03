@@ -394,15 +394,27 @@ const ATTENDANCE_STUDENT = "SELECT student_id FROM attendance WHERE id::text = $
 const ATTACHMENT_STUDENT = "SELECT student_id FROM attachments WHERE id::text = $1";
 const DOCUMENT_STUDENT = "SELECT student_id FROM documents WHERE id::text = $1";
 
-type ScopedRecord = { param: string; student: string; notFound: string };
+/**
+ * `handlerAnswersMissing`: the route answers a record that does not exist
+ * itself, with something api.test.cjs relies on (a 400 for the body, a 409),
+ * so the check before the handler leaves a missing one to it. Every other
+ * record route is answered here, missing and out of scope alike, before its
+ * body is read (Task 4 pre-review fix). Waiting on a ruling: see
+ * task-4-report.md, "Pre-review fix".
+ */
+type ScopedRecord = { param: string; student: string; notFound: string; handlerAnswersMissing?: true };
 
 const SCOPED_RECORDS: Record<string, ScopedRecord> = {
   "/api/attendance/:id/status": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
-  "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
+  // A missing log is "nothing to settle", 409 (api.test.cjs "student records, reassignment and settling…").
+  "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found.", handlerAnswersMissing: true },
   "/api/absences/:id/review": { param: "id", student: "SELECT student_id FROM absences WHERE id::text = $1", notFound: "Absence not found." },
-  "/api/coordinator/appeals/:id": { param: "id", student: "SELECT student_id FROM attendance_appeals WHERE id::text = $1", notFound: "Appeal not found." },
-  "/api/coordinator/complaints/:id/resolve": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found." },
-  "/api/complaints/:id/messages": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found." },
+  // A bad decision on a missing appeal is 400 (api.test.cjs "appeals: within 7 days…").
+  "/api/coordinator/appeals/:id": { param: "id", student: "SELECT student_id FROM attendance_appeals WHERE id::text = $1", notFound: "Appeal not found.", handlerAnswersMissing: true },
+  // A bad status on a missing concern is 400 (api.test.cjs "complaint resolution validates input…").
+  "/api/coordinator/complaints/:id/resolve": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found.", handlerAnswersMissing: true },
+  // An empty reply to a missing concern is 400 (api.test.cjs "a complaint conversation is hidden…").
+  "/api/complaints/:id/messages": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found.", handlerAnswersMissing: true },
   "/api/evaluations/:id": { param: "id", student: "SELECT student_id FROM evaluations WHERE id::text = $1", notFound: "Evaluation not found." },
   "/api/attachments/:id/preview": { param: "id", student: ATTACHMENT_STUDENT, notFound: "Picture not found." },
   "/api/attachments/:id/file": { param: "id", student: ATTACHMENT_STUDENT, notFound: "Picture not found." },
@@ -416,10 +428,24 @@ const SCOPED_RECORDS: Record<string, ScopedRecord> = {
   "/api/coordinator/site-visits/:id": { param: "id", student: VISIT_STUDENT, notFound: "Visit not found." },
 };
 
-/** Routes that name a person by kind and id: only a student is scoped. */
-const PERSON_ROUTES: Record<string, { kind: string; id: string; student: string; notFound: string }> = {
-  "/api/coordinator/people/:role/:id/details": { kind: "role", id: "id", student: "student", notFound: "That account was not found." },
-  "/api/coordinator/:kind/:id/reset-password": { kind: "kind", id: "id", student: "students", notFound: "Account not found." },
+/**
+ * Routes that name a person by kind and id: a student by the trainee scope,
+ * a supervisor by the supervisor scope (coordinators; Task 4 pre-review fix).
+ * Missing and outside get the route's words, before the body is read.
+ */
+const PERSON_ROUTES: Record<string, { kind: string; id: string; kinds: Record<string, "student" | "supervisor">; notFound: string }> = {
+  "/api/coordinator/people/:role/:id/details": {
+    kind: "role",
+    id: "id",
+    kinds: { student: "student", supervisor: "supervisor" },
+    notFound: "That account was not found.",
+  },
+  "/api/coordinator/:kind/:id/reset-password": {
+    kind: "kind",
+    id: "id",
+    kinds: { students: "student", supervisors: "supervisor" },
+    notFound: "Account not found.",
+  },
 };
 
 /**
@@ -435,7 +461,9 @@ const ROUTES_SCOPED_IN_HANDLER = new Set(["/api/coordinator/students/:studentId/
 | check before the handler answers a company or supervisor that is missing or
 | outside the scope with the route's own 404, before anything else is read,
 | so no answer (not even a refusal of the request's body) tells them apart.
-| A record that belongs to a company (a screening) is checked by its company.
+| A record that belongs to a company (a screening) is checked by its company;
+| a company request, by the student who suggested it (one a coordinator
+| recorded is anyone's, as the list shows it).
 |
 | Not here: POST /api/coordinator/supervisors/:supervisorId/reassign, which
 | moves only the interns inside the scope and answers 404 itself when there
@@ -460,6 +488,7 @@ const COMPANY_RECORDS: Record<string, { param: string; company: string; notFound
     notFound: "Screening not found.",
   },
 };
+const COMPANY_REQUEST_ROUTES = new Set(["/api/coordinator/company-requests/:id/decision"]);
 const SUPERVISOR_ROUTES = new Set([
   "/api/coordinator/supervisors/:supervisorId",
   "/api/coordinator/supervisors/:supervisorId/status",
@@ -475,34 +504,43 @@ const routePath = (req: RouteRequest): string => {
 };
 
 /**
- * The student a request is about, when the route names one: by :studentId,
- * by a person route naming a student, or by a record in SCOPED_RECORDS.
- * Undefined when the route is not about one student; null when the record
- * does not exist (the route answers its own 404). `notFound`: the route's
- * words for a missing one.
+ * Who a request is about, when the route names one student or supervisor:
+ * by :studentId, by a person route, or by a record in SCOPED_RECORDS.
+ * Undefined when the route is not about one person. `missing`: the record
+ * named does not exist; `id` null: it exists but is about no student (a
+ * check-in about a whole company). `notFound`: the route's words.
  */
-async function studentOf(pool: Db, req: RouteRequest): Promise<{ student: string | null; notFound: string } | undefined> {
+type About = { kind: "student" | "supervisor"; id: string | null; missing: boolean; notFound: string; handlerAnswersMissing?: true };
+
+async function personOf(pool: Db, req: RouteRequest): Promise<About | undefined> {
   const params = req.params as Record<string, string | undefined>;
   const path = routePath(req);
   if (ROUTES_SCOPED_IN_HANDLER.has(path)) return undefined;
-  if (params.studentId) return { student: params.studentId, notFound: "Student not found." };
+  if (params.studentId) return { kind: "student", id: params.studentId, missing: false, notFound: "Student not found." };
   const person = PERSON_ROUTES[path];
-  if (person) return params[person.kind] === person.student ? { student: params[person.id] ?? null, notFound: person.notFound } : undefined;
+  if (person) {
+    const kind = person.kinds[params[person.kind] ?? ""];
+    return kind ? { kind, id: params[person.id] ?? "", missing: false, notFound: person.notFound } : undefined;
+  }
   const record = SCOPED_RECORDS[path];
   if (!record) return undefined;
-  const id = params[record.param];
-  if (!id) return { student: null, notFound: record.notFound };
-  const found = await pool.query<{ student_id: string | null }>(record.student, [id]);
-  return { student: found.rows[0]?.student_id ?? null, notFound: record.notFound };
+  const found = await pool.query<{ student_id: string | null }>(record.student, [params[record.param] ?? ""]);
+  return {
+    kind: "student",
+    id: found.rows[0]?.student_id ?? null,
+    missing: found.rows.length === 0,
+    notFound: record.notFound,
+    handlerAnswersMissing: record.handlerAnswersMissing,
+  };
 }
 
 /**
  * For a staff request: the words of the 404 to answer when it names a
- * student, company or supervisor it may not see, or null to go on to the
- * handler. A student outside the scope gets the route's words for a missing
- * record (the record itself, when missing, is the handler's to answer); a
- * company or supervisor missing or outside, alike (one scoped lookup). A
- * system grant sees everything.
+ * student, company or supervisor it may not see, or a record that does not
+ * exist, or null to go on to the handler. Missing and outside get the same
+ * words (the route's own for a missing one), before the handler reads the
+ * request's body, so no answer tells them apart. A system grant sees
+ * everything; the handler answers what is missing.
  *
  * Companies and supervisors are checked for coordinators. The Director's
  * routes about a company (its status, its screenings: requireOffice,
@@ -518,27 +556,43 @@ export async function outsideScopeAnswer(
   if (seesEveryone(scope)) return null;
   const params = req.params as Record<string, string | undefined>;
   const path = routePath(req);
-  if (role !== "coordinator") return studentAnswer(pool, scope, req);
+  if (role !== "coordinator") return personAnswer(pool, scope, req, role);
   const companyParam = COMPANY_ROUTES[path];
   if (companyParam) return (await companyInScope(pool, scope, params[companyParam] ?? "")) ? null : COMPANY_NOT_FOUND;
   const companyRecord = COMPANY_RECORDS[path];
   if (companyRecord) {
     const found = await pool.query<{ company_id: number | null }>(companyRecord.company, [params[companyRecord.param] ?? ""]);
     const company = found.rows[0]?.company_id;
-    if (company === undefined || company === null) return null; // missing: the handler's 404
+    if (company === undefined || company === null) return companyRecord.notFound;
     return (await companyInScope(pool, scope, String(company))) ? null : companyRecord.notFound;
+  }
+  if (COMPANY_REQUEST_ROUTES.has(path)) {
+    const found = await pool.query<{ requested_by_role: string; requested_by_id: string }>(
+      `SELECT requested_by_role, requested_by_id FROM company_requests WHERE id::text = $1`,
+      [params.id ?? ""]
+    );
+    const request = found.rows[0];
+    if (!request) return "Request not found.";
+    if (request.requested_by_role !== "student") return null;
+    return (await traineeInScope(pool, scope, request.requested_by_id)) ? null : "Request not found.";
   }
   if (SUPERVISOR_ROUTES.has(path)) {
     return (await supervisorInScope(pool, scope, params.supervisorId ?? "")) ? null : "Supervisor not found.";
   }
-  return studentAnswer(pool, scope, req);
+  return personAnswer(pool, scope, req, role);
 }
 
-/** outsideScopeAnswer for a route about one student: the route's words for a missing record, or null. */
-async function studentAnswer(pool: Db, scope: Scope, req: RouteRequest): Promise<string | null> {
-  const about = await studentOf(pool, req);
-  if (!about?.student) return null;
-  return (await traineeInScope(pool, scope, about.student)) ? null : about.notFound;
+/** outsideScopeAnswer for a route about one student or supervisor: the route's words for a missing one, or null. */
+async function personAnswer(pool: Db, scope: Scope, req: RouteRequest, role: "coordinator" | "director"): Promise<string | null> {
+  const about = await personOf(pool, req);
+  if (!about) return null;
+  if (about.missing) return about.handlerAnswersMissing ? null : about.notFound;
+  if (about.id === null) return null; // a record about no student
+  if (about.kind === "supervisor") {
+    if (role !== "coordinator") return null; // the Director's: see outsideScopeAnswer
+    return (await supervisorInScope(pool, scope, about.id)) ? null : about.notFound;
+  }
+  return (await traineeInScope(pool, scope, about.id)) ? null : about.notFound;
 }
 
 /** True when a staff request names a student, company or supervisor it may not see (outsideScopeAnswer). */
