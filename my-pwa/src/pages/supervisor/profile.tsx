@@ -20,7 +20,10 @@ type SupervisorProfile = {
   name: string;
   company: string | null;
   department: string | null;
+  department_id?: number | null;
 };
+
+type DepartmentChoice = { id: number; name: string; is_unassigned: boolean; branch_name: string | null };
 
 export default function SupervisorProfilePage() {
   const account = useAccount("supervisor");
@@ -33,7 +36,8 @@ export default function SupervisorProfilePage() {
   const [coordinator, setCoordinator] = useState<Coordinator | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [department, setDepartment] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
+  const [departments, setDepartments] = useState<DepartmentChoice[]>([]);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -50,7 +54,8 @@ export default function SupervisorProfilePage() {
       setCoordinator(data.coordinator && data.coordinator.email ? data.coordinator : null);
       setName(data.supervisor.name);
       setEmail(data.supervisor.email);
-      setDepartment(data.supervisor.department || "");
+      setDepartmentId(data.supervisor.department_id ? String(data.supervisor.department_id) : "");
+      setDepartments(Array.isArray(data.departments) ? data.departments : []);
       setError("");
     } catch (loadError) {
       setError(errorText(loadError, "Could not load your profile."));
@@ -67,7 +72,7 @@ export default function SupervisorProfilePage() {
     profile !== null &&
     (name.trim() !== profile.name ||
       email.trim() !== profile.email ||
-      department.trim() !== (profile.department || ""));
+      departmentId !== (profile.department_id ? String(profile.department_id) : ""));
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -91,13 +96,14 @@ export default function SupervisorProfilePage() {
           body: JSON.stringify({
             name: name.trim(),
             email: email.trim(),
-            department: department.trim() || null,
+            ...(departmentId ? { department_id: Number(departmentId) } : {}),
           }),
         })
       );
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Your profile could not be saved.");
       setProfile(data.supervisor);
+      setDepartmentId(data.supervisor.department_id ? String(data.supervisor.department_id) : "");
       // The header reads the stored account; keep it in step.
       updateStoredAccount("supervisor", {
         name: data.supervisor.name,
@@ -206,17 +212,23 @@ export default function SupervisorProfilePage() {
                     htmlFor="profile-department"
                     className="mb-1.5 block text-sm font-medium text-slate-700"
                   >
-                    Department <span className="font-normal text-slate-500">(optional)</span>
+                    Department
                   </label>
-                  <input
+                  <select
                     id="profile-department"
-                    type="text"
-                    maxLength={150}
-                    value={department}
-                    disabled={loading}
-                    onChange={(event) => setDepartment(event.target.value)}
+                    value={departmentId}
+                    disabled={loading || departments.length === 0}
+                    onChange={(event) => setDepartmentId(event.target.value)}
                     className="field"
-                  />
+                  >
+                    {departments.length === 0 && <option value="">No company on file</option>}
+                    {departments.map((choice) => (
+                      <option key={choice.id} value={choice.id}>
+                        {choice.is_unassigned ? "Not set" : choice.name}
+                        {choice.branch_name ? ` (${choice.branch_name})` : ""}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
               {formError && (

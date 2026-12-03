@@ -257,6 +257,12 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/company-records/:id/page": { resource: "company", action: "read" },
   "POST /api/coordinator/company-records": { resource: "company", action: "create" },
   "POST /api/coordinator/company-records/:id/screenings": { resource: "company", action: "update" },
+  // Branches and departments of a company (Plan B Task 7).
+  "GET /api/coordinator/companies/:id/departments": { resource: "company", action: "read" },
+  "POST /api/coordinator/companies/:id/departments": { resource: "company", action: "update" },
+  "PUT /api/coordinator/companies/:id/departments/:departmentId": { resource: "company", action: "update" },
+  "GET /api/coordinator/companies/:id/branches": { resource: "company", action: "read" },
+  "POST /api/coordinator/companies/:id/branches": { resource: "company", action: "update" },
   // Site visits and the monitoring plan: about a company (Task 4 fix round 1).
   "GET /api/coordinator/site-visits": { resource: "company", action: "read" },
   "POST /api/coordinator/site-visits": { resource: "company", action: "update" },

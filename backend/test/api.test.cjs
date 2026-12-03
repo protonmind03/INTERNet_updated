@@ -1743,7 +1743,7 @@ const PUBLIC_ROUTES = new Set([
 
 function readRoutes() {
   const routes = [];
-  for (const file of ["server.ts", "routes/extensions.ts", "routes/console.ts", "routes/academics.ts", "routes/supervisorDesk.ts", "routes/offlineTimeIn.ts", "routes/attachments.ts", "routes/programme.ts", "routes/deliverables.ts", "routes/appeals.ts", "routes/messages.ts", "routes/accountDetails.ts", "routes/projections.ts", "routes/institution.ts", "routes/timeRecord.ts", "routes/passkeys.ts", "routes/traineeRecord.ts", "routes/clearance.ts", "routes/director.ts", "routes/admin.ts", "routes/finalGrades.ts", "routes/htes.ts", "routes/overtime.ts", "routes/geofence.ts", "routes/companyChoices.ts", "routes/monitoringPlan.ts", "routes/hardCopies.ts", "routes/completionDecision.ts", "routes/semesters.ts", "routes/roles.ts", "routes/instructor.ts", "routes/instructorAccounts.ts"]) {
+  for (const file of ["server.ts", "routes/extensions.ts", "routes/console.ts", "routes/academics.ts", "routes/supervisorDesk.ts", "routes/offlineTimeIn.ts", "routes/attachments.ts", "routes/programme.ts", "routes/deliverables.ts", "routes/appeals.ts", "routes/messages.ts", "routes/accountDetails.ts", "routes/projections.ts", "routes/institution.ts", "routes/timeRecord.ts", "routes/passkeys.ts", "routes/traineeRecord.ts", "routes/clearance.ts", "routes/director.ts", "routes/admin.ts", "routes/finalGrades.ts", "routes/htes.ts", "routes/overtime.ts", "routes/geofence.ts", "routes/companyChoices.ts", "routes/monitoringPlan.ts", "routes/hardCopies.ts", "routes/completionDecision.ts", "routes/semesters.ts", "routes/roles.ts", "routes/instructor.ts", "routes/instructorAccounts.ts", "routes/departments.ts"]) {
     const text = fs.readFileSync(
       nodePath.join(__dirname, "..", "src", file),
       "utf8"
@@ -4427,9 +4427,11 @@ test("supervisors are imported from a file like students, each with a password t
     // They can sign in, and must then set their own password.
     const session = await login("supervisor", `imp.a.${stamp}@example.com`, done.body.results[0].password);
     assert.ok(session.token);
-    const stored = await pool.query(`SELECT must_change_password, company, department, password FROM supervisors WHERE supervisor_id = $1`, [ids[0]]);
+    const stored = await pool.query(`SELECT must_change_password, company, supervisor_department_name(supervisors) AS department, password FROM supervisors WHERE supervisor_id = $1`, [ids[0]]);
     assert.equal(stored.rows[0].must_change_password, true);
-    assert.deepEqual([stored.rows[0].company, stored.rows[0].department], ["Acme", "Accounts"]);
+    // Plan B Task 7: "Acme" is no company on file, so there is no department of it to place them in
+    // (an import never makes one); the text is not kept either.
+    assert.deepEqual([stored.rows[0].company, stored.rows[0].department], ["Acme", null]);
     assert.notEqual(stored.rows[0].password, done.body.results[0].password, "the password is stored hashed");
 
     // The import is in the audit log once; the check before it is not.

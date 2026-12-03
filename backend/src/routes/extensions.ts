@@ -6,6 +6,7 @@ import { categoriesFor } from "../services/notificationPreferences";
 import { grantRole, liveCoordinatorSql, type GrantActor } from "../auth/grants";
 import { auditVisibilitySql } from "../services/auditScope";
 import { campusForCreate } from "../services/campuses";
+import { companyIdByName, placeSupervisor } from "../services/departments";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement } from "../services/academics";
 import { phClock, phSql, phToday } from "../services/phTime";
 import { isWeighted, ojtGrade, readGrading, readOutcome, type GradedCriterion } from "../services/evaluationGrade";
@@ -1178,10 +1179,13 @@ export function registerExtensionRoutes(
       }
 
       try {
+        // Plan B Task 7: the department text is matched to one of the company's
+        // (case aside), else "Unassigned"; an import never makes a department.
+        const departmentId = await placeSupervisor(pool, await companyIdByName(pool, entry.company), { name: entry.department });
         await pool.query(
           `
           INSERT INTO supervisors
-            (supervisor_id, email, password, name, company, department, is_active, must_change_password)
+            (supervisor_id, email, password, name, company, department_id, is_active, must_change_password)
           VALUES ($1, $2, $3, $4, $5, $6, TRUE, TRUE)
           `,
           [
@@ -1190,7 +1194,7 @@ export function registerExtensionRoutes(
             await hashPassword(password),
             name,
             text(entry.company) || null,
-            text(entry.department) || null,
+            departmentId,
           ]
         );
         results.push({

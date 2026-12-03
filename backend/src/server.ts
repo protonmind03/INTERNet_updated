@@ -55,6 +55,8 @@ import { registerHteRoutes } from "./routes/htes";
 import { hoursSql } from "./services/creditedHours";
 import { registerOvertimeRoutes } from "./routes/overtime";
 import { registerGeofenceRoutes } from "./routes/geofence";
+import { registerDepartmentRoutes } from "./routes/departments";
+import { DepartmentError, companyIdByName, placeSupervisor } from "./services/departments";
 import { registerCompanyChoiceRoutes } from "./routes/companyChoices";
 import { registerMonitoringPlanRoutes } from "./routes/monitoringPlan";
 import { registerHardCopyRoutes } from "./routes/hardCopies";
@@ -2125,7 +2127,7 @@ app.post(
             password,
             name,
             company,
-            department,
+            supervisor_department_name(supervisors) AS department,
             is_active,
             auth_version,
             must_change_password
@@ -4251,7 +4253,7 @@ app.get(
             supervisor_id,
             name,
             company,
-            department
+            supervisor_department_name(supervisors) AS department
           FROM supervisors
           WHERE supervisor_id = $1
           LIMIT 1
@@ -6274,7 +6276,7 @@ app.get(
       SELECT
         s.company AS name,
         COALESCE(sup.name, '') AS supervisor,
-        COALESCE(sup.department, '') AS department,
+        COALESCE(supervisor_department_name(sup), '') AS department,
         ''::text AS address
       FROM students s
       LEFT JOIN supervisors sup
@@ -6937,13 +6939,13 @@ app.get(
         `
         SELECT
           sup.id, sup.supervisor_id, sup.email, sup.name, sup.company,
-          sup.department, sup.is_active,
+          supervisor_department_name(sup) AS department, sup.is_active,
           (SELECT COUNT(*) FROM students s
             WHERE ${sqlSameId("s.supervisor_id", "sup.supervisor_id")}
               AND s.is_active = TRUE AND ${internsInScope.sql}
           ) AS intern_count
         FROM supervisors sup
-        WHERE (sup.name ILIKE $1 OR sup.email ILIKE $1 OR sup.company ILIKE $1 OR sup.department ILIKE $1)
+        WHERE (sup.name ILIKE $1 OR sup.email ILIKE $1 OR sup.company ILIKE $1 OR supervisor_department_name(sup) ILIKE $1)
           AND ${supervisorsInScope.sql}
         ORDER BY sup.name ASC
         `,
@@ -6997,13 +6999,13 @@ app.get(
           [pattern, ...studentsInScope.values]
         ),
         pool.query(
-          `SELECT supervisor_id, name, company, department
+          `SELECT supervisor_id, name, company, supervisor_department_name(sup) AS department
            FROM supervisors sup
            WHERE (name ILIKE $1
              OR email ILIKE $1
              OR supervisor_id::text ILIKE $1
              OR company ILIKE $1
-             OR department ILIKE $1)
+             OR supervisor_department_name(sup) ILIKE $1)
              AND ${supervisorsInScope.sql}
            ORDER BY name ASC
            LIMIT 5`,
@@ -7083,13 +7085,21 @@ app.post(
 
       const hashed = await hashPassword(password);
 
+      // Plan B Task 7: the department is one of the supervisor's own company's
+      // (a name from an old client is matched, else "Unassigned"); never made here.
+      const departmentId = await placeSupervisor(
+        pool,
+        await companyIdByName(pool, company),
+        { id: req.body?.department_id, name: department }
+      );
+
       // The coordinator chose this password, so the supervisor must replace it.
       const result = await pool.query(
         `
         INSERT INTO supervisors
-          (supervisor_id, email, password, name, company, department, is_active, must_change_password)
+          (supervisor_id, email, password, name, company, department_id, is_active, must_change_password)
         VALUES ($1, $2, $3, $4, $5, $6, TRUE, TRUE)
-        RETURNING id, supervisor_id, email, name, company, department, is_active
+        RETURNING id, supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id, is_active
         `,
         [
           supervisor_id,
@@ -7097,7 +7107,7 @@ app.post(
           hashed,
           name,
           company || null,
-          department || null,
+          departmentId,
         ]
       );
 
@@ -7106,6 +7116,7 @@ app.post(
         supervisor: result.rows[0],
       });
     } catch (error: any) {
+      if (error instanceof DepartmentError) return res.status(error.status).json({ message: error.reply });
       console.error("CREATE SUPERVISOR ERROR:", error);
 
       if (error?.code === "23505") {
@@ -7133,24 +7144,36 @@ app.put(
       const sent = (field: string) =>
         Object.prototype.hasOwnProperty.call(req.body ?? {}, field);
 
+      // Plan B Task 7: a department is one of the supervisor's own company's.
+      // The company is the one named now, or the one they have; a name from an
+      // old client is matched (case aside), else "Unassigned".
+      const placing = sent("department") || sent("department_id");
+      let departmentId: number | null = null;
+      if (placing) {
+        const companyId = sent("company")
+          ? await companyIdByName(pool, company)
+          : (await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId])).rows[0]?.company_id ?? null;
+        departmentId = await placeSupervisor(pool, companyId, { id: req.body?.department_id, name: department });
+      }
+
       const result = await pool.query(
         `
         UPDATE supervisors SET
           name = COALESCE($1, name),
           email = COALESCE($2, email),
           company = CASE WHEN $6::boolean THEN $3::text ELSE company END,
-          department = CASE WHEN $7::boolean THEN $4::text ELSE department END
+          department_id = CASE WHEN $7::boolean THEN $4::int ELSE department_id END
         WHERE supervisor_id = $5
-        RETURNING id, supervisor_id, email, name, company, department, is_active
+        RETURNING id, supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id, is_active
         `,
         [
           name || null,
           email || null,
           company || null,
-          department || null,
+          departmentId,
           supervisorId,
           sent("company"),
-          sent("department"),
+          placing,
         ]
       );
 
@@ -7168,6 +7191,7 @@ app.put(
           message: "That email address is already used by another supervisor.",
         });
       }
+      if (error instanceof DepartmentError) return res.status(error.status).json({ message: error.reply });
       console.error("UPDATE SUPERVISOR ERROR:", error);
       return res.status(500).json({
         message: "Failed to update supervisor.",
@@ -8859,7 +8883,7 @@ app.get(
     // The student's supervisor, for the card on their Profile.
     const supervisorCard = result.rows[0].supervisor_id
       ? await pool.query(
-          `SELECT supervisor_id, name, email, company, department, job_title AS position, contact_hours AS office_hours,
+          `SELECT supervisor_id, name, email, company, supervisor_department_name(supervisors) AS department, job_title AS position, contact_hours AS office_hours,
                   CASE WHEN show_mobile THEN mobile_number END AS mobile
            FROM supervisors WHERE supervisor_id = $1 AND is_active = TRUE`,
           [result.rows[0].supervisor_id]
@@ -9136,7 +9160,7 @@ app.get(
 
     const result = await pool.query(
       `
-      SELECT supervisor_id, email, name, company, department, is_active
+      SELECT supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id, is_active
       FROM supervisors
       WHERE supervisor_id = $1
       `,
@@ -9161,7 +9185,15 @@ app.get(
       `
     );
 
-    return res.json({ supervisor: result.rows[0], coordinator: coordinator.rows[0] ?? null });
+    // Plan B Task 7: the departments of their own company, for the choice on the profile.
+    const departments = await pool.query(
+      `SELECT d.id, d.name, d.is_unassigned, b.name AS branch_name
+       FROM departments d JOIN supervisors p ON p.company_id = d.company_id AND p.supervisor_id = $1
+       LEFT JOIN branches b ON b.id = d.branch_id
+       ORDER BY d.is_unassigned DESC, LOWER(d.name), d.id`,
+      [supervisorId]
+    );
+    return res.json({ supervisor: result.rows[0], coordinator: coordinator.rows[0] ?? null, departments: departments.rows });
   } catch (error) {
     console.error("GET SUPERVISOR PROFILE ERROR:", error);
     return res.status(500).json({
@@ -9190,13 +9222,20 @@ app.put(
       });
     }
 
+    // Plan B Task 7: the department is one of the company's own (a name from an
+    // old client is matched, else "Unassigned"). Nothing sent keeps the one they have.
+    const mine = await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId]);
+    const departmentSent = (req.body?.department_id ?? "") !== "" || (department ?? "") !== "";
+    const departmentId = departmentSent
+      ? await placeSupervisor(pool, mine.rows[0]?.company_id ?? null, { id: req.body?.department_id, name: department })
+      : null;
     const result = await pool.query(
       `
-      UPDATE supervisors SET name = $1, email = $2, department = COALESCE($3, department)
+      UPDATE supervisors SET name = $1, email = $2, department_id = CASE WHEN $5::boolean THEN $3::int ELSE department_id END
       WHERE supervisor_id = $4
-      RETURNING supervisor_id, email, name, company, department
+      RETURNING supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id
       `,
-      [name, email, department || null, supervisorId]
+      [name, email, departmentId, supervisorId, departmentSent]
     );
 
     if (result.rows.length === 0) {
@@ -9208,6 +9247,7 @@ app.put(
       supervisor: result.rows[0],
     });
   } catch (error: any) {
+    if (error instanceof DepartmentError) return res.status(error.status).json({ message: error.reply });
     console.error("UPDATE SUPERVISOR PROFILE ERROR:", error);
 
     if (error?.code === "23505") {
@@ -10864,6 +10904,7 @@ registerDeliverableRoutes(app, { pool, requireRole, requireCoordinator });
 registerClearanceRoutes(app, { pool, requireRole, requireCoordinator, requireStaff, requireOffice, createNotification });
 // Phase 2.1: a company's point for the geofence, and the student's fence.
 registerGeofenceRoutes(app, { pool, requireRole, requireCoordinator });
+registerDepartmentRoutes(app, { pool, requireCoordinator });
 // Phase 2.2: students choose their agency in a window; the coordinator assigns.
 registerCompanyChoiceRoutes(app, { pool, requireRole, requireCoordinator, createNotification });
 // Phase 2.3: planned visits, calls and message check-ins.

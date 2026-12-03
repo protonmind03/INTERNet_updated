@@ -9,6 +9,7 @@ import { coordinatorRequest } from "./request";
 import { HteSection, type HteCompany } from "./Hte";
 import CompanyLocation from "./CompanyLocation";
 import CompanyPrograms from "./CompanyPrograms";
+import CompanyDepartments from "./CompanyDepartments";
 
 /*
 |--------------------------------------------------------------------------
@@ -136,6 +137,8 @@ export default function CompanyPage() {
             <CompanyLocation company={company} onSaved={() => void load()} />
             {/* Phase 2.2: the programs it takes, for students choosing an agency. */}
             <CompanyPrograms company={company} onSaved={() => void load()} />
+            {/* Plan B Task 7: its departments and branches. */}
+            <CompanyDepartments company={company} />
 
             <Card>
               <CardHeader icon="users" title="Supervisors" description="Who supervises interns here, and how many each has." />

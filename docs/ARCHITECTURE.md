@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-372 routes in 32 files; 74 services in use.
+377 routes in 33 files; 75 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -32,6 +32,7 @@ flowchart LR
     routes_completionDecision["routes/completionDecision.ts<br/>2 routes: /api/coordinator"]
     routes_console["routes/console.ts<br/>15 routes: /api/coordinator, /api/admin, /api/privacy"]
     routes_deliverables["routes/deliverables.ts<br/>2 routes: /api/coordinator, /api/students"]
+    routes_departments["routes/departments.ts<br/>5 routes: /api/coordinator"]
     routes_director["routes/director.ts<br/>4 routes: /api/director"]
     routes_extensions["routes/extensions.ts<br/>71 routes: /api/coordinator, /api/absences, /api/students"]
     routes_finalGrades["routes/finalGrades.ts<br/>7 routes: /api/coordinator, /api/students"]
@@ -75,6 +76,7 @@ flowchart LR
     services_db["db.ts"]
     services_deadlineReminders["deadlineReminders.ts"]
     services_deliverables["deliverables.ts"]
+    services_departments["departments.ts"]
     services_deploymentClearance["deploymentClearance.ts"]
     services_digests["digests.ts"]
     services_documentZip["documentZip.ts"]
@@ -147,6 +149,7 @@ flowchart LR
   routes_academics --> services_campuses
   routes_academics --> services_psuMarks
   routes_accountDetails --> services_coordinatorScope
+  routes_accountDetails --> services_departments
   routes_accountDetails --> services_kpiDefinitions
   routes_admin --> services_adminAccounts
   routes_admin --> services_backups
@@ -186,11 +189,13 @@ flowchart LR
   routes_console --> services_uploadQuota
   routes_deliverables --> services_deliverables
   routes_deliverables --> services_ids
+  routes_departments --> services_departments
   routes_extensions --> services_academics
   routes_extensions --> services_auditScope
   routes_extensions --> services_campuses
   routes_extensions --> services_coordinatorScope
   routes_extensions --> services_deliverables
+  routes_extensions --> services_departments
   routes_extensions --> services_evaluationGrade
   routes_extensions --> services_ids
   routes_extensions --> services_insights
@@ -294,6 +299,7 @@ flowchart LR
   server --> services_db
   server --> services_deadlineReminders
   server --> services_deliverables
+  server --> services_departments
   server --> services_deploymentClearance
   server --> services_digests
   server --> services_emailBudget
@@ -425,6 +431,7 @@ flowchart LR
   routes_completionDecision -.-> ext_postgres
   routes_console -.-> ext_postgres
   routes_deliverables -.-> ext_postgres
+  routes_departments -.-> ext_postgres
   routes_director -.-> ext_postgres
   routes_extensions -.-> ext_postgres
   routes_finalGrades -.-> ext_postgres
@@ -463,6 +470,7 @@ flowchart LR
   services_db -.-> ext_postgres
   services_deadlineReminders -.-> ext_postgres
   services_deliverables -.-> ext_postgres
+  services_departments -.-> ext_postgres
   services_deploymentClearance -.-> ext_postgres
   services_digests -.-> ext_postgres
   services_emailBudget -.-> ext_postgres
@@ -512,6 +520,7 @@ flowchart LR
 | `routes/completionDecision.ts` | 2 | `/api/coordinator` |
 | `routes/console.ts` | 15 | `/api/coordinator`, `/api/admin`, `/api/privacy` |
 | `routes/deliverables.ts` | 2 | `/api/coordinator`, `/api/students` |
+| `routes/departments.ts` | 5 | `/api/coordinator` |
 | `routes/director.ts` | 4 | `/api/director` |
 | `routes/extensions.ts` | 71 | `/api/coordinator`, `/api/absences`, `/api/students`, `/api/journals`, `/api/dtr-certifications`, `/api/tasks`, `/api/complaints`, `/api/evaluations` |
 | `routes/finalGrades.ts` | 7 | `/api/coordinator`, `/api/students` |
@@ -571,6 +580,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `db.ts` | `server.ts` |
 | `deadlineReminders.ts` | `server.ts` |
 | `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts` |
+| `departments.ts` | `routes/accountDetails.ts`, `routes/departments.ts`, `routes/extensions.ts`, `server.ts` |
 | `deploymentClearance.ts` | `routes/clearance.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
 | `digests.ts` | `server.ts`, `services/insights.ts` |
 | `documentZip.ts` | `routes/programme.ts` |

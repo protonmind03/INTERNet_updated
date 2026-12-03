@@ -116,6 +116,19 @@ const DEMO_PDF = Buffer.from(
   "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
 );
 
+/** Puts a demo supervisor in a department of their company (migration 097), making it if the company has none of that name. */
+async function placeDemoSupervisor(client: Client, supervisorId: string, department: string): Promise<void> {
+  await client.query(
+    `INSERT INTO departments (company_id, name) SELECT company_id, $2 FROM supervisors WHERE supervisor_id = $1 AND company_id IS NOT NULL ON CONFLICT DO NOTHING`,
+    [supervisorId, department]
+  );
+  await client.query(
+    `UPDATE supervisors p SET department_id = d.id FROM departments d
+     WHERE p.supervisor_id = $1 AND d.company_id = p.company_id AND d.branch_id IS NULL AND LOWER(d.name) = LOWER($2)`,
+    [supervisorId, department]
+  );
+}
+
 /** Adds the PSU Lingayen demo rows. Files it stores are listed in `written`, to remove if the transaction fails. */
 async function seedAgencyDemo(
   client: Client,
@@ -140,11 +153,12 @@ async function seedAgencyDemo(
 
   for (const each of demoAgencySupervisors) {
     await client.query(
-      `INSERT INTO supervisors (supervisor_id, email, password, name, company, company_id, department, job_title, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, 'OJT Training', $7, TRUE)
+      `INSERT INTO supervisors (supervisor_id, email, password, name, company, company_id, job_title, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
        ON CONFLICT DO NOTHING`,
       [each.id, each.email, passwords.supervisor, each.name, demoAgencies[each.agency].name, agencyIds[each.agency], each.job]
     );
+    await placeDemoSupervisor(client, each.id, "OJT Training");
   }
 
   for (const each of demoAgencyTrainees) {
@@ -298,14 +312,13 @@ async function seedDemoData() {
     const supervisorResult = await client.query(
       `
       INSERT INTO supervisors
-        (supervisor_id, email, password, name, company, department)
-      VALUES ($1, $2, $3, $4, $5, $6)
+        (supervisor_id, email, password, name, company)
+      VALUES ($1, $2, $3, $4, $5)
       ON CONFLICT (supervisor_id) DO UPDATE SET
         email = EXCLUDED.email,
         password = EXCLUDED.password,
         name = EXCLUDED.name,
-        company = EXCLUDED.company,
-        department = EXCLUDED.department
+        company = EXCLUDED.company
       WHERE supervisors.email = EXCLUDED.email
       RETURNING supervisor_id
       `,
@@ -315,7 +328,6 @@ async function seedDemoData() {
         supervisorPassword,
         demoSupervisor.name,
         demoSupervisor.company,
-        demoSupervisor.department,
       ]
     );
     if (supervisorResult.rows.length !== 1) {
@@ -323,6 +335,7 @@ async function seedDemoData() {
         "The demo supervisor ID is already used by a different account."
       );
     }
+    await placeDemoSupervisor(client, demoSupervisor.id, demoSupervisor.department);
 
     for (const each of [demoStudent, demoStudentTwo]) {
     const studentResult = await client.query(

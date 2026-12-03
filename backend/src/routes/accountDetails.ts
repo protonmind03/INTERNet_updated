@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { CONCERN_OLD_AFTER_DAYS } from "../services/kpiDefinitions";
 import { currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
+import { placeSupervisor } from "../services/departments";
 
 /*
 |--------------------------------------------------------------------------
@@ -39,6 +40,8 @@ const PHONE = /^[0-9+() .-]{7,20}$/;
 type Field = {
   /** The column it is kept in. */
   column: string;
+  /** An SQL expression that reads the detail, where it is not just the column. */
+  read?: string;
   check: (value: unknown) => { value: unknown } | { problem: string };
 };
 
@@ -64,6 +67,12 @@ const method = (value: unknown) =>
     : CONTACT_METHODS.includes(value as (typeof CONTACT_METHODS)[number])
       ? { value }
       : { problem: "Choose email, mobile, a message in INTERNet, or the office." };
+const departmentId = (value: unknown) =>
+  value === null || value === "" || value === undefined
+    ? { value: null }
+    : Number.isInteger(Number(value)) && Number(value) > 0
+      ? { value: Number(value) }
+      : { problem: "Choose a department from the list." };
 const collegeId = (value: unknown) =>
   value === null || value === "" || value === undefined
     ? { value: null }
@@ -80,7 +89,10 @@ export const FIELDS: Record<Role, Record<string, Field>> = {
     mobile_number: { column: "mobile_number", check: phone("The mobile number") },
     show_mobile: { column: "show_mobile", check: flag },
     position: { column: "job_title", check: text("The job title", 120) },
-    department: { column: "department", check: text("The department", 150) },
+    // Plan B Task 7: a department is one of the supervisor's company's (save() places it).
+    // `department` is the name, for old clients and the screens that read it; `department_id` is what is kept.
+    department: { column: "department_id", read: "supervisor_department_name(supervisors)", check: text("The department", 150) },
+    department_id: { column: "department_id", check: departmentId },
     work_phone: { column: "work_phone", check: phone("The work phone") },
     office_hours: { column: "contact_hours", check: text("The hours you can be reached", 120) },
     preferred_contact: { column: "preferred_contact", check: method },
@@ -129,7 +141,7 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
 
   async function details(role: Role, id: string): Promise<Record<string, unknown> | null> {
     const { table, id: idColumn } = TABLE[role];
-    const columns = Object.entries(FIELDS[role]).map(([key, field]) => `${field.column} AS ${key}`);
+    const columns = Object.entries(FIELDS[role]).map(([key, field]) => `${field.read ?? field.column} AS ${key}`);
     const result = await pool.query(
       `SELECT ${idColumn} AS id, name, email, ${columns.join(", ")} FROM ${table} WHERE ${idColumn} = $1`,
       [id]
@@ -144,12 +156,20 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
     }
     const before = await details(role, id);
     if (!before) throw Object.assign(new Error("missing"), { status: 404, reply: "That account was not found." });
+    if (role === "supervisor" && ("department" in changes || "department_id" in changes)) {
+      const mine = await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [id]);
+      const placed = await placeSupervisor(pool, mine.rows[0]?.company_id ?? null, { id: changes.department_id, name: changes.department });
+      delete changes.department;
+      changes.department_id = placed;
+    }
     const { table, id: idColumn } = TABLE[role];
     const keys = Object.keys(changes);
     const sets = keys.map((key, index) => `${FIELDS[role][key].column} = $${index + 2}`);
     await pool.query(`UPDATE ${table} SET ${sets.join(", ")} WHERE ${idColumn} = $1`, [id, ...keys.map((key) => changes[key])]);
     // Only what really changed is named in the audit log.
-    return keys.filter((key) => String(before[key] ?? "") !== String(changes[key] ?? ""));
+    return Object.keys(changes)
+      .filter((key) => String(before[key] ?? "") !== String(changes[key] ?? ""))
+      .map((key) => (key === "department_id" ? "department" : key));
   }
 
   const colleges = async () =>
@@ -251,7 +271,7 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
       if (company.rows.length === 0) return res.status(404).json({ message: "Company not found." });
       const [supervisors, visits] = await Promise.all([
         pool.query(
-          `SELECT p.supervisor_id, p.name, p.email, p.department, p.job_title AS position, p.is_active,
+          `SELECT p.supervisor_id, p.name, p.email, supervisor_department_name(p) AS department, p.department_id, p.job_title AS position, p.is_active,
                   (SELECT COUNT(*)::int FROM students s WHERE s.supervisor_id = p.supervisor_id AND s.is_active = TRUE AND ${studentsInScope.sql}) AS interns
            FROM supervisors p WHERE p.company_id = $1
            ORDER BY p.is_active DESC, p.name`,
@@ -275,7 +295,7 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
     try {
       const id = String(req.params.supervisorId);
       const supervisor = await pool.query(
-        `SELECT p.supervisor_id, p.name, p.email, p.company, p.company_id, p.department, p.is_active,
+        `SELECT p.supervisor_id, p.name, p.email, p.company, p.company_id, supervisor_department_name(p) AS department, p.department_id, p.is_active,
                 p.job_title AS position, p.work_phone, p.contact_hours AS office_hours, p.preferred_contact,
                 p.mobile_number, p.show_mobile
          FROM supervisors p WHERE p.supervisor_id = $1`,
