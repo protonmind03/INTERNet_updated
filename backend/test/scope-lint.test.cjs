@@ -75,3 +75,11 @@ test("a registration the lint cannot parse fails", () => {
   assert.match(result.stderr, /routes\.ts:5 {2}app\.post\(/);
   assert.match(result.stderr, /app\.use\("\/api\/sub {2}is a route/);
 });
+
+test("a parenthesised or unmounted sub-router fails, real middleware does not", () => {
+  const result = run(fx("scope-lint-subrouters"));
+  fails(result, /2 scope problem\(s\)/);
+  assert.match(result.stderr, /routes\.ts:8 {2}app\.use\("\/api/);
+  assert.match(result.stderr, /routes\.ts:9 {2}app\.use\(/);
+  assert.doesNotMatch(result.stderr, /routes\.ts:[3-7] /);
+});

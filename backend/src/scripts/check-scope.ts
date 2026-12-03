@@ -142,6 +142,14 @@ export function unscoped(route: Route, covered: Set<string>): boolean {
   return true;
 }
 
+/** Bare-identifier middleware (not routers) that app.use mounts. */
+const PLAIN_MIDDLEWARE = new Set(["requestId"]);
+
+/** A real inline function: `(req, res, next) =>`, `function (`, `x =>`; not `(router)`. */
+export function isInlineFunction(rest: string): boolean {
+  return /^(?:async\s*)?(?:function\b|\([^()]*\)\s*(?::[^=]*)?=>|\w+\s*=>)/.test(rest.trimStart());
+}
+
 const ROUTERS = new Set(["app", "router", "api", "server", "routes", "apiRouter"]);
 
 /** Registrations the main pass did not read: fail closed on what we cannot parse. */
@@ -155,16 +163,23 @@ export function unparsedRegistrations(file: string, text: string, root: string):
     const known = ROUTERS.has(receiver);
     const apiLiteral = quote !== undefined && literal !== undefined && literal.startsWith("/api");
     let suspicious = false;
-    if (apiLiteral) suspicious = true;
-    else if (known && verb !== "use") suspicious = true;
-    else if (known && verb === "use" && quote !== undefined && literal !== undefined) suspicious = true;
-    // app.use("/api", (req, res, next) => ...) is middleware, not a route; a
-    // path followed by anything else (a router) is a sub-router.
     if (verb === "use") {
+      // app.use mounts middleware or a sub-router. Inline functions and
+      // call expressions without a path (helmet(), express.json()) are
+      // middleware; a path followed by anything but an inline function, or
+      // a bare identifier (a router variable), is a sub-router.
       const after = text.slice((m.index ?? 0) + m[0].length);
-      const inline = /^["'`]\s*,\s*(?:async\s*)?(?:\(|function\b|\w+\s*=>)/.test(after);
-      if (inline) continue;
-    }
+      const hasPath = quote !== undefined && literal !== undefined;
+      const rest = hasPath ? after.replace(/^[^"'`]*["'`]\s*,\s*/, "") : text.slice((m.index ?? 0) + m[0].length - (m[3] ?? "").length - (m[4] ?? "").length);
+      const inline = isInlineFunction(rest);
+      if (known || apiLiteral) {
+        if (hasPath) suspicious = !inline;
+        else if (!inline) {
+          const bare = /^([A-Za-z_$][\w$.]*)\s*[,)]/.exec(rest);
+          suspicious = bare !== null && !PLAIN_MIDDLEWARE.has(bare[1]);
+        }
+      }
+    } else if (apiLiteral || known) suspicious = true;
     if (!suspicious || main.has(m.index)) continue;
     const line = text.slice(0, m.index).split("\n").length;
     out.push(`${path.relative(root, file).replace(/\\/g, "/")}:${line}  ${m[0].trim()}  is a route registration the lint cannot read`);
