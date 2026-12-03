@@ -491,3 +491,179 @@ test("settling, appeals and concerns: outside the scope and missing are one 404,
     await sql(`DELETE FROM complaints WHERE id = $1`, [concern.id]);
   }
 });
+
+
+/*
+| Task 4 fix round 1: site visits, monitoring plans, terms, blocks and
+| company choices follow scope.
+*/
+
+/** Today in the Philippines, and a day `days` after it. */
+const phDay = (days = 0) => new Date(Date.now() + 8 * 3600e3 + days * 86400e3).toISOString().slice(0, 10);
+
+/** A term of its own, long over, so no student made meanwhile joins it. */
+async function pastTerm(label) {
+  const [term] = await sql(`INSERT INTO terms (name, start_date, end_date) VALUES ($1, '2019-01-07', '2019-05-31') RETURNING id`, [
+    `${PREFIX}${label} ${Date.now().toString(36)}`,
+  ]);
+  return term.id;
+}
+async function dropTerm(termId) {
+  await sql(`UPDATE students SET term_id = NULL, is_active = TRUE WHERE term_id = $1 AND student_id LIKE 'B-FX-%'`, [termId]);
+  await sql(`UPDATE students SET term_id = NULL WHERE term_id = $1`, [termId]);
+  await sql(`DELETE FROM terms WHERE id = $1`, [termId]);
+}
+
+test("site visits about a whole company follow the company's scope", async () => {
+  const { fx, coordinator } = await setup();
+  const { idor, idorLn } = fx.companies;
+  const visit = async (companyId, status = "done") =>
+    (
+      await sql(
+        `INSERT INTO site_visits (company_id, visit_date, visited_by, visited_by_name, findings, status, kind, planned_on)
+         VALUES ($1, '2026-01-05', 'B-FX', 'B-FX', 'B-FX idor company visit findings.', $2, 'visit', $3) RETURNING id`,
+        [companyId, status, status === "planned" ? phDay(5) : null]
+      )
+    )[0].id;
+  const inside = await visit(idor.id);
+  const outside = await visit(idorLn.id);
+  const plannedOutside = await visit(idorLn.id, "planned");
+  try {
+    const listed = await call(coordinator, "GET", "/api/coordinator/site-visits");
+    assert.equal(listed.response.status, 200);
+    const ids = listed.body.visits.map((row) => row.id);
+    assert.ok(ids.includes(inside), "the AC company's visit is listed");
+    assert.ok(!ids.includes(outside), "the Lingayen company's visit is not");
+    const edit = { company_id: idor.id, visit_date: "2026-01-05", findings: "B-FX idor company visit findings, edited." };
+    assert.equal((await call(coordinator, "PUT", `/api/coordinator/site-visits/${inside}`, edit)).response.status, 200);
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/site-visits/${id}`, outside, MISSING_RECORD, 404, edit);
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/site-visits/${id}`, outside, MISSING_RECORD, 404, {});
+    await sameAsMissing(coordinator, "DELETE", (id) => `/api/coordinator/site-visits/${id}`, outside, MISSING_RECORD, 404);
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/monitoring-plan/${id}`, plannedOutside, MISSING_RECORD, 404, { kind: "call", planned_on: phDay(6) });
+    await sameAsMissing(coordinator, "POST", (id) => `/api/coordinator/monitoring-plan/${id}/done`, plannedOutside, MISSING_RECORD, 404, { findings: "B-FX idor findings of the day." });
+    // Logging a visit, or moving one, to a company outside the scope: as a company that does not exist.
+    const log = (companyId) => ({ company_id: companyId, visit_date: "2026-01-05", findings: "B-FX idor company visit findings." });
+    await sameAsMissing(coordinator, "POST", () => "/api/coordinator/site-visits", idorLn.id, Number(MISSING_RECORD), 400, log);
+    await sameAsMissing(coordinator, "PUT", () => `/api/coordinator/site-visits/${inside}`, idorLn.id, Number(MISSING_RECORD), 400, log);
+    const [kept] = await sql(`SELECT COUNT(*)::int AS n FROM site_visits WHERE id = ANY($1)`, [[outside, plannedOutside]]);
+    assert.equal(kept.n, 2, "the other campus's visits are untouched");
+  } finally {
+    await sql(`DELETE FROM site_visits WHERE company_id = ANY($1) AND visited_by = 'B-FX'`, [[idor.id, idorLn.id]]);
+    await sql(`DELETE FROM site_visits WHERE company_id = ANY($1) AND findings LIKE 'B-FX idor%'`, [[idor.id, idorLn.id]]);
+  }
+});
+
+test("the monitoring plan lists and plans only companies inside the scope", async () => {
+  const { fx, coordinator } = await setup();
+  const { idor, idorLn } = fx.companies;
+  const [planned] = await sql(
+    `INSERT INTO site_visits (company_id, kind, status, planned_on, visited_by, visited_by_name) VALUES ($1, 'call', 'planned', $2, 'B-FX', 'B-FX') RETURNING id`,
+    [idorLn.id, phDay(3)]
+  );
+  try {
+    const plan = await call(coordinator, "GET", "/api/coordinator/monitoring-plan");
+    assert.equal(plan.response.status, 200);
+    const companies = plan.body.companies.map((row) => row.id);
+    assert.ok(companies.includes(idor.id), "the AC company can be planned for");
+    assert.ok(!companies.includes(idorLn.id), "the Lingayen company cannot");
+    const shown = [...plan.body.overdue, ...plan.body.this_week, ...plan.body.later].map((row) => row.id);
+    assert.ok(!shown.includes(planned.id), "the Lingayen company's planned check-in is not shown");
+    const body = (companyId) => ({ company_id: companyId, kind: "call", planned_on: phDay(4) });
+    const made = await call(coordinator, "POST", "/api/coordinator/monitoring-plan", body(idor.id));
+    assert.equal(made.response.status, 201, JSON.stringify(made.body));
+    await sameAsMissing(coordinator, "POST", () => "/api/coordinator/monitoring-plan", idorLn.id, Number(MISSING_RECORD), 400, body);
+  } finally {
+    await sql(`DELETE FROM site_visits WHERE company_id = ANY($1) AND status = 'planned'`, [[idor.id, idorLn.id]]);
+  }
+});
+
+test("adding students to a term and closing it touch only students inside the scope", async () => {
+  const { fx, coordinator } = await setup();
+  const { it, ab } = fx.idorTrainees;
+  const termOf = async (id) => (await sql(`SELECT term_id, is_active FROM students WHERE student_id = $1`, [id]))[0];
+  const term = await pastTerm("idor term add");
+  try {
+    const added = await call(coordinator, "POST", `/api/coordinator/terms/${term}/students`, { student_ids: [it, ab, MISSING_STUDENT] });
+    assert.equal(added.response.status, 200, JSON.stringify(added.body));
+    assert.equal(added.body.count, 1, "the trainee outside the scope is left out, as a missing one is");
+    assert.equal((await termOf(it)).term_id, term);
+    assert.equal((await termOf(ab)).term_id, null);
+    // Everyone without a term: still nobody outside the scope.
+    const everyone = await call(coordinator, "POST", `/api/coordinator/terms/${term}/students`, { unassigned: true });
+    assert.equal(everyone.response.status, 200, JSON.stringify(everyone.body));
+    assert.equal((await termOf(ab)).term_id, null, "unassigned: true leaves the trainee outside the scope alone");
+  } finally {
+    await dropTerm(term);
+  }
+
+  // Closing: the term closes, and only the students inside the scope are deactivated (ruled).
+  const closing = await pastTerm("idor term close");
+  try {
+    await sql(`UPDATE students SET term_id = $1 WHERE student_id = ANY($2)`, [closing, [it, ab]]);
+    const closed = await call(coordinator, "POST", `/api/coordinator/terms/${closing}/close`, {});
+    assert.equal(closed.response.status, 200, JSON.stringify(closed.body));
+    assert.equal(closed.body.deactivated, 1);
+    assert.equal((await termOf(it)).is_active, false);
+    assert.equal((await termOf(ab)).is_active, true, "the trainee outside the scope stays active");
+  } finally {
+    await dropTerm(closing);
+  }
+});
+
+test("a block outside the grant is not found; a block's schedule reaches only students inside the scope", async () => {
+  const { fx, coordinator } = await setup();
+  const { it, ab } = fx.idorTrainees;
+  const stamp = String(Date.now()).slice(-6);
+  const [inside] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 5, $2) RETURNING id`, [fx.acBsitId, `I${stamp}`]);
+  const [outside] = await sql(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 5, $2) RETURNING id`, [fx.acAbId, `O${stamp}`]);
+  const week = [{ day: "Monday", start_time: "08:00", end_time: "17:00" }];
+  try {
+    await sql(`UPDATE students SET block_id = $1 WHERE student_id = ANY($2)`, [inside.id, [it, ab]]);
+    const preview = await call(coordinator, "POST", `/api/coordinator/blocks/${inside.id}/schedule/preview`, { schedule: week });
+    assert.equal(preview.response.status, 200, JSON.stringify(preview.body));
+    assert.deepEqual(preview.body.students.map((row) => row.student_id), [it], "only the trainee inside the scope");
+    await sameAsMissing(coordinator, "POST", (id) => `/api/coordinator/blocks/${id}/schedule/preview`, outside.id, MISSING_RECORD, 404, { schedule: week });
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/blocks/${id}/schedule`, outside.id, MISSING_RECORD, 404, { schedule: week, existing: "skip" });
+    await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/blocks/${id}`, outside.id, MISSING_RECORD, 404, { year_level: 5 });
+    const edited = await call(coordinator, "PUT", `/api/coordinator/blocks/${inside.id}`, { year_level: 5 });
+    assert.equal(edited.response.status, 200, JSON.stringify(edited.body));
+    const [kept] = await sql(`SELECT is_active FROM blocks WHERE id = $1`, [outside.id]);
+    assert.equal(kept.is_active, true);
+  } finally {
+    await sql(`UPDATE students SET block_id = NULL WHERE block_id = ANY($1)`, [[inside.id, outside.id]]);
+    await sql(`DELETE FROM blocks WHERE id = ANY($1)`, [[inside.id, outside.id]]);
+  }
+});
+
+test("company choices and assigning a company stay inside the scope", async () => {
+  const { fx, coordinator } = await setup();
+  const { it, ab } = fx.idorTrainees;
+  const { idor, idorLn } = fx.companies;
+  const term = await pastTerm("idor choices");
+  try {
+    await sql(`UPDATE students SET term_id = $1 WHERE student_id = ANY($2)`, [term, [it, ab]]);
+    await sql(`INSERT INTO company_choices (student_id, term_id, rank, company_id) VALUES ($1, $3, 1, $4), ($2, $3, 1, $4), ($2, $3, 2, $5)`, [
+      it,
+      ab,
+      term,
+      idor.id,
+      idorLn.id,
+    ]);
+    const board = await call(coordinator, "GET", `/api/coordinator/company-choices?term_id=${term}`);
+    assert.equal(board.response.status, 200, JSON.stringify(board.body));
+    assert.deepEqual(board.body.students.map((row) => row.student_id), [it], "only the trainee inside the scope");
+    const companies = Object.fromEntries(board.body.companies.map((row) => [row.id, row]));
+    assert.ok(!companies[idorLn.id], "the Lingayen company is not on the board");
+    assert.equal(companies[idor.id]?.any_choice, 1, "only choices of trainees inside the scope are counted");
+    assert.equal(companies[idor.id]?.placed, 1, "only placements inside the scope are counted");
+
+    const assign = (companyId) => ({ company_id: companyId });
+    await sameAsMissing(coordinator, "POST", () => `/api/coordinator/students/${enc(it)}/assign-company`, idorLn.id, Number(MISSING_RECORD), 404, assign);
+    const done = await call(coordinator, "POST", `/api/coordinator/students/${enc(it)}/assign-company`, assign(idor.id));
+    assert.equal(done.response.status, 200, JSON.stringify(done.body));
+  } finally {
+    await sql(`DELETE FROM notifications WHERE student_id = $1 AND title = 'Your agency is assigned'`, [it]);
+    await dropTerm(term);
+    await buildOrgFixture(); // placements back as they were
+  }
+});

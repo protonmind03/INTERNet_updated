@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { coordinatorName } from "../services/coordinatorName";
 import { addDays } from "../services/kpis";
 import { calendarDay } from "../services/traineeRecord";
+import { companyScopeSql } from "../auth/scope";
 import { currentScope, scopeCondition, studentInScope } from "../services/coordinatorScope";
 import { CHECK_IN_KINDS, weekOf, type CheckInKind } from "../services/monitoringPlan";
 import { phToday } from "../services/phTime";
@@ -56,16 +57,20 @@ export function registerMonitoringPlanRoutes(app: express.Express, deps: Depende
     try {
       const today = phToday();
       const week = weekOf(today);
-      // Company-wide check-ins are for everyone; one about a student, only within the scope.
+      // A check-in about a student, only within the scope; one about a whole
+      // company, only when the company is inside it (Task 4).
       const scope = scopeCondition("v.student_id", 0);
-      const scopeSql = scope.sql ? ` AND (v.student_id IS NULL OR (TRUE${scope.sql}))` : "";
+      const plannedCompanies = companyScopeSql(currentScope(), "c", scope.values.length);
       const studentScope = scopeCondition("s.student_id", 0);
+      const listedCompanies = companyScopeSql(currentScope(), "c", studentScope.values.length);
       const [planned, companies] = await Promise.all([
         pool.query(
           `SELECT ${PLAN_COLUMNS} FROM ${PLAN_FROM}
-           WHERE v.status = 'planned'${scopeSql}
+           WHERE v.status = 'planned'
+             AND (v.student_id IS NULL OR (TRUE${scope.sql}))
+             AND (v.student_id IS NOT NULL OR ${plannedCompanies.sql})
            ORDER BY v.planned_on, LOWER(c.name), v.id LIMIT 500`,
-          scope.values
+          [...scope.values, ...plannedCompanies.values]
         ),
         pool.query(
           `SELECT c.id, c.name,
@@ -73,10 +78,10 @@ export function registerMonitoringPlanRoutes(app: express.Express, deps: Depende
                     FILTER (WHERE s.student_id IS NOT NULL), '[]'::json) AS students
            FROM companies c
            LEFT JOIN students s ON s.company_id = c.id AND s.is_active = TRUE${studentScope.sql}
-           WHERE c.is_active = TRUE
+           WHERE c.is_active = TRUE AND ${listedCompanies.sql}
            GROUP BY c.id, c.name
            ORDER BY LOWER(c.name)`,
-          studentScope.values
+          [...studentScope.values, ...listedCompanies.values]
         ),
       ]);
       const rows = planned.rows as { planned_on: string }[];
@@ -101,7 +106,9 @@ export function registerMonitoringPlanRoutes(app: express.Express, deps: Depende
       if ("problem" in read) return res.status(400).json({ message: read.problem });
       const companyId = Number(req.body?.company_id);
       if (!Number.isSafeInteger(companyId) || companyId < 1) return res.status(400).json({ message: "Choose the company." });
-      const company = await pool.query(`SELECT 1 FROM companies WHERE id = $1 AND is_active = TRUE`, [companyId]);
+      // Task 4: a company outside the scope is refused as one that does not exist.
+      const inScope = companyScopeSql(currentScope(), "c", 1);
+      const company = await pool.query(`SELECT 1 FROM companies c WHERE c.id = $1 AND c.is_active = TRUE AND ${inScope.sql}`, [companyId, ...inScope.values]);
       if (company.rows.length === 0) return res.status(400).json({ message: "Choose an active company." });
       const studentId = text(req.body?.student_id) || null;
       if (studentId) {

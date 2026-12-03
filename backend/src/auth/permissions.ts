@@ -201,6 +201,12 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/students": { resource: "trainee", action: "read" },
   "GET /api/coordinator/students/:studentId/overview": { resource: "trainee", action: "read" },
   "PUT /api/coordinator/students/:studentId": { resource: "trainee", action: "update" },
+  // Terms and blocks (sections): who is in them, and their schedule (Task 4 fix round 1).
+  "POST /api/coordinator/terms/:id/students": { resource: "trainee", action: "update" },
+  "POST /api/coordinator/terms/:id/close": { resource: "trainee", action: "update" },
+  "PUT /api/coordinator/blocks/:id": { resource: "trainee", action: "update" },
+  "POST /api/coordinator/blocks/:id/schedule/preview": { resource: "trainee", action: "read" },
+  "PUT /api/coordinator/blocks/:id/schedule": { resource: "trainee", action: "update" },
 
   // attendance
   "POST /api/absences": { resource: "attendance", action: "create" },
@@ -228,6 +234,7 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/clearance": { resource: "deployment", action: "read" },
   "POST /api/coordinator/students/:studentId/assign-company": { resource: "deployment", action: "create" },
   "POST /api/coordinator/supervisors/:supervisorId/reassign": { resource: "deployment", action: "update" },
+  "GET /api/coordinator/company-choices": { resource: "deployment", action: "read" },
 
   // company
   "GET /api/students/:studentId/geofence": { resource: "company", action: "read" },
@@ -236,6 +243,15 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/company-records/:id/page": { resource: "company", action: "read" },
   "POST /api/coordinator/company-records": { resource: "company", action: "create" },
   "POST /api/coordinator/company-records/:id/screenings": { resource: "company", action: "update" },
+  // Site visits and the monitoring plan: about a company (Task 4 fix round 1).
+  "GET /api/coordinator/site-visits": { resource: "company", action: "read" },
+  "POST /api/coordinator/site-visits": { resource: "company", action: "update" },
+  "PUT /api/coordinator/site-visits/:id": { resource: "company", action: "update" },
+  "DELETE /api/coordinator/site-visits/:id": { resource: "company", action: "update" },
+  "GET /api/coordinator/monitoring-plan": { resource: "company", action: "read" },
+  "POST /api/coordinator/monitoring-plan": { resource: "company", action: "update" },
+  "PUT /api/coordinator/monitoring-plan/:id": { resource: "company", action: "update" },
+  "POST /api/coordinator/monitoring-plan/:id/done": { resource: "company", action: "update" },
   // Deciding an agency a trainee suggested (approving one makes the company).
   "PUT /api/coordinator/company-requests/:id/decision": { resource: "company", action: "create" },
 

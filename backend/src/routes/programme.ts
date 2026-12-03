@@ -3,7 +3,7 @@ import nodePath from "node:path";
 import type express from "express";
 import { Zip, ZipPassThrough } from "fflate";
 import type { Pool } from "pg";
-import { currentScope, traineeInScope } from "../auth/scope";
+import { currentScope, traineeInScope, traineeScopeSql } from "../auth/scope";
 import { phClock } from "../services/phTime";
 import { pictureZipNames, zipNames, zipProblem } from "../services/documentZip";
 import { readPrivateFile } from "../services/privateFileStore";
@@ -393,10 +393,13 @@ export function registerProgrammeRoutes(app: express.Express, deps: ProgrammeDep
       [blockId]
     );
     if (block.rows.length === 0) return null;
+    // Task 4: only the block's students inside the coordinator's scope (the
+    // block itself is checked before the route runs, auth/scope.ts).
+    const inScope = traineeScopeSql(currentScope(), "s", 1);
     const students = await db.query<{ student_id: string; name: string; weeks: number; anchor: string | null }>(
-      `SELECT student_id, name, COALESCE(schedule_weeks, 1)::int AS weeks, TO_CHAR(schedule_anchor, 'YYYY-MM-DD') AS anchor
-       FROM students WHERE block_id = $1 AND is_active = TRUE ORDER BY name${lock ? " FOR UPDATE" : ""}`,
-      [blockId]
+      `SELECT s.student_id, s.name, COALESCE(s.schedule_weeks, 1)::int AS weeks, TO_CHAR(s.schedule_anchor, 'YYYY-MM-DD') AS anchor
+       FROM students s WHERE s.block_id = $1 AND s.is_active = TRUE AND ${inScope.sql} ORDER BY s.name${lock ? " FOR UPDATE OF s" : ""}`,
+      [blockId, ...inScope.values]
     );
     const rows = await db.query<{ student_id: string; week: number; day: string; start: string; end: string; lunchStart: string | null; lunchEnd: string | null }>(
       `SELECT student_id, COALESCE(week, 1)::int AS week, INITCAP(TRIM(day)) AS day, TO_CHAR(start_time, 'HH24:MI') AS start, TO_CHAR(end_time, 'HH24:MI') AS "end",

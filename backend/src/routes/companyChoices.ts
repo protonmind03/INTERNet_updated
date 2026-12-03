@@ -1,5 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
+import { companyScopeSql, currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
 import { sameId } from "../services/ids";
 import { PlacementError, withPlacement } from "../services/placement";
@@ -216,6 +217,10 @@ export function registerCompanyChoiceRoutes(app: express.Express, deps: Dependen
       );
       if (term.rows.length === 0) return res.status(404).json({ message: "Term not found." });
       const scope = scopeCondition("s.student_id", 1);
+      // One set of values serves the three clauses: the same four, in the same order.
+      const choosers = traineeScopeSql(currentScope(), "cs", 1);
+      const placed = traineeScopeSql(currentScope(), "p", 1);
+      const companiesInScope = companyScopeSql(currentScope(), "c", 1);
       const [students, companies] = await Promise.all([
         pool.query(
           `SELECT TRIM(s.student_id::text) AS student_id, s.name, s.company, s.company_id, p.short_code AS program,
@@ -229,17 +234,20 @@ export function registerCompanyChoiceRoutes(app: express.Express, deps: Dependen
         ),
         pool.query(
           // The term's choices counted once per company; only companies someone chose are listed.
+          // Task 4: only companies inside the scope, and only the choices and
+          // placements of students inside it.
           `WITH ch AS (
-             SELECT company_id, COUNT(*) FILTER (WHERE rank = 1)::int AS first_choice, COUNT(*)::int AS any_choice
-             FROM company_choices WHERE term_id = $1 GROUP BY company_id
+             SELECT ch.company_id, COUNT(*) FILTER (WHERE ch.rank = 1)::int AS first_choice, COUNT(*)::int AS any_choice
+             FROM company_choices ch JOIN students cs ON cs.student_id = ch.student_id
+             WHERE ch.term_id = $1 AND ${choosers.sql} GROUP BY ch.company_id
            )
            SELECT c.id, c.name, c.slots,
-                  (SELECT COUNT(*)::int FROM students p WHERE p.company_id = c.id AND p.is_active = TRUE AND p.term_id = $1) AS placed,
+                  (SELECT COUNT(*)::int FROM students p WHERE p.company_id = c.id AND p.is_active = TRUE AND p.term_id = $1 AND ${placed.sql}) AS placed,
                   ch.first_choice, ch.any_choice
            FROM companies c JOIN ch ON ch.company_id = c.id
-           WHERE c.is_active = TRUE AND c.status = 'approved'
+           WHERE c.is_active = TRUE AND c.status = 'approved' AND ${companiesInScope.sql}
            ORDER BY ch.first_choice DESC, LOWER(c.name)`,
-          [termId]
+          [termId, ...choosers.values]
         ),
       ]);
       return res.json({
@@ -260,7 +268,9 @@ export function registerCompanyChoiceRoutes(app: express.Express, deps: Dependen
       const studentId = String(req.params.studentId);
       const companyId = Number(req.body?.company_id);
       if (!Number.isSafeInteger(companyId) || companyId < 1) return res.status(400).json({ message: "Choose a company." });
-      const company = await pool.query<{ name: string }>(`SELECT name FROM companies WHERE id = $1`, [companyId]);
+      // Task 4 (ruled): a company outside the scope is not found, as a missing one.
+      const inScope = companyScopeSql(currentScope(), "c", 1);
+      const company = await pool.query<{ name: string }>(`SELECT c.name FROM companies c WHERE c.id = $1 AND ${inScope.sql}`, [companyId, ...inScope.values]);
       if (company.rows.length === 0) return res.status(404).json({ message: "Company not found." });
       const name = company.rows[0].name;
       const done = await withPlacement(pool, name, studentId, async (db) =>

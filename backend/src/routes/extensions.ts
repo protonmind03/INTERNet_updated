@@ -21,7 +21,7 @@ import { sameId, sqlSameId } from "../services/ids";
 import { PlacementError, withPlacement } from "../services/placement";
 import { markActed } from "../services/notificationKinds";
 import { currentScope, scopeCondition } from "../services/coordinatorScope";
-import { companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
+import { blockScopeSql, companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
 import { isSemester } from "../services/semesters";
 import { StaffIdError, campusOf, lockStaffIds, nextStaffId } from "../services/staffIds";
 
@@ -2267,14 +2267,17 @@ export function registerExtensionRoutes(
           return res.status(400).json({ message: "That list of students is not readable." });
         }
       }
+      // Task 4: only students inside the coordinator's scope; one outside is
+      // left out as one who does not exist is (the count cannot tell them apart).
+      const scope = currentScope();
       const result = everyoneWithout
         ? await pool.query(
-            `UPDATE students SET term_id = $1 WHERE term_id IS NULL AND is_active = TRUE`,
-            [id]
+            `UPDATE students s SET term_id = $1 WHERE s.term_id IS NULL AND s.is_active = TRUE AND ${traineeScopeSql(scope, "s", 1).sql}`,
+            [id, ...traineeScopeSql(scope, "s", 1).values]
           )
         : await pool.query(
-            `UPDATE students SET term_id = $1 WHERE student_id = ANY($2::text[])`,
-            [id, (listed as string[]).map((value) => value.trim())]
+            `UPDATE students s SET term_id = $1 WHERE s.student_id = ANY($2::text[]) AND ${traineeScopeSql(scope, "s", 2).sql}`,
+            [id, (listed as string[]).map((value) => value.trim()), ...traineeScopeSql(scope, "s", 2).values]
           );
       const count = result.rowCount ?? 0;
       return res.json({
@@ -2306,20 +2309,26 @@ export function registerExtensionRoutes(
         return res.status(409).json({ message: "That term is already closed." });
       }
       // Deactivate, never delete: every record of these students stays.
+      // Task 4 (ruled): terms are the university's, but a coordinator closing
+      // one deactivates only the students and blocks inside their scope; a
+      // system grant closes it for everyone.
+      const scope = currentScope();
+      const studentsInScope = traineeScopeSql(scope, "s", 1);
       const deactivated = await client.query<{ student_id: string }>(
-        `UPDATE students SET is_active = FALSE
-         WHERE term_id = $1 AND is_active = TRUE
-         RETURNING student_id`,
-        [id]
+        `UPDATE students s SET is_active = FALSE
+         WHERE s.term_id = $1 AND s.is_active = TRUE AND ${studentsInScope.sql}
+         RETURNING s.student_id`,
+        [id, ...studentsInScope.values]
       );
       const ids = deactivated.rows.map((row) => String(row.student_id));
       // The term's blocks go with it, and are remembered the same way, so
       // they stop being offered in pickers and filters.
+      const blocksInScope = blockScopeSql(scope, "b", 1);
       const blocks = await client.query<{ id: number }>(
-        `UPDATE blocks SET is_active = FALSE, updated_at = NOW()
-         WHERE term_id = $1 AND is_active = TRUE
-         RETURNING id`,
-        [id]
+        `UPDATE blocks b SET is_active = FALSE, updated_at = NOW()
+         WHERE b.term_id = $1 AND b.is_active = TRUE AND ${blocksInScope.sql}
+         RETURNING b.id`,
+        [id, ...blocksInScope.values]
       );
       await client.query(
         `UPDATE terms SET is_closed = TRUE, closed_at = NOW(),
@@ -4293,13 +4302,18 @@ export function registerExtensionRoutes(
       if (company !== undefined && !/^\d{1,9}$/.test(String(company))) {
         return res.status(400).json({ message: "That is not a company." });
       }
-      // Phase 2.3: a visit about one student (a check-in marked done) is shown only within the coordinator's scope.
+      // Phase 2.3: a visit about one student (a check-in marked done) is shown
+      // only within the coordinator's scope; Task 4: one about a whole company,
+      // only when the company is inside it.
       const scope = scopeCondition("v.student_id", 1);
+      const companies = companyScopeSql(currentScope(), "c", 1 + scope.values.length);
       const result = await pool.query(
         `SELECT ${VISIT_COLUMNS} FROM ${VISIT_FROM}
-         WHERE ($1::int IS NULL OR v.company_id = $1::int) AND v.status = 'done'${scope.sql ? ` AND (v.student_id IS NULL OR (TRUE${scope.sql}))` : ""}
+         WHERE ($1::int IS NULL OR v.company_id = $1::int) AND v.status = 'done'
+           AND (v.student_id IS NULL OR (TRUE${scope.sql}))
+           AND (v.student_id IS NOT NULL OR ${companies.sql})
          ORDER BY v.visit_date DESC, v.id DESC LIMIT 500`,
-        [company === undefined ? null : Number(company), ...scope.values]
+        [company === undefined ? null : Number(company), ...scope.values, ...companies.values]
       );
       return res.json({ visits: result.rows });
     } catch (error) {
@@ -4313,8 +4327,10 @@ export function registerExtensionRoutes(
       const auth = (req as AuthedRequest).auth!;
       const read = readVisit(req.body);
       if ("problem" in read) return res.status(400).json({ message: read.problem });
+      // Task 4: a company outside the scope is refused as one that does not exist.
+      const inScope = companyScopeSql(currentScope(), "c", 1);
       const [company, me] = await Promise.all([
-        pool.query(`SELECT 1 FROM companies WHERE id = $1`, [read.visit.companyId]),
+        pool.query(`SELECT 1 FROM companies c WHERE c.id = $1 AND ${inScope.sql}`, [read.visit.companyId, ...inScope.values]),
         pool.query<{ name: string }>(`SELECT name FROM coordinators WHERE coordinator_id = $1`, [auth.id]),
       ]);
       if (company.rows.length === 0) {
@@ -4340,7 +4356,9 @@ export function registerExtensionRoutes(
       }
       const read = readVisit(req.body);
       if ("problem" in read) return res.status(400).json({ message: read.problem });
-      const company = await pool.query(`SELECT 1 FROM companies WHERE id = $1`, [read.visit.companyId]);
+      // Task 4: moved to a company outside the scope: refused as one that does not exist.
+      const inScope = companyScopeSql(currentScope(), "c", 1);
+      const company = await pool.query(`SELECT 1 FROM companies c WHERE c.id = $1 AND ${inScope.sql}`, [read.visit.companyId, ...inScope.values]);
       if (company.rows.length === 0) {
         return res.status(400).json({ message: "Choose a company from the Companies page." });
       }

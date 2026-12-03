@@ -355,6 +355,25 @@ export async function blockInScope(pool: Db, scope: Scope, blockId: number): Pro
   return found.rows.length > 0;
 }
 
+/**
+ * SQL: the blocks row under `alias` is inside the scope (as blockInScope).
+ * Values numbered from paramOffset + 1, the trainee clause's four in the
+ * same order. Only staff grants reach blocks: any other scope is FALSE.
+ */
+export function blockScopeSql(scope: Scope, alias: string, paramOffset: number): { sql: string; values: unknown[] } {
+  if (!ALIAS.test(alias)) throw new Error(`Not a table alias: ${alias}`);
+  if (scope.kind !== "grants") return { sql: "FALSE", values: [] };
+  if (scope.system) return { sql: "TRUE", values: [] };
+  const at = (n: number) => `$${paramOffset + n}`;
+  return {
+    sql:
+      `${alias}.id IN (SELECT scope_b.id FROM blocks scope_b JOIN programs scope_bp ON scope_bp.id = scope_b.program_id` +
+      ` WHERE scope_bp.campus_id = ANY(${at(1)}::int[]) OR scope_bp.college_id = ANY(${at(2)}::int[])` +
+      ` OR scope_bp.id = ANY(${at(3)}::int[]) OR scope_b.id = ANY(${at(4)}::int[]))`,
+    values: [scope.campuses, scope.colleges, scope.programs, scope.sections],
+  };
+}
+
 /** Throws 404, as for a student who does not exist, unless the student is inside the scope. */
 export async function assertTraineeInScope(pool: Db, scope: Scope, studentId: string): Promise<void> {
   if (!(await traineeInScope(pool, scope, studentId))) throw new NotFound("Student not found.");
@@ -389,7 +408,7 @@ export function scopeCondition(studentIdColumn: string, paramsSoFar: number): { 
 /** A concern's student: its filer, or the intern a supervisor's concern is about (reported_student_id). */
 const CONCERN_STUDENT = "SELECT COALESCE(student_id, reported_student_id) AS student_id FROM complaints WHERE id::text = $1";
 /** A site visit or planned check-in's student, when it is about one (Phase 2.3). */
-const VISIT_STUDENT = "SELECT student_id FROM site_visits WHERE id::text = $1";
+const VISIT_STUDENT = "SELECT student_id, company_id FROM site_visits WHERE id::text = $1";
 const ATTENDANCE_STUDENT = "SELECT student_id FROM attendance WHERE id::text = $1";
 const ATTACHMENT_STUDENT = "SELECT student_id FROM attachments WHERE id::text = $1";
 const DOCUMENT_STUDENT = "SELECT student_id FROM documents WHERE id::text = $1";
@@ -482,6 +501,12 @@ const COMPANY_RECORDS: Record<string, { param: string; company: string; notFound
   },
 };
 const COMPANY_REQUEST_ROUTES = new Set(["/api/coordinator/company-requests/:id/decision"]);
+/** Routes about one block (section): its program must be inside the grant (Task 4 fix round 1). */
+const BLOCK_ROUTES = new Set([
+  "/api/coordinator/blocks/:id",
+  "/api/coordinator/blocks/:id/schedule",
+  "/api/coordinator/blocks/:id/schedule/preview",
+]);
 const SUPERVISOR_ROUTES = new Set([
   "/api/coordinator/supervisors/:supervisorId",
   "/api/coordinator/supervisors/:supervisorId/status",
@@ -503,7 +528,7 @@ const routePath = (req: RouteRequest): string => {
  * named does not exist; `id` null: it exists but is about no student (a
  * check-in about a whole company). `notFound`: the route's words.
  */
-type About = { kind: "student" | "supervisor"; id: string | null; missing: boolean; notFound: string };
+type About = { kind: "student" | "supervisor"; id: string | null; missing: boolean; notFound: string; companyId?: number | null };
 
 async function personOf(pool: Db, req: RouteRequest): Promise<About | undefined> {
   const params = req.params as Record<string, string | undefined>;
@@ -517,12 +542,13 @@ async function personOf(pool: Db, req: RouteRequest): Promise<About | undefined>
   }
   const record = SCOPED_RECORDS[path];
   if (!record) return undefined;
-  const found = await pool.query<{ student_id: string | null }>(record.student, [params[record.param] ?? ""]);
+  const found = await pool.query<{ student_id: string | null; company_id?: number | null }>(record.student, [params[record.param] ?? ""]);
   return {
     kind: "student",
     id: found.rows[0]?.student_id ?? null,
     missing: found.rows.length === 0,
     notFound: record.notFound,
+    companyId: found.rows[0]?.company_id ?? null,
   };
 }
 
@@ -571,6 +597,16 @@ export async function outsideScopeAnswer(
   if (SUPERVISOR_ROUTES.has(path)) {
     return (await supervisorInScope(pool, scope, params.supervisorId ?? "")) ? null : "Supervisor not found.";
   }
+  if (BLOCK_ROUTES.has(path)) {
+    // A block that does not exist is the handler's to answer: api.test.cjs
+    // ("one schedule is set for a block…") checks a schedule's validation on
+    // a missing block. Waiting on a ruling (task-4-report.md, fix round 1).
+    const id = params.id ?? "";
+    if (!/^[0-9]{1,9}$/.test(id)) return null;
+    const exists = await pool.query(`SELECT 1 FROM blocks WHERE id = $1`, [Number(id)]);
+    if (exists.rows.length === 0) return null;
+    return (await blockInScope(pool, scope, Number(id))) ? null : "Block not found.";
+  }
   return personAnswer(pool, scope, req, role);
 }
 
@@ -579,7 +615,12 @@ async function personAnswer(pool: Db, scope: Scope, req: RouteRequest, role: "co
   const about = await personOf(pool, req);
   if (!about) return null;
   if (about.missing) return about.notFound;
-  if (about.id === null) return null; // a record about no student
+  if (about.id === null) {
+    // A record about no student: a site visit or check-in about a whole
+    // company is the company's (Task 4 fix round 1), for coordinators.
+    if (about.companyId === null || about.companyId === undefined || role !== "coordinator") return null;
+    return (await companyInScope(pool, scope, String(about.companyId))) ? null : about.notFound;
+  }
   if (about.kind === "supervisor") {
     if (role !== "coordinator") return null; // the Director's: see outsideScopeAnswer
     return (await supervisorInScope(pool, scope, about.id)) ? null : about.notFound;
