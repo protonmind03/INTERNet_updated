@@ -32,6 +32,20 @@ const drawPicture = async (page: Page) =>
     "base64"
   );
 
+/**
+ * When the test's time-in happened: 08:00 Manila on the test's own day, or a
+ * minute ago when that is still ahead, and never before the day began or more
+ * than 11 hours ago (a time-in recorded over 12 hours ago is refused). "An
+ * hour ago" fell on yesterday for a run between 00:00 and 01:00 in Manila (F-37).
+ */
+function timedInAt(): string {
+  const now = Date.now();
+  const startOfDay = Date.parse(`${today()}T00:00:00+08:00`);
+  const eight = Date.parse(`${today()}T08:00:00+08:00`);
+  const earliest = Math.max(startOfDay, now - 11 * 3_600_000);
+  return new Date(Math.max(earliest, Math.min(eight, now - 60_000))).toISOString();
+}
+
 /** A new student of the demo supervisor, signed up and agreed to the notice, with today's log open. */
 async function freshStudent() {
   const coordinator = await apiSession("coordinator");
@@ -52,10 +66,10 @@ async function freshStudent() {
   await api(token, "POST", `/api/students/${id}/privacy/consent`, { version: privacy.body.notice.version });
   // Today's log, started the way a phone with no connection would have.
   const started = await api(token, "POST", "/api/attendance/offline-time-in", {
-    occurred_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+    occurred_at: timedInAt(),
     client_request_id: `pictures-${Date.now()}`,
   });
-  expect(started.status).toBe(201);
+  expect(started.status, JSON.stringify(started.body)).toBe(201);
   const logs = await api<{ attendance: { id: number; date: string }[] }>(token, "GET", `/api/attendance/${id}`);
   const log = logs.body.attendance.find((entry) => entry.date === today())!;
   return { id, email, name, token, log, coordinator, supervisor, account: { ...ACCOUNTS.student, email, password: "PicturesCheck456!" } };
