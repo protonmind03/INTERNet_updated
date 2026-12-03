@@ -68,6 +68,11 @@ jobs:
       - name: Every route has a test
         run: npm run check:route-tests
 
+      # Plan B Task 5: every route is in the permission map, and every read of
+      # trainee records is scoped (or listed, with a reason, in scope-allowlist.json).
+      - name: Every student query is scoped
+        run: npm run check:scope
+
       # Iteration 17: docs/ARCHITECTURE.md is generated from the route
       # registrations and service imports; a change that alters them without
       # regenerating it (npm run docs:architecture) fails here.

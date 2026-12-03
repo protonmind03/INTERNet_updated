@@ -34,6 +34,7 @@
     "test": "node --test test/*.test.cjs",
     "lint": "tsx src/scripts/lint-time-zone.ts",
     "check:route-tests": "tsx src/scripts/check-route-tests.ts",
+    "check:scope": "tsx src/scripts/check-scope.ts",
     "docs:architecture": "tsx src/scripts/architecture-diagram.ts",
     "docs:permissions": "tsx src/scripts/permission-matrix-doc.ts"
   },
