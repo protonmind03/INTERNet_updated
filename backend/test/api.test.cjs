@@ -741,13 +741,7 @@ test("local logins are not forced to change password", async () => {
   assert.equal(Object.hasOwn(result.body.coordinator, "password"), false);
 });
 
-test("complaint resolution validates input and no longer fails on the update", async () => {
-  const invalidStatus = await jsonRequest(
-    "/api/coordinator/complaints/0/resolve",
-    jsonBody(coordinatorToken, "PATCH", { status: "Bogus" })
-  );
-  assert.equal(invalidStatus.response.status, 400);
-
+test("complaint resolution validates input and no longer fails on the update", async (t) => {
   // The update query used to fail for every request (HTTP 500). With an id
   // that does not exist it must now run and report "not found".
   for (const status of ["In Review", "Resolved", "Dismissed"]) {
@@ -757,12 +751,38 @@ test("complaint resolution validates input and no longer fails on the update", a
     );
     assert.equal(result.response.status, 404, `${status} should reach the database`);
   }
+  // A concern that does not exist is not found whatever the body says, in the
+  // words a concern outside the coordinator's scope gets (idor.test.cjs).
+  const missingConcern = await jsonRequest(
+    "/api/coordinator/complaints/0/resolve",
+    jsonBody(coordinatorToken, "PATCH", { status: "Bogus" })
+  );
+  assert.equal(missingConcern.response.status, 404);
+  assert.deepEqual(missingConcern.body, { message: "Concern not found." });
 
   const wrongRole = await jsonRequest(
     "/api/coordinator/complaints/0/resolve",
     jsonBody(studentToken, "PATCH", { status: "Resolved" })
   );
   assert.equal(wrongRole.response.status, 403);
+
+  // An invalid status, on a real concern the coordinator can reach.
+  if (needsWrites(t)) return;
+  const pool = localTestPool();
+  const concern = (await pool.query(
+    `INSERT INTO complaints (student_id, report_type, category, description) VALUES ($1, 'student', 'Conduct', 'Resolution validation test.') RETURNING id`,
+    [student.student_id]
+  )).rows[0].id;
+  try {
+    const invalidStatus = await jsonRequest(
+      `/api/coordinator/complaints/${concern}/resolve`,
+      jsonBody(coordinatorToken, "PATCH", { status: "Bogus" })
+    );
+    assert.equal(invalidStatus.response.status, 400);
+  } finally {
+    await pool.query(`DELETE FROM complaints WHERE id = $1`, [concern]);
+    await pool.end();
+  }
 });
 
 test("attendance review requires a reason to reject", async () => {
@@ -1157,7 +1177,7 @@ test("bulk import, announcements and password resets are coordinator-only and va
   assert.equal(supervisorReset.response.status, 403);
 });
 
-test("a complaint conversation is hidden from people outside it", async () => {
+test("a complaint conversation is hidden from people outside it", async (t) => {
   const supervisor = await supervisorSession();
 
   const anonymous = await jsonRequest("/api/complaints/1/messages");
@@ -1168,11 +1188,14 @@ test("a complaint conversation is hidden from people outside it", async () => {
   });
   assert.equal(unknown.response.status, 404);
 
-  const emptyReply = await jsonRequest(
+  // A reply to a concern that does not exist is not found whatever it says,
+  // in the words a concern outside the coordinator's scope gets (idor.test.cjs).
+  const missingReply = await jsonRequest(
     "/api/complaints/0/messages",
     jsonBody(coordinatorToken, "POST", { message: "" })
   );
-  assert.equal(emptyReply.response.status, 400);
+  assert.equal(missingReply.response.status, 404);
+  assert.deepEqual(missingReply.body, { message: "Concern not found." });
 
   // A complaint the student filed is not the supervisor's to read.
   const mine = await jsonRequest(`/api/complaints/student/${student.student_id}`, {
@@ -1191,6 +1214,24 @@ test("a complaint conversation is hidden from people outside it", async () => {
       headers: authHeaders(supervisor.token),
     });
     assert.equal(outsider.response.status, 404);
+  }
+
+  // An empty reply, on a real concern the coordinator can reach.
+  if (needsWrites(t)) return;
+  const pool = localTestPool();
+  const concern = (await pool.query(
+    `INSERT INTO complaints (student_id, report_type, category, description) VALUES ($1, 'student', 'Conduct', 'Empty reply test.') RETURNING id`,
+    [student.student_id]
+  )).rows[0].id;
+  try {
+    const emptyReply = await jsonRequest(
+      `/api/complaints/${concern}/messages`,
+      jsonBody(coordinatorToken, "POST", { message: "" })
+    );
+    assert.equal(emptyReply.response.status, 400);
+  } finally {
+    await pool.query(`DELETE FROM complaints WHERE id = $1`, [concern]);
+    await pool.end();
   }
 });
 
@@ -1386,7 +1427,7 @@ test("the coordinator dashboard count matches the flagged list", async () => {
   }
 });
 
-test("student records, reassignment and settling are coordinator-only and validated", async () => {
+test("student records, reassignment and settling are coordinator-only and validated", async (t) => {
   const supervisor = await supervisorSession();
   const id = supervisor.supervisor.supervisor_id;
 
@@ -1425,11 +1466,14 @@ test("student records, reassignment and settling are coordinator-only and valida
   );
   assert.equal(supervisorMoves.response.status, 403);
 
-  const nothingToSettle = await jsonRequest(
+  // A log that does not exist is not found, in the words a log outside the
+  // coordinator's scope gets (idor.test.cjs), before anything else.
+  const missingLog = await jsonRequest(
     "/api/coordinator/attendance/0/acknowledge",
     jsonBody(coordinatorToken, "POST", {})
   );
-  assert.equal(nothingToSettle.response.status, 409);
+  assert.equal(missingLog.response.status, 404);
+  assert.deepEqual(missingLog.body, { message: "Attendance record not found." });
 
   const supervisorSettles = await jsonRequest(
     "/api/coordinator/attendance/0/acknowledge",
@@ -1456,6 +1500,26 @@ test("student records, reassignment and settling are coordinator-only and valida
     jsonBody(coordinatorToken, "PATCH", { status: "Approved" })
   );
   assert.equal(coordinatorReview.response.status, 404);
+
+  // Only a flagged rejection can be settled: a real log of the demo
+  // student's, pending (a missing id is "not found" since Task 4, above).
+  if (needsWrites(t)) return;
+  const pool = localTestPool();
+  const log = (await pool.query(
+    `INSERT INTO attendance (student_id, date, time_in, time_out, hours, status)
+     VALUES ($1, '2001-05-07', '2001-05-07 08:00', '2001-05-07 17:00', 8, 'Pending') RETURNING id`,
+    [student.student_id]
+  )).rows[0].id;
+  try {
+    const nothingToSettle = await jsonRequest(
+      `/api/coordinator/attendance/${log}/acknowledge`,
+      jsonBody(coordinatorToken, "POST", {})
+    );
+    assert.equal(nothingToSettle.response.status, 409);
+  } finally {
+    await pool.query(`DELETE FROM attendance WHERE id = $1`, [log]);
+    await pool.end();
+  }
 });
 
 test("the account wipe tool is gone", async () => {
@@ -9762,7 +9826,11 @@ test("appeals: within 7 days, one open per log, withdrawn by the student, upheld
   assert.equal((await jsonRequest("/api/appeals", jsonBody(coordinatorToken, "POST", {}))).response.status, 403);
   assert.equal((await jsonRequest("/api/coordinator/appeals", { headers: authHeaders(studentToken) })).response.status, 403);
   assert.equal((await jsonRequest("/api/coordinator/appeals?status=nonsense", { headers: authHeaders(coordinatorToken) })).response.status, 400);
-  assert.equal((await jsonRequest("/api/coordinator/appeals/1", jsonBody(coordinatorToken, "PUT", { decision: "maybe", note: "Looks fine." }))).response.status, 400);
+  // An appeal that does not exist is not found whatever the decision says, in
+  // the words an appeal outside the coordinator's scope gets (idor.test.cjs).
+  const missingAppeal = await jsonRequest("/api/coordinator/appeals/999999999", jsonBody(coordinatorToken, "PUT", { decision: "maybe", note: "Looks fine." }));
+  assert.equal(missingAppeal.response.status, 404);
+  assert.deepEqual(missingAppeal.body, { message: "Appeal not found." });
   assert.equal((await jsonRequest("/api/appeals/abc/withdraw", jsonBody(studentToken, "POST", {}))).response.status, 404);
   if (needsWrites(t)) return;
   const f = await rejectionFixture("APPEAL");
@@ -9789,6 +9857,8 @@ test("appeals: within 7 days, one open per log, withdrawn by the student, upheld
     const listed = await jsonRequest("/api/coordinator/appeals", { headers: authHeaders(coordinatorToken) });
     const seen = listed.body.appeals.find((entry) => entry.id === second.body.appeal.id);
     assert.deepEqual([seen.kind, seen.review_notes, seen.student_name], ["attendance_rejection", "Not at work.", "Check APPEAL"]);
+    // A decision that is neither, on this real open appeal.
+    assert.equal((await jsonRequest(`/api/coordinator/appeals/${second.body.appeal.id}`, jsonBody(coordinatorToken, "PUT", { decision: "maybe", note: "Looks fine." }))).response.status, 400);
     assert.equal((await decide(second.body.appeal.id, "overturned", "x")).response.status, 400, "a note is required");
     const overturned = await decide(second.body.appeal.id, "overturned");
     assert.equal(overturned.response.status, 200, JSON.stringify(overturned.body));

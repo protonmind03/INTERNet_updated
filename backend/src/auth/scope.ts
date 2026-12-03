@@ -395,26 +395,19 @@ const ATTACHMENT_STUDENT = "SELECT student_id FROM attachments WHERE id::text = 
 const DOCUMENT_STUDENT = "SELECT student_id FROM documents WHERE id::text = $1";
 
 /**
- * `handlerAnswersMissing`: the route answers a record that does not exist
- * itself, with something api.test.cjs relies on (a 400 for the body, a 409),
- * so the check before the handler leaves a missing one to it. Every other
- * record route is answered here, missing and out of scope alike, before its
- * body is read (Task 4 pre-review fix). Waiting on a ruling: see
- * task-4-report.md, "Pre-review fix".
+ * For staff, every record route is answered here when the record is missing
+ * or its student is outside the scope, alike, before its body is read (Task 4
+ * pre-review fix): a body the route would refuse tells nothing either.
  */
-type ScopedRecord = { param: string; student: string; notFound: string; handlerAnswersMissing?: true };
+type ScopedRecord = { param: string; student: string; notFound: string };
 
 const SCOPED_RECORDS: Record<string, ScopedRecord> = {
   "/api/attendance/:id/status": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
-  // A missing log is "nothing to settle", 409 (api.test.cjs "student records, reassignment and settling…").
-  "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found.", handlerAnswersMissing: true },
+  "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
   "/api/absences/:id/review": { param: "id", student: "SELECT student_id FROM absences WHERE id::text = $1", notFound: "Absence not found." },
-  // A bad decision on a missing appeal is 400 (api.test.cjs "appeals: within 7 days…").
-  "/api/coordinator/appeals/:id": { param: "id", student: "SELECT student_id FROM attendance_appeals WHERE id::text = $1", notFound: "Appeal not found.", handlerAnswersMissing: true },
-  // A bad status on a missing concern is 400 (api.test.cjs "complaint resolution validates input…").
-  "/api/coordinator/complaints/:id/resolve": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found.", handlerAnswersMissing: true },
-  // An empty reply to a missing concern is 400 (api.test.cjs "a complaint conversation is hidden…").
-  "/api/complaints/:id/messages": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found.", handlerAnswersMissing: true },
+  "/api/coordinator/appeals/:id": { param: "id", student: "SELECT student_id FROM attendance_appeals WHERE id::text = $1", notFound: "Appeal not found." },
+  "/api/coordinator/complaints/:id/resolve": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found." },
+  "/api/complaints/:id/messages": { param: "id", student: CONCERN_STUDENT, notFound: "Concern not found." },
   "/api/evaluations/:id": { param: "id", student: "SELECT student_id FROM evaluations WHERE id::text = $1", notFound: "Evaluation not found." },
   "/api/attachments/:id/preview": { param: "id", student: ATTACHMENT_STUDENT, notFound: "Picture not found." },
   "/api/attachments/:id/file": { param: "id", student: ATTACHMENT_STUDENT, notFound: "Picture not found." },
@@ -510,7 +503,7 @@ const routePath = (req: RouteRequest): string => {
  * named does not exist; `id` null: it exists but is about no student (a
  * check-in about a whole company). `notFound`: the route's words.
  */
-type About = { kind: "student" | "supervisor"; id: string | null; missing: boolean; notFound: string; handlerAnswersMissing?: true };
+type About = { kind: "student" | "supervisor"; id: string | null; missing: boolean; notFound: string };
 
 async function personOf(pool: Db, req: RouteRequest): Promise<About | undefined> {
   const params = req.params as Record<string, string | undefined>;
@@ -530,7 +523,6 @@ async function personOf(pool: Db, req: RouteRequest): Promise<About | undefined>
     id: found.rows[0]?.student_id ?? null,
     missing: found.rows.length === 0,
     notFound: record.notFound,
-    handlerAnswersMissing: record.handlerAnswersMissing,
   };
 }
 
@@ -586,7 +578,7 @@ export async function outsideScopeAnswer(
 async function personAnswer(pool: Db, scope: Scope, req: RouteRequest, role: "coordinator" | "director"): Promise<string | null> {
   const about = await personOf(pool, req);
   if (!about) return null;
-  if (about.missing) return about.handlerAnswersMissing ? null : about.notFound;
+  if (about.missing) return about.notFound;
   if (about.id === null) return null; // a record about no student
   if (about.kind === "supervisor") {
     if (role !== "coordinator") return null; // the Director's: see outsideScopeAnswer

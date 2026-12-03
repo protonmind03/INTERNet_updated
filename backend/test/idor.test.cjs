@@ -463,3 +463,31 @@ test("student-record routes look the record up through the scope before reading 
     await sql(`DELETE FROM site_visits WHERE id = $1`, [visit.id]);
   }
 });
+
+test("settling, appeals and concerns: outside the scope and missing are one 404, whatever the body", async () => {
+  const { fx, coordinator } = await setup();
+  const ab = fx.idorTrainees.ab;
+  // Settling a rejection: the out-of-scope log (I-AB's) is not found, as a missing one.
+  await sameAsMissing(coordinator, "POST", (id) => `/api/coordinator/attendance/${id}/acknowledge`, fx.records.iAb.attendanceId, MISSING_RECORD, 404, {});
+  const [appeal] = await sql(
+    `INSERT INTO attendance_appeals (attendance_id, student_id, kind, reason) VALUES ($1, $2, 'attendance_rejection', 'B-FX idor appeal reason.') RETURNING id`,
+    [fx.records.iAb.attendanceId, ab]
+  );
+  const [concern] = await sql(
+    `INSERT INTO complaints (student_id, report_type, category, description) VALUES ($1, 'student', 'Conduct', 'B-FX idor concern.') RETURNING id`,
+    [ab]
+  );
+  try {
+    const appeals = (id) => `/api/coordinator/appeals/${id}`;
+    await sameAsMissing(coordinator, "PUT", appeals, appeal.id, MISSING_RECORD, 404, { decision: "maybe", note: "Looks fine." });
+    await sameAsMissing(coordinator, "PUT", appeals, appeal.id, MISSING_RECORD, 404, { decision: "upheld", note: "B-FX idor decision." });
+    const [open] = await sql(`SELECT status FROM attendance_appeals WHERE id = $1`, [appeal.id]);
+    assert.equal(open.status, "open", "the appeal outside the scope is not decided");
+    await sameAsMissing(coordinator, "PATCH", (id) => `/api/coordinator/complaints/${id}/resolve`, concern.id, MISSING_RECORD, 404, { status: "Bogus" });
+    await sameAsMissing(coordinator, "POST", (id) => `/api/complaints/${id}/messages`, concern.id, MISSING_RECORD, 404, { message: "" });
+    await sameAsMissing(coordinator, "GET", (id) => `/api/complaints/${id}/messages`, concern.id, MISSING_RECORD, 404);
+  } finally {
+    await sql(`DELETE FROM attendance_appeals WHERE id = $1`, [appeal.id]);
+    await sql(`DELETE FROM complaints WHERE id = $1`, [concern.id]);
+  }
+});
