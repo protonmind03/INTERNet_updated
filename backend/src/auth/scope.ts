@@ -119,6 +119,7 @@ export async function resolveScope(pool: Db, auth: ScopeAuth): Promise<Scope> {
       const grants = (await loadGrants(pool, roles.accountKind as AccountKind, auth.id)).filter(
         (grant) => grant.role === roles.activeRole
       );
+      if (roles.activeRole === "instructor") return instructorScope(pool, auth.id, grants);
       return scopeOfGrants(roles.activeRole as Grant["role"], grants);
     }
     default:
@@ -139,6 +140,40 @@ export function scopeOfGrants(role: Grant["role"], grants: Grant[]): Scope {
     programs: ids("program"),
     sections: ids("section"),
     system: grants.some((grant) => grant.scopeKind === "system"),
+  };
+}
+
+/**
+ * An Instructor's scope: the sections they teach in a term that is open
+ * (instructor_sections, migration 096), and only those inside what their
+ * live instructor grants reach. The grants are the ceiling (a program, or
+ * wider, the coordinator who made the account held); revoking one takes its
+ * sections away at the next request. No live grant, or no section, is
+ * nothing at all: the scope has empty lists, which match no trainee.
+ */
+async function instructorScope(pool: Db, accountId: string, grants: Grant[]): Promise<Scope> {
+  if (grants.length === 0) return NONE;
+  const ceiling = scopeOfGrants("instructor", grants);
+  if (ceiling.kind !== "grants") return NONE;
+  const taught = await pool.query<{ block_id: number }>(
+    `SELECT DISTINCT isec.block_id
+     FROM instructor_sections isec
+     JOIN terms t ON t.id = isec.term_id AND t.is_closed = FALSE
+     JOIN blocks b ON b.id = isec.block_id
+     JOIN programs p ON p.id = b.program_id
+     WHERE isec.account_id = $1
+       AND ($2::boolean OR p.campus_id = ANY($3::int[]) OR p.college_id = ANY($4::int[])
+            OR p.id = ANY($5::int[]) OR b.id = ANY($6::int[]))`,
+    [accountId, ceiling.system, ceiling.campuses, ceiling.colleges, ceiling.programs, ceiling.sections]
+  );
+  return {
+    kind: "grants",
+    role: "instructor",
+    campuses: [],
+    colleges: [],
+    programs: [],
+    sections: taught.rows.map((row) => Number(row.block_id)),
+    system: false,
   };
 }
 
@@ -266,6 +301,13 @@ export function companyScopeSql(scope: Scope, alias: string, paramOffset: number
       if (scope.system) return { sql: "TRUE", values: [] };
       // The trainee clause takes the same four values in the same order: one set serves both.
       const trainees = traineeScopeSql(scope, "scope_s", paramOffset);
+      // An Instructor sees the companies where their sections' trainees are placed, not the campus's.
+      if (scope.role === "instructor") {
+        return {
+          sql: `${alias}.id IN (SELECT scope_s.company_id FROM students scope_s WHERE scope_s.company_id IS NOT NULL AND ${trainees.sql})`,
+          values: trainees.values,
+        };
+      }
       return {
         sql:
           `(${alias}.id IN (SELECT scope_cc.company_id FROM company_campuses scope_cc WHERE scope_cc.campus_id IN (${grantCampusesSql(at)}))` +
@@ -298,6 +340,13 @@ export function supervisorScopeSql(scope: Scope, alias: string, paramOffset: num
       if (scope.system) return { sql: "TRUE", values: [] };
       const companies = companyScopeSql(scope, "scope_c", paramOffset);
       const trainees = traineeScopeSql(scope, "scope_t", paramOffset);
+      // An Instructor sees the supervisors of their sections' trainees only.
+      if (scope.role === "instructor") {
+        return {
+          sql: `EXISTS (SELECT 1 FROM students scope_t WHERE TRIM(scope_t.supervisor_id::text) = TRIM(${alias}.supervisor_id::text) AND ${trainees.sql})`,
+          values: trainees.values,
+        };
+      }
       return {
         sql:
           `(${alias}.company_id IN (SELECT scope_c.id FROM companies scope_c WHERE ${companies.sql})` +
@@ -438,6 +487,8 @@ const DOCUMENT_STUDENT = "SELECT student_id FROM documents WHERE id::text = $1";
 type ScopedRecord = { param: string; student: string; notFound: string };
 
 const SCOPED_RECORDS: Record<string, ScopedRecord> = {
+  // Plan B Task 6: an instructor's review of a weekly report.
+  "/api/instructor/journals/:id/review": { param: "id", student: "SELECT student_id FROM journals WHERE id::text = $1", notFound: "Weekly report not found." },
   "/api/attendance/:id/status": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
   "/api/coordinator/attendance/:id/acknowledge": { param: "id", student: ATTENDANCE_STUDENT, notFound: "Attendance record not found." },
   "/api/absences/:id/review": { param: "id", student: "SELECT student_id FROM absences WHERE id::text = $1", notFound: "Absence not found." },

@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { actsAsInstructor } from "./activeRole";
 
 /*
 |--------------------------------------------------------------------------
@@ -22,6 +23,14 @@ export const HOME_PATH: Record<HomeRole, string> = {
   director: "/director/overview",
   admin: "/admin/accounts",
 };
+
+/** The Subject Instructor's first page: a faculty account acting as an instructor (Plan B Task 6). */
+export const INSTRUCTOR_HOME = "/instructor/home";
+
+/** Where a role lands: the coordinator session lands on the Instructor home when it acts as one. */
+export function homePathFor(role: HomeRole): string {
+  return role === "coordinator" && actsAsInstructor() ? INSTRUCTOR_HOME : HOME_PATH[role];
+}
 
 export const HOME_PAGE: Record<HomeRole, () => Promise<{ default: ComponentType }>> = {
   student: () => import("../pages/student/dashboard"),

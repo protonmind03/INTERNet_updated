@@ -7,7 +7,7 @@ import { useRoleTheme } from "../brand/useRoleTheme";
 import { IosInstallGuide } from "../components/InstallApp";
 import { API_URL } from "../lib/api";
 import { DOOR_COPY, lastDoorRole, rememberDoorRole, signedInRole } from "../lib/doors";
-import { HOME_PATH, preloadHome } from "../lib/homePages";
+import { homePathFor, preloadHome } from "../lib/homePages";
 import { rememberChoice } from "../lib/keepSignedIn";
 import { useInstallPrompt } from "../lib/useInstallPrompt";
 import { useMediaQuery } from "../lib/useMediaQuery";
@@ -677,10 +677,10 @@ export default function Door({ role }: { role: Role }) {
     document.title = `${DOOR_COPY[role].name} sign-in · INTERNet`;
   }, [role]);
 
-  if (alreadySignedIn) return <Navigate to={HOME_PATH[alreadySignedIn]} replace />;
+  if (alreadySignedIn) return <Navigate to={homePathFor(alreadySignedIn)} replace />;
 
   const onSignedIn = (must: boolean) => {
-    window.setTimeout(() => navigate(must ? `/change-password?role=${role}` : HOME_PATH[role]), 400);
+    window.setTimeout(() => navigate(must ? `/change-password?role=${role}` : homePathFor(role)), 400);
   };
   const form = <SignInForm role={role} onSignedIn={onSignedIn} />;
   const extra = (
@@ -698,5 +698,5 @@ export default function Door({ role }: { role: Role }) {
 /** "/": a signed-in person's portal, otherwise the door they used last. */
 export function DoorRedirect() {
   const signed = signedInRole();
-  return <Navigate to={signed ? HOME_PATH[signed] : `/${lastDoorRole()}/sign-in`} replace />;
+  return <Navigate to={signed ? homePathFor(signed) : `/${lastDoorRole()}/sign-in`} replace />;
 }

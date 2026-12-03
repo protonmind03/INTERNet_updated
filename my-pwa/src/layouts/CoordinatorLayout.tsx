@@ -13,6 +13,9 @@ import { Button, ConfirmDialog } from "../components/ui";
 import { getInitials, firstNameOf } from "../lib/format";
 import { useNavCounts } from "../lib/navCounts";
 import { signOut as endSession, useAccount } from "../lib/session";
+import RoleSwitcher from "../components/RoleSwitcher";
+import { actsAsInstructor } from "../lib/activeRole";
+import { INSTRUCTOR_HOME } from "../lib/homePages";
 import { HUBS, useHub } from "../pages/coordinator/hubConfig";
 import HubNav from "../pages/coordinator/HubNav";
 
@@ -83,6 +86,7 @@ const MORE: DockGroup[] = [
       { label: "Supervisors", path: "/coordinator/companies?tab=supervisors", icon: "briefcase" },
       { label: "Companies", path: "/coordinator/companies", icon: "building" },
       { label: "Coordinators", path: "/coordinator/coordinators", icon: "user" },
+      { label: "Instructors", path: "/coordinator/instructors", icon: "cap" },
     ],
   },
   {
@@ -149,6 +153,8 @@ export default function CoordinatorLayout({
   }, [title]);
 
   if (!coordinator) return <Navigate to="/" replace />;
+  // A faculty account acting as an instructor has its own portal (Plan B Task 6).
+  if (actsAsInstructor()) return <Navigate to={INSTRUCTOR_HOME} replace />;
 
   const signOut = () => {
     endSession("coordinator");
@@ -190,6 +196,7 @@ export default function CoordinatorLayout({
         { label: "Supervisors", path: "/coordinator/companies?tab=supervisors", also: ["/coordinator/supervisors"] },
         { label: "Companies", path: "/coordinator/companies" },
         { label: "Coordinators", path: "/coordinator/coordinators" },
+        { label: "Instructors", path: "/coordinator/instructors" },
       ],
     },
     {
@@ -260,6 +267,7 @@ export default function CoordinatorLayout({
           detail: coordinator.department || "OJT Coordinator",
           profilePath: "/coordinator/profile",
           onSignOut: () => setConfirmSignOut(true),
+          extra: (tone) => <RoleSwitcher tone={tone} />,
         }}
       >
         <div className="mx-auto w-full max-w-7xl animate-page-in px-4 pb-32 pt-4 md:px-8 md:pb-12 md:pt-6 print:max-w-none print:p-0">

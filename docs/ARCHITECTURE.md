@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-353 routes in 29 files; 74 services in use.
+372 routes in 32 files; 74 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -39,6 +39,8 @@ flowchart LR
     routes_hardCopies["routes/hardCopies.ts<br/>4 routes: /api/coordinator"]
     routes_htes["routes/htes.ts<br/>12 routes: /api/coordinator, /api/company-requests, /api/students"]
     routes_institution["routes/institution.ts<br/>3 routes: /api/coordinator"]
+    routes_instructor["routes/instructor.ts<br/>11 routes: /api/instructor"]
+    routes_instructorAccounts["routes/instructorAccounts.ts<br/>6 routes: /api/coordinator, /api/director"]
     routes_messages["routes/messages.ts<br/>5 routes: /api/messages"]
     routes_monitoringPlan["routes/monitoringPlan.ts<br/>4 routes: /api/coordinator"]
     routes_offlineTimeIn["routes/offlineTimeIn.ts<br/>4 routes: /api/attendance, /api/offline"]
@@ -46,6 +48,7 @@ flowchart LR
     routes_passkeys["routes/passkeys.ts<br/>5 routes: /api/passkeys"]
     routes_programme["routes/programme.ts<br/>9 routes: /api/coordinator"]
     routes_projections["routes/projections.ts<br/>1 routes: /api/students"]
+    routes_roles["routes/roles.ts<br/>2 routes: /api/me"]
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
     routes_supervisorDesk["routes/supervisorDesk.ts<br/>13 routes: /api/supervisor, /api/tasks, /api/student-notes"]
     routes_timeRecord["routes/timeRecord.ts<br/>5 routes: /api/student, /api/students, /api/time-record"]
@@ -218,6 +221,9 @@ flowchart LR
   routes_htes --> services_ids
   routes_institution --> services_campuses
   routes_institution --> services_psuMarks
+  routes_instructor --> services_logger
+  routes_instructorAccounts --> services_logger
+  routes_instructorAccounts --> services_staffIds
   routes_messages --> services_emailBudget
   routes_messages --> services_ids
   routes_messages --> services_mailer
@@ -258,6 +264,7 @@ flowchart LR
   routes_programme --> services_termSetup
   routes_projections --> services_ids
   routes_projections --> services_projection
+  routes_roles --> services_logger
   routes_semesters --> services_coordinatorScope
   routes_semesters --> services_semesters
   routes_supervisorDesk --> services_deliverables
@@ -425,6 +432,8 @@ flowchart LR
   routes_hardCopies -.-> ext_postgres
   routes_htes -.-> ext_postgres
   routes_institution -.-> ext_postgres
+  routes_instructor -.-> ext_postgres
+  routes_instructorAccounts -.-> ext_postgres
   routes_messages -.-> ext_postgres
   routes_monitoringPlan -.-> ext_postgres
   routes_offlineTimeIn -.-> ext_postgres
@@ -432,6 +441,7 @@ flowchart LR
   routes_passkeys -.-> ext_postgres
   routes_programme -.-> ext_postgres
   routes_projections -.-> ext_postgres
+  routes_roles -.-> ext_postgres
   routes_semesters -.-> ext_postgres
   routes_supervisorDesk -.-> ext_postgres
   routes_timeRecord -.-> ext_postgres
@@ -509,6 +519,8 @@ flowchart LR
 | `routes/hardCopies.ts` | 4 | `/api/coordinator` |
 | `routes/htes.ts` | 12 | `/api/coordinator`, `/api/company-requests`, `/api/students` |
 | `routes/institution.ts` | 3 | `/api/coordinator` |
+| `routes/instructor.ts` | 11 | `/api/instructor` |
+| `routes/instructorAccounts.ts` | 6 | `/api/coordinator`, `/api/director` |
 | `routes/messages.ts` | 5 | `/api/messages` |
 | `routes/monitoringPlan.ts` | 4 | `/api/coordinator` |
 | `routes/offlineTimeIn.ts` | 4 | `/api/attendance`, `/api/offline` |
@@ -516,6 +528,7 @@ flowchart LR
 | `routes/passkeys.ts` | 5 | `/api/passkeys` |
 | `routes/programme.ts` | 9 | `/api/coordinator` |
 | `routes/projections.ts` | 1 | `/api/students` |
+| `routes/roles.ts` | 2 | `/api/me` |
 | `routes/semesters.ts` | 4 | `/api/coordinator` |
 | `routes/supervisorDesk.ts` | 13 | `/api/supervisor`, `/api/tasks`, `/api/student-notes`, `/api/coordinator` |
 | `routes/timeRecord.ts` | 5 | `/api/student`, `/api/students`, `/api/time-record` |
@@ -575,7 +588,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `listQuery.ts` | `server.ts` |
 | `liveNotifications.ts` | `server.ts` |
 | `liveness.ts` | `routes/appeals.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
-| `logger.ts` | `server.ts` |
+| `logger.ts` | `routes/instructor.ts`, `routes/instructorAccounts.ts`, `routes/roles.ts`, `server.ts` |
 | `loopLock.ts` | `services/autoCount.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts` |
 | `mailer.ts` | `routes/console.ts`, `routes/messages.ts`, `server.ts`, `services/adminAccounts.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts`, `services/systemStatus.ts` |
 | `monitoringPlan.ts` | `routes/monitoringPlan.ts`, `services/deadlineReminders.ts` |
@@ -602,7 +615,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `schedules.ts` | `routes/programme.ts`, `server.ts` |
 | `semesters.ts` | `routes/extensions.ts`, `routes/semesters.ts` |
 | `staffAccounts.ts` | `services/adminAccounts.ts` |
-| `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
+| `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `routes/instructorAccounts.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
 | `studentScope.ts` | `routes/clearance.ts`, `routes/console.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/programme.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/insights.ts`, `services/kpis.ts`, `services/projection.ts` |
 | `supervisorDigest.ts` | `server.ts` |
 | `systemStatus.ts` | `routes/admin.ts`, `routes/console.ts` |

@@ -109,3 +109,26 @@ export async function setGrants(
   }
   return { granted, revoked };
 }
+
+/**
+ * Ends one live grant by its id (the Director's revoke). The revoked grant,
+ * or null when there is none live with that id. Audited as grant.revoke.
+ */
+export async function revokeGrant(
+  db: Db,
+  grantId: number,
+  actor: GrantActor
+): Promise<{ account: GrantAccount; role: GrantRole; scope: GrantScope } | null> {
+  const made = await db.query<{ account_kind: AccountKind; account_id: string; role: GrantRole; scope_kind: ScopeKind; scope_id: number | null }>(
+    `UPDATE role_grants SET revoked_at = NOW(), revoked_by = $2
+     WHERE id = $1 AND revoked_at IS NULL
+     RETURNING account_kind, account_id, role, scope_kind, scope_id`,
+    [grantId, actor.id]
+  );
+  if (made.rows.length === 0) return null;
+  const row = made.rows[0];
+  const account = { kind: row.account_kind, id: row.account_id };
+  const scope = { scopeKind: row.scope_kind, scopeId: row.scope_id === null ? null : Number(row.scope_id) };
+  await auditGrant(db, "grant.revoke", grantId, account, row.role, scope, actor);
+  return { account, role: row.role, scope };
+}

@@ -12,7 +12,7 @@ import {
   withRoleAuth,
 } from "../lib/api";
 import { signOut as endSession } from "../lib/session";
-import { HOME_PATH } from "../lib/homePages";
+import { HOME_PATH, homePathFor } from "../lib/homePages";
 
 type Role = "student" | "supervisor" | "coordinator" | "director" | "admin";
 
@@ -88,7 +88,7 @@ export default function ChangePassword() {
       }
       storeRotatedToken(role, data.token);
       toast.success("Password changed.");
-      navigate(roles[role].home, { replace: true });
+      navigate(homePathFor(role), { replace: true });
     } catch {
       setError("Can't reach the server. Check your connection and try again.");
     } finally {

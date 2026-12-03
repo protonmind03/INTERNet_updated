@@ -12,7 +12,7 @@ import { Forbidden } from "../services/httpError";
 |
 |   own         the person's own record (a trainee's, a supervisor's)
 |   supervised  the trainees a supervisor supervises
-|   section     the sections an Instructor teaches (Task 6)
+|   section     the sections an Instructor teaches in an open term (Task 6)
 |   grant       the coordinator's live role grants
 |   system      everything (a system grant), or, for form templates, the
 |               published library everyone reads
@@ -209,6 +209,19 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/coordinator/blocks/:id/schedule/preview": { resource: "trainee", action: "read" },
   "PUT /api/coordinator/blocks/:id/schedule": { resource: "trainee", action: "update" },
 
+  // The Subject Instructor's own routes (Plan B Task 6): read through their sections.
+  "GET /api/instructor/home": { resource: "trainee", action: "read" },
+  "GET /api/instructor/trainees": { resource: "trainee", action: "read" },
+  "GET /api/instructor/trainees/:studentId": { resource: "trainee", action: "read" },
+  "GET /api/instructor/trainees/:studentId/attendance": { resource: "attendance", action: "read" },
+  "GET /api/instructor/trainees/:studentId/journals": { resource: "journal", action: "read" },
+  "PATCH /api/instructor/journals/:id/review": { resource: "journal", action: "approve" },
+  "GET /api/instructor/trainees/:studentId/evaluation": { resource: "evaluation", action: "read" },
+  "GET /api/instructor/trainees/:studentId/deployment": { resource: "deployment", action: "read" },
+  "GET /api/instructor/companies": { resource: "company", action: "read" },
+  "GET /api/instructor/supervisors": { resource: "supervisorProfile", action: "read" },
+  "POST /api/instructor/announcements": { resource: "announcement", action: "send" },
+
   // attendance
   "POST /api/absences": { resource: "attendance", action: "create" },
   "GET /api/attendance/:studentId": { resource: "attendance", action: "read" },
@@ -293,6 +306,14 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/coordinator/supervisors": { resource: "account", action: "create" },
   // A temporary password for a trainee or supervisor in the grant: new sign-in credentials.
   "POST /api/coordinator/:kind/:id/reset-password": { resource: "account", action: "create" },
+  // Instructor accounts and their sections: a coordinator makes them inside their own grant; the
+  // Director sees every grant and revokes any (Plan B Task 6, D-22). The admin assigns no role.
+  "GET /api/coordinator/instructors/choices": { resource: "account", action: "create" },
+  "GET /api/coordinator/instructors": { resource: "account", action: "create" },
+  "POST /api/coordinator/instructors": { resource: "account", action: "create" },
+  "PUT /api/coordinator/instructors/:id/sections": { resource: "account", action: "create" },
+  "GET /api/director/grants": { resource: "account", action: "create" },
+  "DELETE /api/director/grants/:id": { resource: "account", action: "create" },
   "GET /api/admin/accounts": { resource: "account", action: "read" },
   "POST /api/admin/accounts": { resource: "account", action: "create" },
   "POST /api/admin/accounts/:role/:id": { resource: "account", action: "update" },

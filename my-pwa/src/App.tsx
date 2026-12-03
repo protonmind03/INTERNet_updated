@@ -11,7 +11,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ChangePassword from "./pages/ChangePassword";
 import Go from "./pages/Go";
 import PageSkeleton from "./components/PageSkeleton";
-import { HOME_PAGE, HOME_PATH } from "./lib/homePages";
+import { HOME_PAGE, HOME_PATH, INSTRUCTOR_HOME } from "./lib/homePages";
 import Help from "./pages/Help";
 import CoordinatorHub, { MovedPage, OwnPage } from "./pages/coordinator/CoordinatorHub";
 
@@ -97,7 +97,7 @@ function PortalPrefetch() {
 function PageFallback() {
   const { pathname } = useLocation();
   // The first page after sign-in: its shape, not a spinner (Iteration 14, P2).
-  if (Object.values(HOME_PATH).includes(pathname)) return <PageSkeleton />;
+  if (pathname === INSTRUCTOR_HOME || Object.values(HOME_PATH).includes(pathname)) return <PageSkeleton />;
   return (
     <div className="app-canvas grid min-h-[calc(100dvh-var(--inb-top-inset))] place-items-center px-6">
       <BrandLoader variant="page" process="launch" />
@@ -192,6 +192,11 @@ const CoordinatorTerms = page("coordinator", () => import("./pages/coordinator/T
 const CoordinatorPrograms = page("coordinator", () => import("./pages/coordinator/Programs"));
 const CoordinatorHolidays = page("coordinator", () => import("./pages/coordinator/Holidays"));
 const CoordinatorAccounts = page("coordinator", () => import("./pages/coordinator/Coordinators"));
+const CoordinatorInstructors = page("coordinator", () => import("./pages/coordinator/Instructors"));
+// Plan B Task 6: the Subject Instructor's portal (a faculty account acting as one).
+const InstructorHome = page("coordinator", () => import("./pages/instructor/Home"));
+const InstructorTrainees = page("coordinator", () => import("./pages/instructor/Trainees"));
+const InstructorProfile = page("coordinator", () => import("./pages/instructor/Profile"));
 const CoordinatorSiteVisits = page("coordinator", () => import("./pages/coordinator/SiteVisits"));
 const CoordinatorSystemStatus = page("coordinator", () => import("./pages/coordinator/SystemStatusPage"));
 const CoordinatorCompanyPage = page("coordinator", () => import("./pages/coordinator/CompanyPage"));
@@ -617,6 +622,12 @@ function App() {
           path="/coordinator/coordinators"
           element={<CoordinatorAccounts />}
         />
+        <Route path="/coordinator/instructors" element={<CoordinatorInstructors />} />
+
+        {/* Plan B Task 6: the Subject Instructor's portal. */}
+        <Route path="/instructor/home" element={<InstructorHome />} />
+        <Route path="/instructor/trainees" element={<InstructorTrainees />} />
+        <Route path="/instructor/profile" element={<InstructorProfile />} />
 
         <Route
           path="/coordinator/site-visits"

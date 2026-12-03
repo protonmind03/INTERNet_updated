@@ -24,8 +24,8 @@
 //   runs beside this file. Their "none" cells are checked through the API
 //   with a signed token: the role gate must refuse it (403 without
 //   SESSION_INVALID, which is what an inactive account would get past it).
-// - the Instructor: the role cannot sign in until Task 6 (role not sign-in
-//   capable until Task 6); its rows are checked with can() only.
+// - the Instructor signs in (a faculty account acting as one, Task 6): fixture
+//   INSTR, who teaches the AC BSIT section, so sees S-IT and not S-CS or S-AB.
 // - cells whose routes do not exist yet (NO_ROUTE_YET, with the reason).
 //
 // KNOWN_GAPS are the cells that fail today: none since Task 4 closed the
@@ -38,7 +38,7 @@ const test = require("node:test");
 const { Client } = require("pg");
 const jwt = require("jsonwebtoken");
 const { jsonRequest, login, authHeaders } = require("./helpers.cjs");
-const { buildOrgFixture, PREFIX } = require("./fixtures/org.cjs");
+const { buildOrgFixture, buildInstructorFixture, PREFIX } = require("./fixtures/org.cjs");
 
 require("tsx/cjs");
 const permissions = require("../src/auth/permissions.ts");
@@ -67,6 +67,7 @@ const NO_ROUTE_YET = {
   "supervisor template.read": "form templates arrive with Plan A (/api/templates)",
   "coordinator template.read": "form templates arrive with Plan A (/api/templates)",
   "coordinator template.acknowledge": "form templates arrive with Plan A (/api/templates/:code/versions/:v/acknowledge)",
+  "instructor template.read": "form templates arrive with Plan A (/api/templates)",
   "supervisor evaluation.sign": "signing FM-13 needs can_sign and position (supervisor profile, migration 099)",
   "supervisor company.read": "the supervisor's own company profile arrives with migration 099 (B2)",
   "supervisor company.update": "the supervisor's own company profile arrives with migration 099 (B2)",
@@ -103,10 +104,11 @@ function call(token, method, route, body) {
 let world;
 async function setup() {
   if (world) return world;
-  const fx = await buildOrgFixture();
+  const fx = await buildInstructorFixture();
   const student = await login("student", fx.traineeLogins.it.email, fx.traineeLogins.it.password);
   const supervisor = await login("supervisor", fx.supervisors.a1.email, fx.supervisors.a1.password);
   const coordinator = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
+  const instructor = await login("coordinator", fx.instructors.instr.email, fx.instructors.instr.password);
   // Signed, never signed in: only the role gate is under test for these two.
   const signed = (role, id, accountKind) =>
     jwt.sign({ role, id, authVersion: 0, activeRole: role, accountKind }, process.env.JWT_SECRET, { expiresIn: "1h" });
@@ -119,6 +121,7 @@ async function setup() {
       student: student.token,
       supervisor: supervisor.token,
       coordinator: coordinator.token,
+      instructor: instructor.token,
       director: signed("director", fx.director.id, "director"),
       admin: signed("admin", fx.admin.id, "admin"),
     },
@@ -436,6 +439,111 @@ const PROBES = {
           missing: MISSING_STUDENT,
           body: (id) => messageTo("student", id),
         }),
+    },
+  },
+
+  instructor: {
+    "trainee.read": {
+      routes: ["GET /api/instructor/home", "GET /api/instructor/trainees", "GET /api/instructor/trainees/:studentId"],
+      request: () => ({ method: "GET", path: "/api/instructor/trainees" }),
+      check: async (w, token) => [
+        ...(await list({
+          token,
+          route: "/api/instructor/trainees",
+          rows: (body) => body.trainees.map((row) => row.student_id),
+          shows: [w.fx.trainees.it],
+          hides: [w.fx.trainees.cs, w.fx.trainees.ab, w.fx.noSection],
+        })),
+        ...(await byId({
+          token,
+          route: (id) => `/api/instructor/trainees/${enc(id)}`,
+          inside: w.fx.trainees.it,
+          outside: [w.fx.trainees.cs, w.fx.noSection],
+          missing: MISSING_STUDENT,
+        })),
+        ...(await succeeds({ token, method: "GET", route: "/api/instructor/home" })).map((problem) => `home: ${problem}`),
+      ],
+    },
+    "attendance.read": {
+      routes: ["GET /api/instructor/trainees/:studentId/attendance"],
+      request: (w) => ({ method: "GET", path: `/api/instructor/trainees/${enc(w.fx.trainees.it)}/attendance` }),
+      check: (w, token) =>
+        byId({ token, route: (id) => `/api/instructor/trainees/${enc(id)}/attendance`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
+    },
+    "journal.read": {
+      routes: ["GET /api/instructor/trainees/:studentId/journals"],
+      request: (w) => ({ method: "GET", path: `/api/instructor/trainees/${enc(w.fx.trainees.it)}/journals` }),
+      check: (w, token) =>
+        byId({ token, route: (id) => `/api/instructor/trainees/${enc(id)}/journals`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
+    },
+    "journal.approve": {
+      routes: ["PATCH /api/instructor/journals/:id/review"],
+      reset: true,
+      request: (w) => ({ method: "PATCH", path: `/api/instructor/journals/${w.fx.records.it.journalId}/review`, body: { notes: "B-FX noted." } }),
+      check: (w, token) =>
+        byId({
+          token,
+          method: "PATCH",
+          route: (id) => `/api/instructor/journals/${id}/review`,
+          inside: w.fx.records.it.journalId,
+          outside: w.fx.records.cs.journalId,
+          missing: MISSING_RECORD,
+          body: { notes: "B-FX noted." },
+        }),
+    },
+    "evaluation.read": {
+      routes: ["GET /api/instructor/trainees/:studentId/evaluation"],
+      request: (w) => ({ method: "GET", path: `/api/instructor/trainees/${enc(w.fx.trainees.it)}/evaluation` }),
+      check: (w, token) =>
+        byId({ token, route: (id) => `/api/instructor/trainees/${enc(id)}/evaluation`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
+    },
+    "deployment.read": {
+      routes: ["GET /api/instructor/trainees/:studentId/deployment"],
+      request: (w) => ({ method: "GET", path: `/api/instructor/trainees/${enc(w.fx.trainees.it)}/deployment` }),
+      check: (w, token) =>
+        byId({ token, route: (id) => `/api/instructor/trainees/${enc(id)}/deployment`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
+    },
+    "company.read": {
+      routes: ["GET /api/instructor/companies"],
+      request: () => ({ method: "GET", path: "/api/instructor/companies" }),
+      check: (w, token) =>
+        list({
+          token,
+          route: "/api/instructor/companies",
+          rows: (body) => body.companies.map((row) => row.id),
+          shows: [w.fx.companies.a.id],
+          hides: [w.fx.companies.b.id, w.lnCompany.id],
+        }),
+    },
+    "supervisorProfile.read": {
+      routes: ["GET /api/instructor/supervisors"],
+      request: () => ({ method: "GET", path: "/api/instructor/supervisors" }),
+      check: (w, token) =>
+        list({
+          token,
+          route: "/api/instructor/supervisors",
+          rows: (body) => body.supervisors.map((row) => row.supervisor_id),
+          shows: [w.fx.supervisors.a1.id],
+          hides: [w.fx.supervisors.b1.id, w.lnSupervisor],
+        }),
+    },
+    "announcement.send": {
+      routes: ["POST /api/instructor/announcements"],
+      request: () => ({ method: "POST", path: "/api/instructor/announcements", body: { title: "B-FX matrix note", message: "B-FX matrix note." } }),
+      check: async (w, token) => {
+        const problems = [];
+        try {
+          // Their section: the IT trainee only. Another program's section: nobody they may reach.
+          const inside = await call(token, "POST", "/api/instructor/announcements", { title: "B-FX matrix note", message: "B-FX matrix note.", block_id: w.fx.blocks.it });
+          if (!ok(inside.response.status)) problems.push(`in scope answered ${inside.response.status}`);
+          else if (inside.body.recipients !== 1) problems.push(`in scope reached ${inside.body.recipients} people, not 1`);
+          const outside = await call(token, "POST", "/api/instructor/announcements", { title: "B-FX matrix note", message: "B-FX matrix note.", block_id: w.fx.blocks.cs });
+          if (ok(outside.response.status)) problems.push(`out of scope reached ${outside.body.recipients} people outside the sections`);
+          return problems;
+        } finally {
+          await sql(`DELETE FROM notifications WHERE title = 'Announcement: B-FX matrix note'`);
+        }
+      },
     },
   },
 
@@ -811,8 +919,6 @@ async function checkCell(cell) {
   const allowed = can(cell.role, cell.resource, cell.action);
   const name = `${cell.resource}.${cell.action}`;
 
-  if (cell.role === "instructor") return []; // can() only: role not sign-in capable until Task 6 (see the RULES test)
-
   if (allowed !== "none" && (cell.role === "director" || cell.role === "admin")) {
     // At the resolver: the inactive fixture account's grant.
     const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
@@ -878,7 +984,7 @@ test("RULES is the design's matrix (B §5), and can() reads it", () => {
   assert.equal(cell("coordinator", "template", "approve"), "none");
   assert.equal(cell("student", "audit", "read"), "none");
   assert.equal(cell("coordinator", "account", "create"), "grant");
-  // The Instructor's rows: their API cells come with Task 6, when the role can sign in.
+  // The Instructor's rows (their API cells are walked below, since Task 6).
   for (const resource of ["trainee", "attendance", "journal", "evaluation", "deployment", "company", "supervisorProfile"]) {
     assert.equal(cell("instructor", resource, "read"), "section", resource);
   }
@@ -928,8 +1034,7 @@ const failing = new Set();
 for (const cell of CELLS) {
   test(`cell ${cell.key} (${can(cell.role, cell.resource, cell.action)})`, async (t) => {
     const allowed = can(cell.role, cell.resource, cell.action);
-    if (cell.role === "instructor") t.diagnostic("can() only: role not sign-in capable until Task 6");
-    else if (allowed !== "none" && NO_ROUTE_YET[cell.key]) t.diagnostic(`can() only: ${NO_ROUTE_YET[cell.key]}`);
+    if (allowed !== "none" && NO_ROUTE_YET[cell.key]) t.diagnostic(`can() only: ${NO_ROUTE_YET[cell.key]}`);
     else if (allowed === "none" && noneProbes(cell.role, cell.resource, cell.action).length === 0) {
       t.diagnostic("no route does this (in this role's meaning) yet: nothing to refuse");
     }

@@ -43,6 +43,9 @@ import {
   withScope,
 } from "./auth/scope";
 import { registerClearanceRoutes } from "./routes/clearance";
+import { registerRoleRoutes, signInRole } from "./routes/roles";
+import { registerInstructorRoutes } from "./routes/instructor";
+import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -848,7 +851,8 @@ async function changeOwnPassword(
   role: keyof typeof accountTables,
   accountId: string,
   currentPassword: unknown,
-  newPassword: unknown
+  newPassword: unknown,
+  actingAs?: string
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   if (
     typeof currentPassword !== "string" ||
@@ -901,7 +905,7 @@ async function changeOwnPassword(
     status: 200,
     body: {
       message: "Password updated. Other devices have been signed out.",
-      token: signToken(role, accountId, Number(updated.rows[0].auth_version)),
+      token: signToken(role, accountId, Number(updated.rows[0].auth_version), actingAs),
     },
   };
 }
@@ -1113,10 +1117,11 @@ function isAuthRole(value: unknown): value is AuthRole {
 function signToken(
   role: AuthRole,
   id: string,
-  authVersion = 0
+  authVersion = 0,
+  chosenRole?: string
 ): string {
-  // The role's own active role until a role switch exists (Plan B, design §7).
-  const { activeRole, accountKind } = tokenRoles(role, {})!;
+  // The role's own active role, unless a faculty account acts as another it holds (Plan B, design §7).
+  const { activeRole, accountKind } = tokenRoles(role, chosenRole ? { activeRole: chosenRole } : {})!;
   return jwt.sign(
     { role, id, authVersion, activeRole, accountKind },
     JWT_SECRET,
@@ -1227,6 +1232,13 @@ async function enterScope(req: AuthedRequest, res: express.Response, next: expre
   try {
     const auth = req.auth!;
     const scope = await resolveScope(pool, auth);
+    // An Instructor whose grants were all revoked is refused at once, not shown an empty portal.
+    if (auth.role === "coordinator" && auth.activeRole === "instructor" && scope.kind === "none") {
+      return res.status(403).json({
+        code: "ROLE_REVOKED",
+        message: "Your access as an instructor has been withdrawn. Ask the OJT Director or your coordinator.",
+      });
+    }
     if (auth.role === "coordinator" || auth.role === "director") {
       const notFound = await outsideScopeAnswer(pool, scope, req, auth.role);
       if (notFound) return res.status(404).json({ message: notFound });
@@ -1238,10 +1250,11 @@ async function enterScope(req: AuthedRequest, res: express.Response, next: expre
   }
 }
 
-function requireRole(
-  roles: NonNullable<AuthedRequest["auth"]>["role"] | NonNullable<AuthedRequest["auth"]>["role"][]
-): express.RequestHandler {
-  const allowedRoles = Array.isArray(roles) ? roles : [roles];
+/** The roles a route may name: the five accounts, and 'instructor' for a faculty account acting as one (Plan B Task 6). */
+type RouteRole = AuthRole | "instructor";
+
+function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
+  const allowedRoles: RouteRole[] = Array.isArray(roles) ? roles : [roles];
 
   return async (request, res, next) => {
     const req = request as AuthedRequest;
@@ -1267,14 +1280,20 @@ function requireRole(
       typeof payload !== "string" && isAuthRole(payload.role)
         ? payload.role
         : null;
-    // A faculty account acting as an instructor is not a coordinator here.
+    // A faculty account acting as an instructor is an instructor here, not a coordinator.
     const roles =
       tokenRole && typeof payload !== "string" ? tokenRoles(tokenRole, payload) : null;
+    const acting: RouteRole | null =
+      roles && tokenRole === "coordinator" && roles.activeRole === "instructor"
+        ? "instructor"
+        : roles && roles.activeRole === tokenRole
+          ? tokenRole
+          : null;
     if (
       !tokenRole ||
       !roles ||
-      roles.activeRole !== tokenRole ||
-      !allowedRoles.includes(tokenRole) ||
+      !acting ||
+      !allowedRoles.includes(acting) ||
       typeof payload === "string" ||
       typeof payload.id !== "string"
     ) {
@@ -3225,6 +3244,7 @@ async function rememberOfflineStep(
 |--------------------------------------------------------------------------
 */
 
+// scope: a student's own log only (the UPDATE below binds student_id to the signed-in id)
 app.put(
   "/api/attendance/:id/break",
   requireRole("student"),
@@ -6330,11 +6350,14 @@ function staffLogin(role: "coordinator" | "director" | "admin", words: string): 
       account.must_change_password =
         ENFORCE_PASSWORD_CHANGE && account.must_change_password === true;
 
+      // A faculty account signs in as the role it holds (an instructor lands on the Instructor home).
+      const startsAs = role === "coordinator" ? await signInRole(pool, String(account[idColumn])) : undefined;
       return res.json({
         message: "Login successful!",
         [role]: account,
         must_change_password: account.must_change_password,
-        token: signToken(role, String(account[idColumn]), Number(account.auth_version)),
+        token: signToken(role, String(account[idColumn]), Number(account.auth_version), startsAs),
+        ...(role === "coordinator" ? { active_role: startsAs } : {}),
       });
     } catch (error) {
       console.error(`${role.toUpperCase()} LOGIN ERROR:`, error);
@@ -9426,7 +9449,7 @@ app.put(
 
 app.put(
   "/api/coordinators/:coordinatorId/password",
-  requireRole("coordinator"),
+  requireRole(["coordinator", "instructor"]),
   async (req, res) => {
     const auth = (req as AuthedRequest).auth;
     const accountId = String(req.params.coordinatorId);
@@ -9442,7 +9465,8 @@ app.put(
         "coordinator",
         accountId,
         req.body?.current_password,
-        req.body?.new_password
+        req.body?.new_password,
+        auth.activeRole
       );
       return res.status(outcome.status).json(outcome.body);
     } catch (error) {
@@ -10853,6 +10877,20 @@ registerHteRoutes(app, { pool, requireRole, requireCoordinator, requireStaff, re
 registerFinalGradeRoutes(app, { pool, requireRole, requireCoordinator, requireStaff, requireOffice, createNotification });
 // Phase 1.6: the OJT Director's own routes.
 registerDirectorRoutes(app, { pool, requireDirector: requireRole("director") });
+// Plan B Task 6: who holds which role, switching between them, and the Instructor's portal and accounts.
+registerRoleRoutes(app, {
+  pool,
+  requireAnyone: requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]),
+  signFacultyToken: (id, authVersion, activeRole) => signToken("coordinator", id, authVersion, activeRole),
+});
+registerInstructorRoutes(app, { pool, requireInstructor: requireRole("instructor"), createNotification });
+registerInstructorAccountRoutes(app, {
+  pool,
+  requireCoordinator,
+  requireDirector: requireRole("director"),
+  hashPassword,
+  passwordPolicyError,
+});
 // Phase 1.7: the IT administrator's own routes. A temporary password goes to its owner by email only.
 registerAdminRoutes(app, {
   pool,

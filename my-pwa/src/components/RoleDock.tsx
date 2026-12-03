@@ -75,7 +75,7 @@ export default function RoleDock({
   items: DockItem[];
   groups: DockGroup[];
   /** The account row at the bottom of More. */
-  account: { initials: string; name: string; detail: string; profilePath: string; onSignOut: () => void };
+  account: { initials: string; name: string; detail: string; profilePath: string; onSignOut: () => void; extra?: (tone: "dark" | "light") => ReactNode };
   /** A search field at the top of More (the coordinator's "Find anyone"). */
   search?: (close: () => void) => ReactNode;
   /** The element the page scrolls in, if not the window. */
@@ -195,7 +195,7 @@ function MoreSheet({
   onGo,
 }: {
   groups: DockGroup[];
-  account: { initials: string; name: string; detail: string; profilePath: string; onSignOut: () => void };
+  account: { initials: string; name: string; detail: string; profilePath: string; onSignOut: () => void; extra?: (tone: "dark" | "light") => ReactNode };
   search?: (close: () => void) => ReactNode;
   onClose: () => void;
   onGo: (path: string) => void;
@@ -241,6 +241,7 @@ function MoreSheet({
             </section>
           ))}
         </div>
+        {account.extra && <div className="px-4 pb-2">{account.extra("light")}</div>}
         <div className="more-sheet-account">
           {/* The profile is reached here, for every role, and not listed again above. */}
           <button type="button" onClick={() => onGo(account.profilePath)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-xl text-left hover:bg-slate-50">

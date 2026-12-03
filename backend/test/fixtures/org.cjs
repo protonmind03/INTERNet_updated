@@ -225,7 +225,8 @@ async function buildOrgFixture() {
         `INSERT INTO journals (student_id, week_start, activities, learnings, status)
          VALUES ($1, '2026-01-05', 'B-FX activities of the week', 'B-FX learnings of the week', 'Submitted')
          ON CONFLICT (student_id, week_start) DO UPDATE
-           SET status = 'Submitted', review_notes = NULL, reviewed_by_supervisor_id = NULL, reviewed_at = NULL`,
+           SET status = 'Submitted', review_notes = NULL, reviewed_by_supervisor_id = NULL, reviewed_at = NULL,
+               instructor_reviewed_by = NULL, instructor_reviewed_at = NULL, instructor_notes = NULL`,
         [studentId]
       );
       records[key] = {
@@ -263,4 +264,108 @@ async function buildOrgFixture() {
   }
 }
 
-module.exports = { buildOrgFixture, PREFIX };
+/*
+| Plan B Task 6 (instructors): a term that is open (in 2093, so no student
+| joins it and no other test file meets it), a section (block) of each AC
+| program with the three trainees in them, a trainee with no section, and
+| two instructor accounts:
+|
+|   INSTR  a pure instructor: only an instructor grant, on the BSIT section
+|   BOTH   a coordinator of the BSIT program AND an instructor of the BSCS section
+|
+| Safe to call again: it puts back what a test may have changed (grants,
+| sections, the trainees' blocks). A closed term holds a second BSIT section
+| given to INSTR, which must never be in their scope.
+*/
+const INSTRUCTOR_PASSWORD = "BFxInstructor123!";
+
+async function buildInstructorFixture() {
+  const fx = await buildOrgFixture();
+  const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  await db.connect();
+  try {
+    await db.query(`SELECT pg_advisory_lock(hashtext('B-FX instructor fixture'))`);
+    const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
+    const term = async (name, start, end, closed) =>
+      (await one(`SELECT id FROM terms WHERE name = $1`, [name])) ??
+      (await one(`INSERT INTO terms (name, start_date, end_date, is_closed) VALUES ($1, $2, $3, $4) RETURNING id`, [name, start, end, closed]));
+    const open = await term(`${PREFIX}Instructor Term`, "2093-01-05", "2093-05-29", false);
+    const closed = await term(`${PREFIX}Closed Term`, "2092-01-06", "2092-05-29", true);
+    await db.query(`UPDATE terms SET is_closed = FALSE WHERE id = $1`, [open.id]);
+    const block = async (programId, year, section, termId) =>
+      (await one(`SELECT id FROM blocks WHERE program_id = $1 AND year_level = $2 AND section = $3 AND term_id = $4`, [programId, year, section, termId])) ??
+      (await one(`INSERT INTO blocks (program_id, year_level, section, term_id) VALUES ($1, $2, $3, $4) RETURNING id`, [programId, year, section, termId]));
+    const blocks = {
+      it: (await block(fx.acBsitId, 4, "FXA", open.id)).id,
+      cs: (await block(fx.acBscsId, 4, "FXB", open.id)).id,
+      ab: (await block(fx.acAbId, 4, "FXC", open.id)).id,
+      itClosed: (await block(fx.acBsitId, 3, "FXD", closed.id)).id,
+    };
+    // The three trainees sit in their own program's section; they stay in no term.
+    for (const [student, key] of [[fx.trainees.it, "it"], [fx.trainees.cs, "cs"], [fx.trainees.ab, "ab"]]) {
+      await db.query(`UPDATE students SET block_id = $2 WHERE student_id = $1`, [student, blocks[key]]);
+    }
+    // A BSIT trainee with no section: the Instructor home counts them, names none. (Not "B-FX-S-": lists read that.)
+    const noSection = `${PREFIX}N-NOSECTION`;
+    await db.query("BEGIN");
+    await db.query(
+      `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id)
+       VALUES ($1, $2, 'x', $3, TRUE, $4, $5) ON CONFLICT (student_id) DO NOTHING`,
+      [noSection, `${noSection.toLowerCase()}@internet.test`, `${PREFIX}Trainee No Section`, fx.campuses.ac, fx.acBsitId]
+    );
+    await db.query(`UPDATE students SET term_id = NULL, block_id = NULL WHERE student_id = $1`, [noSection]);
+    await db.query("COMMIT");
+
+    const hash = await bcrypt.hash(INSTRUCTOR_PASSWORD, 4);
+    const account = async (id) => {
+      await db.query(
+        `INSERT INTO coordinators (coordinator_id, email, password, name, department, is_active, must_change_password)
+         VALUES ($1, $2, $3, $4, 'B-FX', TRUE, FALSE) ON CONFLICT (coordinator_id) DO UPDATE SET is_active = TRUE, password = $3`,
+        [id, `${id.toLowerCase()}@internet.test`, hash, `${PREFIX}${id}`]
+      );
+      return { id, email: `${id.toLowerCase()}@internet.test`, password: INSTRUCTOR_PASSWORD };
+    };
+    const instr = await account(`${PREFIX}INSTR`);
+    const both = await account(`${PREFIX}BOTH`);
+    // Exactly these live grants of one role; the others are ended.
+    const exactly = async (id, role, wanted) => {
+      const key = (kind, scopeId) => `${kind}:${scopeId ?? 0}`;
+      const keep = new Set(wanted.map(([kind, scopeId]) => key(kind, scopeId)));
+      const live = (await db.query(
+        `SELECT id, scope_kind, scope_id FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND role = $2 AND revoked_at IS NULL`,
+        [id, role]
+      )).rows;
+      for (const row of live) {
+        if (!keep.has(key(row.scope_kind, row.scope_id))) {
+          await db.query(`UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'B-FX fixture' WHERE id = $1`, [row.id]);
+        }
+      }
+      for (const [kind, scopeId] of wanted) {
+        if (live.some((row) => key(row.scope_kind, row.scope_id) === key(kind, scopeId))) continue;
+        await db.query(
+          `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason)
+           VALUES ('faculty', $1, $2, $3, $4, 'B-FX fixture', 'test fixture')`,
+          [id, role, kind, scopeId]
+        );
+      }
+    };
+    await exactly(instr.id, "coordinator", []);
+    await exactly(instr.id, "instructor", [["section", blocks.it], ["section", blocks.itClosed]]);
+    await exactly(both.id, "coordinator", [["program", fx.acBsitId]]);
+    await exactly(both.id, "instructor", [["section", blocks.cs]]);
+    // Sections taught: INSTR the open BSIT section (and a closed term's); BOTH the BSCS one.
+    await db.query(`DELETE FROM instructor_sections WHERE account_id = ANY($1::text[])`, [[instr.id, both.id]]);
+    for (const [id, block, termId, subject] of [
+      [instr.id, blocks.it, open.id, "IT401"],
+      [instr.id, blocks.itClosed, closed.id, "IT301"],
+      [both.id, blocks.cs, open.id, "CS401"],
+    ]) {
+      await db.query(`INSERT INTO instructor_sections (account_id, block_id, term_id, subject_code, assigned_by) VALUES ($1, $2, $3, $4, 'B-FX fixture')`, [id, block, termId, subject]);
+    }
+    return { ...fx, terms: { open: open.id, closed: closed.id }, blocks, noSection, instructors: { instr, both } };
+  } finally {
+    await db.end();
+  }
+}
+
+module.exports = { buildOrgFixture, buildInstructorFixture, PREFIX };
