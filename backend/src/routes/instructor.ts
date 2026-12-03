@@ -67,7 +67,7 @@ export function registerInstructorRoutes(app: express.Express, deps: Dependencie
                  WHERE s.block_id = b.id AND s.is_active = TRUE AND sp.at_risk = TRUE AND ${inScope.sql}) AS needs_follow_up
          FROM instructor_sections isec
          JOIN terms t ON t.id = isec.term_id AND t.is_closed = FALSE
-         JOIN blocks b ON b.id = isec.block_id
+         JOIN blocks b ON b.id = isec.block_id AND b.term_id = isec.term_id
          JOIN programs p ON p.id = b.program_id
          WHERE isec.account_id = $${inScope.values.length + 1} AND isec.block_id = ANY($${inScope.values.length + 2}::int[])
          ORDER BY p.short_code, b.year_level, b.section, isec.subject_code NULLS FIRST`,

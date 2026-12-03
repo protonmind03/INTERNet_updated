@@ -3,7 +3,7 @@ import type express from "express";
 import type { Pool, PoolClient } from "pg";
 import { PRIVACY_NOTICE, hasCurrentConsent } from "../services/privacy";
 import { categoriesFor } from "../services/notificationPreferences";
-import { grantRole, type GrantActor } from "../auth/grants";
+import { grantRole, liveCoordinatorSql, type GrantActor } from "../auth/grants";
 import { auditVisibilitySql } from "../services/auditScope";
 import { campusForCreate } from "../services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement } from "../services/academics";
@@ -4276,8 +4276,9 @@ export function registerExtensionRoutes(
       await client.query("BEGIN");
       // Every active row is locked, so two coordinators deactivating each
       // other at the same moment cannot leave nobody.
+      // Only coordinators count: an instructor is a coordinators row too, but holds no coordinator grant.
       const actives = await client.query<{ coordinator_id: string }>(
-        `SELECT coordinator_id FROM coordinators WHERE is_active = TRUE FOR UPDATE`
+        `SELECT c.coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")} FOR UPDATE OF c`
       );
       if (!active && actives.rows.length === 1 && sameId(actives.rows[0].coordinator_id, target)) {
         await client.query("ROLLBACK");

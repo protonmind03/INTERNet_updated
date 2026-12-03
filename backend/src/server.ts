@@ -44,6 +44,7 @@ import {
 } from "./auth/scope";
 import { registerClearanceRoutes } from "./routes/clearance";
 import { registerRoleRoutes, signInRole } from "./routes/roles";
+import { liveCoordinatorSql } from "./auth/grants";
 import { registerInstructorRoutes } from "./routes/instructor";
 import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
@@ -1232,11 +1233,12 @@ async function enterScope(req: AuthedRequest, res: express.Response, next: expre
   try {
     const auth = req.auth!;
     const scope = await resolveScope(pool, auth);
-    // An Instructor whose grants were all revoked is refused at once, not shown an empty portal.
-    if (auth.role === "coordinator" && auth.activeRole === "instructor" && scope.kind === "none") {
+    // A faculty account acts only in a role it holds a live grant for: once the grants of the role it
+    // acts in are revoked it is refused at once (not shown an empty portal, nor given the office's powers).
+    if (auth.role === "coordinator" && scope.kind === "none") {
       return res.status(403).json({
         code: "ROLE_REVOKED",
-        message: "Your access as an instructor has been withdrawn. Ask the OJT Director or your coordinator.",
+        message: `Your access as ${auth.activeRole === "instructor" ? "an instructor" : "a coordinator"} has been withdrawn. Ask the OJT Director.`,
       });
     }
     if (auth.role === "coordinator" || auth.role === "director") {
@@ -1589,7 +1591,7 @@ async function notifyCoordinators(notification: {
 }): Promise<void> {
   try {
     const coordinators = await pool.query<{ coordinator_id: string }>(
-      `SELECT coordinator_id FROM coordinators WHERE is_active = TRUE`
+      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}`
     );
     await Promise.all(
       coordinators.rows.map((row) =>
@@ -5683,7 +5685,7 @@ app.post(
       complaintSaved = true;
 
       const coordinators = await pool.query(
-        `SELECT coordinator_id FROM coordinators WHERE is_active = TRUE`
+        `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}`
       );
       await Promise.all(
         coordinators.rows.map((coordinator) =>
@@ -6352,6 +6354,9 @@ function staffLogin(role: "coordinator" | "director" | "admin", words: string): 
 
       // A faculty account signs in as the role it holds (an instructor lands on the Instructor home).
       const startsAs = role === "coordinator" ? await signInRole(pool, String(account[idColumn])) : undefined;
+      if (role === "coordinator" && startsAs === null) {
+        return res.status(403).json({ message: "This account has no role. Ask the OJT office." });
+      }
       return res.json({
         message: "Login successful!",
         [role]: account,
@@ -8841,7 +8846,7 @@ app.get(
       SELECT c.coordinator_id, c.name, c.email, c.department, c.position, c.office_hours,
              CASE WHEN c.show_mobile THEN c.mobile_number END AS mobile
       FROM coordinators c
-      WHERE c.is_active = TRUE
+      WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}
       ORDER BY (c.coordinator_id::text = (
                  SELECT coordinator_id::text FROM students WHERE student_id = $1
                )) DESC NULLS LAST,
@@ -9150,7 +9155,7 @@ app.get(
       SELECT c.coordinator_id, c.name, c.email, c.department, c.position, c.office_hours,
              CASE WHEN c.show_mobile THEN c.mobile_number END AS mobile
       FROM coordinators c
-      WHERE c.is_active = TRUE
+      WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}
       ORDER BY c.created_at ASC NULLS LAST, c.coordinator_id ASC
       LIMIT 1
       `
@@ -9764,7 +9769,7 @@ app.post(
     );
     complaintSaved = true;
     const coordinators = await pool.query(
-      `SELECT coordinator_id FROM coordinators WHERE is_active = TRUE`
+      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}`
     );
     await Promise.all(
       coordinators.rows.map((coordinator) =>

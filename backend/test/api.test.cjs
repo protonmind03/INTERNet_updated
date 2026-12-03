@@ -14109,6 +14109,12 @@ async function throwawayCoordinator(pool, stamp) {
     `INSERT INTO coordinators (coordinator_id, email, password, name, must_change_password) VALUES ($1, $2, $3, 'Made Up Coordinator', FALSE)`,
     [id, email, await bcrypt.hash(password, 4)]
   );
+  // A coordinator is someone with a live coordinator grant, as a real one has (Plan B Task 6, fix round 1).
+  await pool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason)
+     VALUES ('faculty', $1, 'coordinator', 'campus', (SELECT id FROM campuses WHERE code = 'LN'), 'test', 'throwaway coordinator')`,
+    [id]
+  );
   const signIn = await login("coordinator", email, password);
   return { id, email, password, token: signIn.token };
 }

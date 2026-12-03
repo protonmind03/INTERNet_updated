@@ -16,6 +16,20 @@ export type Grant = { role: GrantRole; scopeKind: ScopeKind; scopeId: number | n
 
 type Db = Pick<Pool | PoolClient, "query">;
 
+/**
+ * SQL: the coordinators row named by `column` (its coordinator_id) holds a
+ * LIVE coordinator grant. "Is a coordinator" means this everywhere: an
+ * instructor is a coordinators row too, and holds none (Plan B Task 6 fix
+ * round 1). A column name only; never user input.
+ */
+export function liveCoordinatorSql(column: string): string {
+  if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/.test(column)) throw new Error(`Not a column name: ${column}`);
+  return (
+    `EXISTS (SELECT 1 FROM role_grants live_g WHERE live_g.account_kind = 'faculty' AND live_g.account_id = ${column}` +
+    ` AND live_g.role = 'coordinator' AND live_g.revoked_at IS NULL)`
+  );
+}
+
 /** The account's live grants. */
 export async function loadGrants(pool: Db, accountKind: AccountKind, accountId: string): Promise<Grant[]> {
   const found = await pool.query<{ role: GrantRole; scope_kind: ScopeKind; scope_id: number | null }>(

@@ -23,6 +23,8 @@
 */
 
 import type { Pool } from "pg";
+import { liveCoordinatorSql } from "../auth/grants";
+import { resolveScope, seesEveryone } from "../auth/scope";
 import { isEmailConfigured, sendEmail } from "./mailer";
 import { allowsChannel } from "./notificationPreferences";
 import { clockSetting, sendOnce, type DigestDeps } from "./digests";
@@ -527,6 +529,7 @@ export async function sendCoordinatorDigests(pool: Pool, deps: DigestDeps = {}):
   const due = await pool.query<{ coordinator_id: string; name: string; email: string }>(
     `SELECT c.coordinator_id, c.name, c.email FROM coordinators c
      WHERE c.is_active = TRUE AND c.email IS NOT NULL AND c.email <> ''
+       AND ${liveCoordinatorSql("c.coordinator_id")}
        AND NOT EXISTS (
          SELECT 1 FROM digest_log g
          WHERE g.kind = 'coordinator_weekly' AND g.account_id = c.coordinator_id AND g.period_key = $1
@@ -534,20 +537,29 @@ export async function sendCoordinatorDigests(pool: Pool, deps: DigestDeps = {}):
     [clock.date]
   );
   if (due.rows.length === 0) return [];
-  const alerts = await coordinatorAlerts(pool, now);
-  if (alerts.length === 0) return [];
 
   const send = deps.send ?? sendEmail;
   const base = (env.FRONTEND_URL || "").replace(/\/+$/, "");
-  const body = alerts.flatMap((alert) => [
-    `${alert.title} (${alert.items.length})`,
-    ...alert.items.slice(0, 10).map((item) => `  - ${item.label}: ${item.detail}`),
-    ...(alert.items.length > 10 ? [`  - and ${alert.items.length - 10} more`] : []),
-    "",
-  ]);
+  // Each coordinator's summary names only trainees inside their own grant (Plan B Task 6, fix round 1);
+  // coordinators with the same scope share one reading of the alerts.
+  const alertsOf = new Map<string, Promise<Alert[]>>();
+  const alertsFor = async (coordinatorId: string): Promise<Alert[]> => {
+    const scope = await resolveScope(pool, { role: "coordinator", id: coordinatorId, activeRole: "coordinator", accountKind: "faculty" });
+    const key = JSON.stringify(scope);
+    if (!alertsOf.has(key)) alertsOf.set(key, coordinatorAlerts(pool, now, seesEveryone(scope) ? {} : { scope }));
+    return alertsOf.get(key)!;
+  };
   const sent: string[] = [];
   for (const row of due.rows) {
     if (!(await allowsChannel(pool, "coordinator", row.coordinator_id, "digest", "email"))) continue;
+    const alerts = await alertsFor(row.coordinator_id);
+    if (alerts.length === 0) continue;
+    const body = alerts.flatMap((alert) => [
+      `${alert.title} (${alert.items.length})`,
+      ...alert.items.slice(0, 10).map((item) => `  - ${item.label}: ${item.detail}`),
+      ...(alert.items.length > 10 ? [`  - and ${alert.items.length - 10} more`] : []),
+      "",
+    ]);
     const delivered = await sendOnce(pool, "coordinator_weekly", row.coordinator_id, clock.date, () =>
       send({
         to: row.email,

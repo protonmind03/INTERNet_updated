@@ -75,6 +75,12 @@ for (const each of cases) {
   test(each.name, async () => {
     const fx = await buildOrgFixture();
     const account = fx.coordinators[each.who];
+    if (each.who === "none") {
+      // Fix round 1 of Task 6: a coordinators row with no live grant has no role and does not sign in.
+      const refused = await jsonRequest("/api/login/coordinator", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: account.email, password: account.password }) });
+      assert.equal(refused.response.status, 403, JSON.stringify(refused.body));
+      return;
+    }
     const { token } = await login("coordinator", account.email, account.password);
     const expected = each.sees.map((key) => fx.trainees[key]).sort();
     assert.deepEqual(await listed(token), expected);
@@ -166,9 +172,11 @@ test("revoked grant stops at the next request", async () => {
     `UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'scope.test' WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL`,
     [account.id]
   );
-  // The same token, the next request: nothing.
-  assert.deepEqual(await listed(token), []);
-  assert.equal((await overview(token, fx.trainees.it)).response.status, 404);
+  // The same token, the next request: refused (a coordinator holds a live coordinator grant, or is nobody).
+  const after = await jsonRequest(`/api/coordinator/students?q=${PREFIX}S-`, { headers: authHeaders(token) });
+  assert.equal(after.response.status, 403, JSON.stringify(after.body));
+  assert.equal(after.body.code, "ROLE_REVOKED");
+  assert.equal((await overview(token, fx.trainees.it)).response.status, 403);
   await buildOrgFixture(); // grant back for the next run
 });
 
@@ -477,7 +485,8 @@ test("a new student or college takes the campus of the acting coordinator's gran
     assert.equal(imported.response.status, 400, JSON.stringify(imported.body));
 
     // No grant: no campus to create on.
-    const none = await login("coordinator", fx.coordinators.none.email, fx.coordinators.none.password);
+    // A token signed for an account with no live grant (sign-in refuses it now).
+    const none = { token: jwt.sign({ role: "coordinator", id: fx.coordinators.none.id, authVersion: 0, activeRole: "coordinator", accountKind: "faculty" }, process.env.JWT_SECRET, { expiresIn: "1h" }) };
     assert.equal((await post(none.token, "/api/coordinator/students", student(4))).response.status, 403);
     assert.equal(await campusOf(student(4).student_id), undefined);
 

@@ -168,8 +168,9 @@ async function buildOrgFixture() {
         (await one(`SELECT id FROM companies WHERE LOWER(TRIM(name)) = LOWER($1)`, [name])) ??
         (await one(`INSERT INTO companies (name, address, is_active) VALUES ($1, 'B-FX Street, Alaminos', TRUE) RETURNING id`, [name]));
       // A new company is linked to Lingayen by a trigger (094): each is on its one campus only.
-      await db.query(`DELETE FROM company_campuses WHERE company_id = $1 AND campus_id <> $2`, [row.id, campusId]);
+      // Link first, then unlink: never a moment with no campus (org.test.cjs reads that beside this).
       await db.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [row.id, campusId]);
+      await db.query(`DELETE FROM company_campuses WHERE company_id = $1 AND campus_id <> $2`, [row.id, campusId]);
       return { id: row.id, name };
     };
     // A and B on AC; LN on Lingayen, outside every AC grant, with a
@@ -354,13 +355,13 @@ async function buildInstructorFixture() {
     await exactly(both.id, "coordinator", [["program", fx.acBsitId]]);
     await exactly(both.id, "instructor", [["section", blocks.cs]]);
     // Sections taught: INSTR the open BSIT section (and a closed term's); BOTH the BSCS one.
-    await db.query(`DELETE FROM instructor_sections WHERE account_id = ANY($1::text[])`, [[instr.id, both.id]]);
+    // Put back without a gap (other test files read these accounts at the same time): rows are added, none removed.
     for (const [id, block, termId, subject] of [
       [instr.id, blocks.it, open.id, "IT401"],
       [instr.id, blocks.itClosed, closed.id, "IT301"],
       [both.id, blocks.cs, open.id, "CS401"],
     ]) {
-      await db.query(`INSERT INTO instructor_sections (account_id, block_id, term_id, subject_code, assigned_by) VALUES ($1, $2, $3, $4, 'B-FX fixture')`, [id, block, termId, subject]);
+      await db.query(`INSERT INTO instructor_sections (account_id, block_id, term_id, subject_code, assigned_by) VALUES ($1, $2, $3, $4, 'B-FX fixture') ON CONFLICT DO NOTHING`, [id, block, termId, subject]);
     }
     return { ...fx, terms: { open: open.id, closed: closed.id }, blocks, noSection, instructors: { instr, both } };
   } finally {

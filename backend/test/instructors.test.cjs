@@ -98,9 +98,12 @@ test("coordinator creates an instructor only inside its grant", async () => {
     assert.equal(listed.response.status, 200);
     assert.ok(listed.body.instructors.some((row) => row.coordinator_id === madeId));
     // A coordinator with no part of that section finds neither the account nor its sections.
-    const none = await login("coordinator", fx.coordinators.none.email, fx.coordinators.none.password);
+    // A coordinator of another program (AB), whose scope has no part of that section.
+    const other = await tempAccount("OTHERPROGRAM", [["coordinator", "program", fx.acAbId]]);
+    const none = await login("coordinator", other.email, other.password);
     assert.equal((await call(none.token, "PUT", `/api/coordinator/instructors/${enc(madeId)}/sections`, { sections: [] })).response.status, 404);
     assert.ok(!(await call(none.token, "GET", "/api/coordinator/instructors")).body.instructors.some((row) => row.coordinator_id === madeId));
+    await dropAccount(other);
 
     // The instructor signs in on the staff sign-in, acting as an instructor.
     const session = await login("coordinator", email, "StartingPass123!");
@@ -217,8 +220,18 @@ test("only sections in an open term count, inside the grant (scope resolver)", a
     // No instructor grant, no scope: a coordinator-only account acting as an instructor sees nothing.
     assert.equal((await as(fx.coordinators.program.id, "instructor")).kind, "none");
     // A grant narrower than the sections taught hides the rest.
-    await sql(`UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'test' WHERE account_id = $1 AND role = 'instructor' AND scope_kind = 'section' AND scope_id = $2 AND revoked_at IS NULL`, [fx.instructors.instr.id, fx.blocks.it]);
-    assert.deepEqual((await as(fx.instructors.instr.id, "instructor")).sections, [], "taught, but no longer inside any grant");
+    // An account of this test's own (INSTR is read by other test files at the same time): taught, then its grant withdrawn.
+    const own = await tempAccount("CEILING", [["instructor", "section", fx.blocks.it], ["instructor", "section", fx.blocks.cs]]);
+    try {
+      await sql(`INSERT INTO instructor_sections (account_id, block_id, term_id) VALUES ($1, $2, $3)`, [own.id, fx.blocks.it, fx.terms.open]);
+      assert.deepEqual((await as(own.id, "instructor")).sections, [fx.blocks.it]);
+      await sql(`UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'test' WHERE account_id = $1 AND scope_id = $2 AND revoked_at IS NULL`, [own.id, fx.blocks.it]);
+      const narrowed = await as(own.id, "instructor");
+      assert.equal(narrowed.kind, "grants", "a grant is still live");
+      assert.deepEqual(narrowed.sections, [], "taught, but no longer inside any grant");
+    } finally {
+      await dropAccount(own);
+    }
     const both = await as(fx.instructors.both.id, "instructor");
     assert.deepEqual(both.sections, [fx.blocks.cs]);
     assert.equal((await as(fx.instructors.both.id, "coordinator")).programs.includes(fx.acBsitId), true);
@@ -323,15 +336,18 @@ async function directorApp(directorId) {
 
 test("director revokes a grant and the next request is refused", async () => {
   const fx = await buildInstructorFixture();
-  const instructor = await signIn(fx.instructors.instr);
+  // An instructor of this test's own: its grants are revoked here, and INSTR is in use by other test files.
+  const own = await tempAccount("REVOKED", [["instructor", "section", fx.blocks.it], ["instructor", "section", fx.blocks.cs]]);
+  await sql(`INSERT INTO instructor_sections (account_id, block_id, term_id) VALUES ($1, $2, $3)`, [own.id, fx.blocks.it, fx.terms.open]);
+  const instructor = await signIn(own);
   assert.equal((await call(instructor.token, "GET", "/api/instructor/trainees")).response.status, 200);
   const director = await directorApp(fx.director.id);
   try {
     // The Director sees every live grant.
     const all = await director.request("GET", "/api/director/grants?role=instructor");
     assert.equal(all.status, 200);
-    const mine = all.body.grants.filter((grant) => grant.account_id === fx.instructors.instr.id);
-    assert.equal(mine.length, 2, "both of INSTR's section grants");
+    const mine = all.body.grants.filter((grant) => grant.account_id === own.id);
+    assert.equal(mine.length, 2, "both of its section grants");
     assert.ok(mine.every((grant) => grant.role === "instructor" && grant.account_name));
     // A missing grant and a bad id are not found.
     assert.equal((await director.request("DELETE", "/api/director/grants/999999999")).status, 404);
@@ -350,17 +366,246 @@ test("director revokes a grant and the next request is refused", async () => {
     assert.deepEqual(audit.map((row) => [row.actor_role, row.actor_id]), mine.map(() => ["director", fx.director.id]));
     // A coordinator who made the instructor cannot give back what the Director withdrew.
     const coordinator = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
-    const give = await call(coordinator.token, "PUT", `/api/coordinator/instructors/${enc(fx.instructors.instr.id)}/sections`, { sections: [{ block_id: fx.blocks.it, term_id: fx.terms.open }] });
+    const give = await call(coordinator.token, "PUT", `/api/coordinator/instructors/${enc(own.id)}/sections`, { sections: [{ block_id: fx.blocks.it, term_id: fx.terms.open }] });
     assert.equal(give.response.status, 404, "no live instructor grant: not found");
     // A Director never revokes their own access.
-    const own = await sql(`SELECT id FROM role_grants WHERE account_kind = 'director' AND account_id = $1 AND revoked_at IS NULL`, [fx.director.id]);
-    assert.equal((await director.request("DELETE", `/api/director/grants/${own[0].id}`)).status, 409);
+    const directorGrant = await sql(`SELECT id FROM role_grants WHERE account_kind = 'director' AND account_id = $1 AND revoked_at IS NULL`, [fx.director.id]);
+    assert.equal((await director.request("DELETE", `/api/director/grants/${directorGrant[0].id}`)).status, 409);
   } finally {
     await director.close();
-    await buildInstructorFixture();
+    await dropAccount(own);
   }
   // The real API gives no Director route to a coordinator or an instructor.
   const again = await signIn(fx.instructors.instr);
   assert.equal((await call(again.token, "DELETE", "/api/director/grants/1")).response.status, 403);
   assert.equal((await call(again.token, "GET", "/api/director/grants")).response.status, 403);
+});
+
+/*
+| Fix round 1: "a coordinator" is someone who holds a LIVE coordinator grant,
+| everywhere. An instructor is a coordinators row too.
+*/
+const bcrypt = require("bcryptjs");
+const { spawn, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const TEMP_PASSWORD = "BFxTemp12345!";
+
+/** A fixture-owned faculty account of this test's own, with exactly these live grants: [role, scopeKind, scopeId]. */
+async function tempAccount(label, grants, createdAt = null) {
+  const id = `${PREFIX}T-${label}-${Date.now().toString(36)}`;
+  const email = `${id.toLowerCase()}@internet.test`;
+  await sql(
+    `INSERT INTO coordinators (coordinator_id, email, password, name, department, is_active, must_change_password, created_at)
+     VALUES ($1, $2, $3, $4, 'B-FX', TRUE, FALSE, COALESCE($5::timestamptz, NOW()))`,
+    [id, email, await bcrypt.hash(TEMP_PASSWORD, 4), `${PREFIX}${label}`, createdAt]
+  );
+  for (const [role, kind, scopeId] of grants) {
+    await sql(
+      `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason) VALUES ('faculty', $1, $2, $3, $4, 'B-FX fixture', 'test')`,
+      [id, role, kind, scopeId]
+    );
+  }
+  return { id, email, password: TEMP_PASSWORD };
+}
+const dropAccount = (account) => sql(`DELETE FROM coordinators WHERE coordinator_id = $1`, [account.id]);
+const revokeAll = (account, role) =>
+  sql(`UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'test' WHERE account_id = $1 AND revoked_at IS NULL AND ($2::text IS NULL OR role = $2)`, [account.id, role ?? null]);
+
+test("an account with no live grant has no role: it does not sign in, and a coordinator whose grant was revoked loses the office", async () => {
+  const fx = await buildInstructorFixture();
+  const instructor = await tempAccount("NOROLE", [["instructor", "section", fx.blocks.it]]);
+  const both = await tempAccount("LOSES", [["coordinator", "program", fx.acBsitId], ["instructor", "section", fx.blocks.it]]);
+  const signInAs = (account) =>
+    jsonRequest("/api/login/coordinator", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: account.email, password: account.password }) });
+  try {
+    const session = await signIn(instructor);
+    assert.equal(session.active_role, "instructor");
+    await revokeAll(instructor);
+    // Not a coordinator token, whatever the fallback: sign-in is refused, and so is the token already held.
+    const again = await signInAs(instructor);
+    assert.equal(again.response.status, 403, JSON.stringify(again.body));
+    assert.match(again.body.message, /no role/i);
+    assert.equal(again.body.token, undefined);
+    assert.equal((await call(session.token, "GET", "/api/instructor/trainees")).response.status, 403);
+    // An account that never held a grant has no role either.
+    const none = await signInAs(fx.coordinators.none);
+    assert.equal(none.response.status, 403, "a coordinators row with no grant cannot sign in");
+
+    // A coordinator whose coordinator grant is revoked: the next request, every office and staff route is closed.
+    const coordinator = await signIn(both);
+    assert.equal(coordinator.active_role, "coordinator");
+    assert.equal((await call(coordinator.token, "GET", "/api/coordinator/students")).response.status, 200);
+    await revokeAll(both, "coordinator");
+    const target = `/api/coordinator/coordinators/${enc(both.id)}/status`;
+    for (const [method, route, body] of [
+      ["PATCH", target, { is_active: true }],
+      ["GET", "/api/coordinator/students"],
+      ["GET", "/api/coordinator/coordinators"],
+      ["PUT", "/api/coordinators/" + enc(both.id) + "/password", {}],
+    ]) {
+      const answer = await call(coordinator.token, method, route, body);
+      assert.equal(answer.response.status, 403, `${method} ${route}: ${JSON.stringify(answer.body)}`);
+    }
+    // They sign in again as the instructor they still are.
+    assert.equal((await signIn(both)).active_role, "instructor");
+  } finally {
+    await dropAccount(instructor);
+    await dropAccount(both);
+  }
+});
+
+test("only a live coordinator grant makes a recipient: messages, the profile's coordinator and the weekly digest", async () => {
+  const fx = await buildInstructorFixture();
+  // The longest-serving "coordinator" by date, were instructors counted.
+  const instructor = await tempAccount("RECIPIENT", [["instructor", "section", fx.blocks.it]], "2000-01-01T00:00:00Z");
+  const coordinator = await tempAccount("DIGEST", [["coordinator", "program", fx.acBsitId]]);
+  const alertCompany = `${PREFIX}Alert Company`;
+  const pool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  try {
+    const student = await login("student", fx.traineeLogins.it.email, fx.traineeLogins.it.password);
+    const write = (to) => call(student.token, "POST", "/api/messages", { to_role: "coordinator", to_id: to, subject: "B-FX hello", body: "B-FX a message." });
+    assert.equal((await write(instructor.id)).response.status, 403, "a trainee does not write to an instructor as 'the coordinator'");
+    const profile = await call(student.token, "GET", `/api/students/${enc(fx.trainees.it)}/profile`);
+    assert.equal(profile.response.status, 200);
+    assert.notEqual(profile.body.coordinator?.coordinator_id, instructor.id, "the profile's coordinator is a coordinator");
+
+    // The weekly digest goes to coordinators only (the alerts are the programme's, not per scope).
+    require("tsx/cjs");
+    const { sendCoordinatorDigests } = require("../src/services/insights.ts");
+    await sql(`DELETE FROM companies WHERE name = $1`, [alertCompany]);
+    await sql(`INSERT INTO companies (name, moa_expiry, is_active) VALUES ($1, '2032-01-19', TRUE)`, [alertCompany]);
+    for (const student of [fx.trainees.it, fx.trainees.cs]) {
+      await sql(`INSERT INTO absences (student_id, date, reason, status, created_at) VALUES ($1, '2031-12-20', 'Digest scope test.', 'Pending', '2031-12-28 09:00')`, [student]);
+    }
+    const outbox = [];
+    await sendCoordinatorDigests(pool, { now: new Date("2032-01-05T08:00:00+08:00"), env: { FRONTEND_URL: "https://example.test" }, smtpReady: true, send: async (email) => { outbox.push(email); } });
+    const to = outbox.map((email) => email.to);
+    assert.ok(to.includes(coordinator.email), "a coordinator is emailed");
+    assert.ok(!to.includes(instructor.email), "an instructor is not");
+    assert.ok(!to.includes(fx.instructors.instr.email));
+    // Each digest names only what is inside the reader's grant: the BSIT coordinator hears of the supervisor
+    // with a waiting absence in BSIT (A1: trainee IT), not of the BSCS one (B1: trainee CS).
+    const mine = outbox.find((email) => email.to === coordinator.email);
+    assert.match(mine.text, /SUP-A1/);
+    assert.doesNotMatch(mine.text, /SUP-B1/, "no name outside the grant");
+  } finally {
+    await sql(`DELETE FROM companies WHERE name = $1`, [alertCompany]);
+    await sql(`DELETE FROM absences WHERE reason = 'Digest scope test.'`);
+    await sql(`DELETE FROM digest_log WHERE kind = 'coordinator_weekly' AND period_key LIKE '2032-%'`);
+    await sql(`DELETE FROM message_threads WHERE subject = 'B-FX hello'`).catch(() => undefined);
+    await pool.end();
+    await dropAccount(instructor);
+    await dropAccount(coordinator);
+  }
+});
+
+test("a section of a closed term paired with an open term is refused, and is not taught", async () => {
+  const fx = await buildInstructorFixture();
+  const coordinator = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
+  const put = (sections) => call(coordinator.token, "PUT", `/api/coordinator/instructors/${enc(fx.instructors.instr.id)}/sections`, { sections });
+  // The closed term's block, with the open term's id.
+  const mismatched = await put([{ block_id: fx.blocks.itClosed, term_id: fx.terms.open }]);
+  assert.equal(mismatched.response.status, 400, JSON.stringify(mismatched.body));
+  const created = await call(coordinator.token, "POST", "/api/coordinator/instructors", {
+    name: `${PREFIX}Mismatch`, email: `b-fx-mismatch-${Date.now().toString(36)}@internet.test`, password: "StartingPass123!",
+    sections: [{ block_id: fx.blocks.itClosed, term_id: fx.terms.open }],
+  });
+  assert.equal(created.response.status, 400);
+  // Written around the route, it is invisible to the scope.
+  const stray = await tempAccount("STRAY", [["instructor", "section", fx.blocks.itClosed]]);
+  const pool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL });
+  try {
+    await sql(`INSERT INTO instructor_sections (account_id, block_id, term_id) VALUES ($1, $2, $3)`, [stray.id, fx.blocks.itClosed, fx.terms.open]);
+    const scope = await resolveScope(pool, { role: "coordinator", id: stray.id, activeRole: "instructor", accountKind: "faculty" });
+    assert.deepEqual(scope.sections, [], "the block is not in the term the row says");
+  } finally {
+    await pool.end();
+    await dropAccount(stray);
+  }
+});
+
+/** A database and an API of this test's own, so "the only coordinator" can be true. */
+async function privateApi() {
+  const name = `internet_ojt_guards_${process.pid}`;
+  const admin = new URL(process.env.DATABASE_PUBLIC_URL);
+  admin.pathname = "/postgres";
+  const url = new URL(process.env.DATABASE_PUBLIC_URL);
+  url.pathname = `/${name}`;
+  const run = async (sqlText) => {
+    const client = new Client({ connectionString: admin.toString() });
+    await client.connect();
+    try {
+      await client.query(sqlText);
+    } finally {
+      await client.end();
+    }
+  };
+  await run(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+  await run(`CREATE DATABASE "${name}"`);
+  const backend = path.join(__dirname, "..");
+  const migrated = spawnSync("npm run -s db:migrate", { cwd: backend, env: { ...process.env, DATABASE_PUBLIC_URL: url.toString() }, shell: true, encoding: "utf8" });
+  assert.equal(migrated.status, 0, migrated.stderr);
+  const port = 5600 + (process.pid % 300);
+  const uploads = fs.mkdtempSync(path.join(os.tmpdir(), "guards-"));
+  const server = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backend, "src", "server.ts")], {
+    cwd: backend,
+    env: { ...process.env, DATABASE_PUBLIC_URL: url.toString(), PORT: String(port), PRIVATE_UPLOAD_DIR: uploads },
+    stdio: "ignore",
+  });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 90; i += 1) {
+    if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  const db = new Pool({ connectionString: url.toString() });
+  return {
+    base,
+    db,
+    close: async () => {
+      server.kill();
+      await db.end();
+      fs.rmSync(uploads, { recursive: true, force: true });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await run(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => undefined);
+    },
+  };
+}
+
+test("the last active coordinator is guarded: an active instructor does not count as one", async () => {
+  const api = await privateApi();
+  try {
+    const hash = await bcrypt.hash(TEMP_PASSWORD, 4);
+    const [{ id: lingayen }] = (await api.db.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows;
+    const [{ id: program }] = (await api.db.query(`SELECT id FROM programs WHERE campus_id = $1 LIMIT 1`, [lingayen])).rows;
+    const add = async (table, column, id, grants) => {
+      await api.db.query(`INSERT INTO ${table} (${column}, email, password, name, is_active, must_change_password) VALUES ($1, $2, $3, $1, TRUE, FALSE)`, [id, `${id.toLowerCase()}@guards.test`, hash]);
+      for (const [kind, role, scopeKind, scopeId] of grants) {
+        await api.db.query(`INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id) VALUES ($1, $2, $3, $4, $5)`, [kind, id, role, scopeKind, scopeId]);
+      }
+    };
+    await add("coordinators", "coordinator_id", "GUARD-COORD", [["faculty", "coordinator", "campus", lingayen]]);
+    await add("coordinators", "coordinator_id", "GUARD-INSTR", [["faculty", "instructor", "program", program]]);
+    await add("directors", "director_id", "GUARD-DIR", [["director", "director", "system", null]]);
+    const asDirector = await (await fetch(`${api.base}/api/login/director`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "guard-dir@guards.test", password: TEMP_PASSWORD }) })).json();
+    assert.ok(asDirector.token, JSON.stringify(asDirector));
+    const patch = (id, active) =>
+      fetch(`${api.base}/api/coordinator/coordinators/${id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${asDirector.token}` }, body: JSON.stringify({ is_active: active }) });
+    // The only coordinator, with an instructor beside them: refused.
+    const refused = await patch("GUARD-COORD", false);
+    assert.equal(refused.status, 409, await refused.text());
+    assert.equal((await api.db.query(`SELECT is_active FROM coordinators WHERE coordinator_id = 'GUARD-COORD'`)).rows[0].is_active, true);
+    // An instructor is not guarded, and the administrator's path says the same.
+    assert.equal((await patch("GUARD-INSTR", false)).status, 200);
+    await api.db.query(`UPDATE coordinators SET is_active = TRUE WHERE coordinator_id = 'GUARD-INSTR'`);
+    const { actOnAccount } = require("../src/services/adminAccounts.ts");
+    const deps = { pool: api.db, closeStreams: () => undefined, loginAttemptKey: (role, id) => `${role}:${id}` };
+    await assert.rejects(actOnAccount(deps, { id: "ADMIN" }, "coordinator", "GUARD-COORD", "deactivate"), /only active coordinator/);
+    await actOnAccount(deps, { id: "ADMIN" }, "coordinator", "GUARD-INSTR", "deactivate");
+    assert.equal((await api.db.query(`SELECT is_active FROM coordinators WHERE coordinator_id = 'GUARD-INSTR'`)).rows[0].is_active, false);
+  } finally {
+    await api.close();
+  }
 });

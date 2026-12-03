@@ -85,6 +85,9 @@ export function registerInstructorAccountRoutes(app: express.Express, deps: Depe
     const scope = currentScope();
     for (const section of sections) {
       if (!(await blockInScope(pool, scope, section.blockId))) throw new Refusal(404, "Block not found.");
+      // The block belongs to the term it is given for: a section of a closed term is not taught in an open one.
+      const sameTerm = await pool.query(`SELECT 1 FROM blocks WHERE id = $1 AND term_id = $2`, [section.blockId, section.termId]);
+      if (sameTerm.rows.length === 0) throw new Refusal(400, "That section does not belong to that term.");
     }
     const terms = await pool.query<{ id: number }>(`SELECT id FROM terms WHERE id = ANY($1::int[]) AND is_closed = FALSE`, [
       [...new Set(sections.map((section) => section.termId))],

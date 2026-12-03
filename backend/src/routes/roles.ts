@@ -1,6 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
-import { loadGrants, type AccountKind, type Grant, type GrantRole } from "../auth/grants";
+import { loadGrants, type AccountKind, type Grant } from "../auth/grants";
 import { logger } from "../services/logger";
 
 /*
@@ -33,12 +33,17 @@ type Dependencies = {
 
 const KIND: Record<string, AccountKind | undefined> = { coordinator: "faculty", director: "director", admin: "admin" };
 
-/** The role a faculty account starts in when it signs in: coordinator, else instructor, else coordinator (as before). */
-export async function signInRole(pool: Pick<Pool, "query">, accountId: string): Promise<GrantRole> {
+/**
+ * The role a faculty account starts in when it signs in: coordinator when it
+ * holds a live coordinator grant, else instructor when it holds a live
+ * instructor grant, else none: an account with no live grant has no role and
+ * does not sign in (null).
+ */
+export async function signInRole(pool: Pick<Pool, "query">, accountId: string): Promise<"coordinator" | "instructor" | null> {
   const grants = await loadGrants(pool, "faculty", accountId);
   if (grants.some((grant) => grant.role === "coordinator")) return "coordinator";
   if (grants.some((grant) => grant.role === "instructor")) return "instructor";
-  return "coordinator";
+  return null;
 }
 
 export function registerRoleRoutes(app: express.Express, deps: Dependencies): void {

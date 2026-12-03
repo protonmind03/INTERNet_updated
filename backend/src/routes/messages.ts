@@ -1,5 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
+import { liveCoordinatorSql } from "../auth/grants";
 import { currentScope, supervisorInScope, traineeInScope } from "../auth/scope";
 import { EmailLimitError } from "../services/emailBudget";
 import { isEmailConfigured, sendEmail } from "../services/mailer";
@@ -121,9 +122,11 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     if (from.role === "coordinator") {
       if (!to || !(await inCoordinatorScope(to))) return NOT_FOUND;
     } else {
+      // "The coordinator" is someone holding a live coordinator grant: an instructor is a coordinators row too.
+      const coordinator = to !== null && to.role === "coordinator" && (await pool.query(`SELECT 1 FROM coordinators c WHERE c.coordinator_id = $1 AND ${liveCoordinatorSql("c.coordinator_id")}`, [to.id])).rows.length > 0;
       const mine =
         to !== null &&
-        (to.role === "coordinator" ||
+        (coordinator ||
           (from.role === "student" && to.role === "supervisor" && sameId(from.supervisor_id, to.id)) ||
           (from.role === "supervisor" && to.role === "student" && sameId(to.supervisor_id, from.id)));
       if (!mine) return NOT_YOURS;

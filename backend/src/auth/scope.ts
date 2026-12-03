@@ -159,7 +159,7 @@ async function instructorScope(pool: Db, accountId: string, grants: Grant[]): Pr
     `SELECT DISTINCT isec.block_id
      FROM instructor_sections isec
      JOIN terms t ON t.id = isec.term_id AND t.is_closed = FALSE
-     JOIN blocks b ON b.id = isec.block_id
+     JOIN blocks b ON b.id = isec.block_id AND b.term_id = isec.term_id
      JOIN programs p ON p.id = b.program_id
      WHERE isec.account_id = $1
        AND ($2::boolean OR p.campus_id = ANY($3::int[]) OR p.college_id = ANY($4::int[])

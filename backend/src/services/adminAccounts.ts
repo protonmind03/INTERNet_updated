@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import type { Pool } from "pg";
+import { liveCoordinatorSql } from "../auth/grants";
 import type { AccountRole } from "./accountRoles";
 import type { Email } from "./mailer";
 import { BCRYPT_ROUNDS } from "./passwordHash";
@@ -163,8 +164,10 @@ export async function actOnAccount(
     const active = action === "reactivate";
     if (!active && role === "coordinator") {
       // As PATCH /api/coordinator/coordinators/:id/status: never the last active coordinator.
-      const others = await pool.query(
-        `SELECT 1 FROM coordinators WHERE is_active = TRUE AND TRIM(coordinator_id::text) <> TRIM($1) LIMIT 1`,
+      // An instructor is no coordinator: only the last holder of a live coordinator grant is guarded.
+      const isCoordinator = await pool.query(`SELECT 1 FROM coordinators c WHERE TRIM(c.coordinator_id::text) = TRIM($1) AND ${liveCoordinatorSql("c.coordinator_id")}`, [account.id]);
+      const others = isCoordinator.rows.length === 0 ? { rows: [1] } : await pool.query(
+        `SELECT 1 FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")} AND TRIM(c.coordinator_id::text) <> TRIM($1) LIMIT 1`,
         [account.id]
       );
       if (others.rows.length === 0) throw new AccountActionError(409, "This is the only active coordinator account. Have another made or reactivated first.");
