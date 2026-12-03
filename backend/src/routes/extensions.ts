@@ -6,7 +6,7 @@ import { categoriesFor } from "../services/notificationPreferences";
 import { grantRole, liveCoordinatorSql, type GrantActor } from "../auth/grants";
 import { auditVisibilitySql } from "../services/auditScope";
 import { campusForCreate } from "../services/campuses";
-import { companyIdByName, placeSupervisor } from "../services/departments";
+import { companyIdByName, holdingText, placeSupervisor } from "../services/departments";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement } from "../services/academics";
 import { phClock, phSql, phToday } from "../services/phTime";
 import { isWeighted, ojtGrade, readGrading, readOutcome, type GradedCriterion } from "../services/evaluationGrade";
@@ -1181,12 +1181,15 @@ export function registerExtensionRoutes(
       try {
         // Plan B Task 7: the department text is matched to one of the company's
         // (case aside), else "Unassigned"; an import never makes a department.
-        const departmentId = await placeSupervisor(pool, await companyIdByName(pool, entry.company), { name: entry.department });
+        const importCompanyId = await companyIdByName(pool, entry.company);
+        const departmentId = await placeSupervisor(pool, importCompanyId, { name: entry.department });
+        // No such company yet: the typed text is kept until it exists.
+        const held = holdingText(importCompanyId, entry.department);
         await pool.query(
           `
           INSERT INTO supervisors
-            (supervisor_id, email, password, name, company, department_id, is_active, must_change_password)
-          VALUES ($1, $2, $3, $4, $5, $6, TRUE, TRUE)
+            (supervisor_id, email, password, name, company, department_id, legacy_department, is_active, must_change_password)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, TRUE)
           `,
           [
             supervisorId,
@@ -1195,6 +1198,7 @@ export function registerExtensionRoutes(
             name,
             text(entry.company) || null,
             departmentId,
+            held,
           ]
         );
         results.push({

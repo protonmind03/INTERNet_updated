@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { CONCERN_OLD_AFTER_DAYS } from "../services/kpiDefinitions";
 import { currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
-import { placeSupervisor } from "../services/departments";
+import { holdingText, placeSupervisor } from "../services/departments";
 
 /*
 |--------------------------------------------------------------------------
@@ -158,7 +158,12 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
     if (!before) throw Object.assign(new Error("missing"), { status: 404, reply: "That account was not found." });
     if (role === "supervisor" && ("department" in changes || "department_id" in changes)) {
       const mine = await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [id]);
-      const placed = await placeSupervisor(pool, mine.rows[0]?.company_id ?? null, { id: changes.department_id, name: changes.department });
+      const company = mine.rows[0]?.company_id ?? null;
+      const placed = await placeSupervisor(pool, company, { id: changes.department_id, name: changes.department });
+      // No company on file: the typed text is kept as holding text.
+      if (company === null) {
+        await pool.query(`UPDATE supervisors SET legacy_department = $2 WHERE supervisor_id = $1`, [id, holdingText(company, changes.department)]);
+      }
       delete changes.department;
       changes.department_id = placed;
     }

@@ -4429,9 +4429,7 @@ test("supervisors are imported from a file like students, each with a password t
     assert.ok(session.token);
     const stored = await pool.query(`SELECT must_change_password, company, supervisor_department_name(supervisors) AS department, password FROM supervisors WHERE supervisor_id = $1`, [ids[0]]);
     assert.equal(stored.rows[0].must_change_password, true);
-    // Plan B Task 7: "Acme" is no company on file, so there is no department of it to place them in
-    // (an import never makes one); the text is not kept either.
-    assert.deepEqual([stored.rows[0].company, stored.rows[0].department], ["Acme", null]);
+    assert.deepEqual([stored.rows[0].company, stored.rows[0].department], ["Acme", "Accounts"]);
     assert.notEqual(stored.rows[0].password, done.body.results[0].password, "the password is stored hashed");
 
     // The import is in the audit log once; the check before it is not.

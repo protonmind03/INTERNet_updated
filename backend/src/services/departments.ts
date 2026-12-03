@@ -20,6 +20,14 @@ export const UNASSIGNED = "Unassigned";
 /** Reads a supervisor's department as the name (NULL when unplaced): what `department` used to be. */
 export const departmentName = (supervisorAlias: string) => `supervisor_department_name(${supervisorAlias})`;
 
+/**
+ * The typed department to keep as holding text in legacy_department: only when
+ * the supervisor has no company, so there is no department to place it in.
+ * Otherwise null (the legacy text is left alone).
+ */
+export const holdingText = (companyId: number | null, name: unknown): string | null =>
+  companyId === null ? tidyName(name) || null : null;
+
 export class DepartmentError extends Error {
   constructor(public status: number, public reply: string) {
     super(reply);

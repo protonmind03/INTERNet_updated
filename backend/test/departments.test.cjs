@@ -318,3 +318,47 @@ test("a coordinator cannot list or edit the departments of a company outside the
     await cleanUp(fx);
   }
 });
+
+test("a typed department is kept as holding text while the supervisor has no company", async () => {
+  const fx = await fixtureOnce();
+  // A supervisor with no company is in nobody's campus: the Lingayen coordinator (campus grant, seeded) edits them.
+  const acCoordinator = await login("coordinator", coordinatorEmail, coordinatorPassword);
+  const stamp = Date.now();
+  const id = `${PREFIX}SUP-HOLD-${stamp}`;
+  const email = `b-fx-hold-${stamp}@internet.test`;
+  const read = async () => (await sql(`SELECT department_id, legacy_department, supervisor_department_name(supervisors) AS shown FROM supervisors WHERE supervisor_id = $1`, [id]))[0];
+  try {
+    const created = await call(acCoordinator.token, "POST", "/api/coordinator/supervisors", {
+      supervisor_id: id, email, password: "StartingPass123!", name: `${PREFIX}Hold`, company: `${PREFIX}No Such Company ${stamp}`, department: "Accounts",
+    });
+    assert.equal(created.response.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.supervisor.department, "Accounts", "the name still comes back under the key the screens read");
+    assert.deepEqual(await read(), { department_id: null, legacy_department: "Accounts", shown: "Accounts" });
+    // Edited with the same kind of write: still no company, so the text is replaced.
+    const edited = await call(acCoordinator.token, "PUT", `/api/coordinator/supervisors/${id}`, { department: "Payroll" });
+    assert.equal(edited.response.status, 200, JSON.stringify(edited.body));
+    assert.equal((await read()).shown, "Payroll");
+    // The supervisor's own profile, both routes.
+    const self = await login("supervisor", email, "StartingPass123!");
+    const own = await call(self.token, "PUT", `/api/me/profile`, { department: "Cashier" });
+    assert.equal(own.response.status, 200, JSON.stringify(own.body));
+    assert.equal(own.body.details.department, "Cashier");
+    const profile = await call(self.token, "PUT", `/api/supervisors/${id}/profile`, { name: `${PREFIX}Hold`, email, department: "Records" });
+    assert.equal(profile.response.status, 200, JSON.stringify(profile.body));
+    assert.equal((await read()).shown, "Records");
+    // It cannot be written by naming the column.
+    const direct = await call(self.token, "PUT", `/api/me/profile`, { legacy_department: "Sneaky" });
+    assert.equal(direct.response.status, 400);
+    // Once the company exists, a department is placed in it and the text stays untouched.
+    await sql(`UPDATE supervisors SET company = $2 WHERE supervisor_id = $1`, [id, fx.companies.ln.name]);
+    await sql(`UPDATE supervisors SET company_id = $2 WHERE supervisor_id = $1`, [id, fx.companies.ln.id]);
+    const placed = await call(acCoordinator.token, "PUT", `/api/coordinator/supervisors/${id}`, { department: "Whatever" });
+    assert.equal(placed.response.status, 200, JSON.stringify(placed.body));
+    const after = await read();
+    assert.notEqual(after.department_id, null);
+    assert.equal(after.legacy_department, "Records");
+    assert.equal(after.shown, null, "Unassigned reads as no department");
+  } finally {
+    await sql(`DELETE FROM supervisors WHERE supervisor_id = $1`, [id]);
+  }
+});

@@ -56,7 +56,7 @@ import { hoursSql } from "./services/creditedHours";
 import { registerOvertimeRoutes } from "./routes/overtime";
 import { registerGeofenceRoutes } from "./routes/geofence";
 import { registerDepartmentRoutes } from "./routes/departments";
-import { DepartmentError, companyIdByName, placeSupervisor } from "./services/departments";
+import { DepartmentError, companyIdByName, holdingText, placeSupervisor } from "./services/departments";
 import { registerCompanyChoiceRoutes } from "./routes/companyChoices";
 import { registerMonitoringPlanRoutes } from "./routes/monitoringPlan";
 import { registerHardCopyRoutes } from "./routes/hardCopies";
@@ -7087,18 +7087,17 @@ app.post(
 
       // Plan B Task 7: the department is one of the supervisor's own company's
       // (a name from an old client is matched, else "Unassigned"); never made here.
-      const departmentId = await placeSupervisor(
-        pool,
-        await companyIdByName(pool, company),
-        { id: req.body?.department_id, name: department }
-      );
+      const newCompanyId = await companyIdByName(pool, company);
+      const departmentId = await placeSupervisor(pool, newCompanyId, { id: req.body?.department_id, name: department });
+      // No such company yet: the typed text is kept until it exists.
+      const held = holdingText(newCompanyId, department);
 
       // The coordinator chose this password, so the supervisor must replace it.
       const result = await pool.query(
         `
         INSERT INTO supervisors
-          (supervisor_id, email, password, name, company, department_id, is_active, must_change_password)
-        VALUES ($1, $2, $3, $4, $5, $6, TRUE, TRUE)
+          (supervisor_id, email, password, name, company, department_id, legacy_department, is_active, must_change_password)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, TRUE)
         RETURNING id, supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id, is_active
         `,
         [
@@ -7108,6 +7107,7 @@ app.post(
           name,
           company || null,
           departmentId,
+          held,
         ]
       );
 
@@ -7149,11 +7149,16 @@ app.put(
       // old client is matched (case aside), else "Unassigned".
       const placing = sent("department") || sent("department_id");
       let departmentId: number | null = null;
+      let held: string | null = null;
+      let holding = false;
       if (placing) {
         const companyId = sent("company")
           ? await companyIdByName(pool, company)
           : (await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId])).rows[0]?.company_id ?? null;
         departmentId = await placeSupervisor(pool, companyId, { id: req.body?.department_id, name: department });
+        // No company on file: the typed text is kept as holding text.
+        holding = companyId === null;
+        held = holdingText(companyId, department);
       }
 
       const result = await pool.query(
@@ -7162,7 +7167,8 @@ app.put(
           name = COALESCE($1, name),
           email = COALESCE($2, email),
           company = CASE WHEN $6::boolean THEN $3::text ELSE company END,
-          department_id = CASE WHEN $7::boolean THEN $4::int ELSE department_id END
+          department_id = CASE WHEN $7::boolean THEN $4::int ELSE department_id END,
+          legacy_department = CASE WHEN $9::boolean THEN $8::text ELSE legacy_department END
         WHERE supervisor_id = $5
         RETURNING id, supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id, is_active
         `,
@@ -7174,6 +7180,8 @@ app.put(
           supervisorId,
           sent("company"),
           placing,
+          held,
+          holding,
         ]
       );
 
@@ -9226,16 +9234,20 @@ app.put(
     // old client is matched, else "Unassigned"). Nothing sent keeps the one they have.
     const mine = await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId]);
     const departmentSent = (req.body?.department_id ?? "") !== "" || (department ?? "") !== "";
+    const myCompany = mine.rows[0]?.company_id ?? null;
     const departmentId = departmentSent
-      ? await placeSupervisor(pool, mine.rows[0]?.company_id ?? null, { id: req.body?.department_id, name: department })
+      ? await placeSupervisor(pool, myCompany, { id: req.body?.department_id, name: department })
       : null;
+    const held = departmentSent ? holdingText(myCompany, department) : null;
+    const holding = departmentSent && myCompany === null;
     const result = await pool.query(
       `
-      UPDATE supervisors SET name = $1, email = $2, department_id = CASE WHEN $5::boolean THEN $3::int ELSE department_id END
+      UPDATE supervisors SET name = $1, email = $2, department_id = CASE WHEN $5::boolean THEN $3::int ELSE department_id END,
+        legacy_department = CASE WHEN $7::boolean THEN $6::text ELSE legacy_department END
       WHERE supervisor_id = $4
       RETURNING supervisor_id, email, name, company, supervisor_department_name(supervisors) AS department, department_id
       `,
-      [name, email, departmentId, supervisorId, departmentSent]
+      [name, email, departmentId, supervisorId, departmentSent, held, holding]
     );
 
     if (result.rows.length === 0) {
