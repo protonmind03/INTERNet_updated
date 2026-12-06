@@ -218,7 +218,12 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
         return res.status(400).json({ message: `Choose 1 to ${MAX_BULK} students.` });
       }
       const auth = (req as Authed).auth!;
-      const results: { student_id: string; status: "cleared" | "already" | "not_ready" | "missing"; missing?: string[] }[] = [];
+      // A trainee still in "Unassigned" is skipped, with nothing recorded: clearing them
+      // needs the department (PR-042), which the one-by-one dialog asks for (Plan B Task 8).
+      const results: (
+        | { student_id: string; status: "cleared" | "already" | "not_ready" | "missing"; missing?: string[] }
+        | { student_id: string; reason: "department_not_recorded" }
+      )[] = [];
       const scope = currentScope();
       for (const id of [...new Set(ids as string[])]) {
         // Phase 1.6: outside a scoped coordinator's students is the same as not there.
@@ -226,11 +231,13 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
         if (!readiness) results.push({ student_id: id, status: "missing" });
         else if (readiness.cleared) results.push({ student_id: id, status: "already" });
         else if (!readiness.ready) results.push({ student_id: id, status: "not_ready", missing: readiness.missing });
+        else if (readiness.department_required) results.push({ student_id: id, reason: "department_not_recorded" });
         else results.push({ student_id: id, status: (await clear(id, auth.id, null)) ? "cleared" : "missing" });
       }
-      const cleared = results.filter((row) => row.status === "cleared");
+      const cleared = results.filter((row) => "status" in row && row.status === "cleared");
+      const skipped = results.length - results.filter((row) => "status" in row).length;
       return res.json({
-        message: `${cleared.length} of ${results.length} cleared for deployment.`,
+        message: `${cleared.length} of ${results.length} cleared for deployment.${skipped ? ` ${skipped} skipped: record the department first.` : ""}`,
         results,
         cleared: cleared.map((row) => row.student_id),
       });

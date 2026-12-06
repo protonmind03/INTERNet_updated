@@ -111,8 +111,9 @@ export default function CoordinatorClearance() {
       return !text || `${row.name} ${row.student_id} ${row.program ?? ""} ${row.company ?? ""}`.toLowerCase().includes(text);
     });
   }, [board, show, search]);
-  // A trainee whose department is not recorded is cleared one at a time, in the dialog.
-  const selectable = rows.filter((row) => row.ready && !row.cleared && !row.department_required);
+  const selectable = rows.filter((row) => row.ready && !row.cleared);
+  // Bulk clearing skips a trainee whose department is not recorded (PR-042): named here, to clear one by one.
+  const [skipped, setSkipped] = useState<Row[]>([]);
 
   const clear = async (row: Row, overrideReason?: string, departmentId?: number) => {
     setBusy(row.student_id);
@@ -155,11 +156,13 @@ export default function CoordinatorClearance() {
   const clearSelected = async () => {
     setBusy("bulk");
     try {
-      const data = await coordinatorRequest<{ message: string }>("/api/coordinator/clearance/bulk", {
+      const data = await coordinatorRequest<{ message: string; results: { student_id: string; reason?: string }[] }>("/api/coordinator/clearance/bulk", {
         method: "POST",
         body: { student_ids: [...selected] },
       });
       toast.success(data.message);
+      const waiting = new Set(data.results.filter((row) => row.reason === "department_not_recorded").map((row) => row.student_id));
+      setSkipped((board?.students ?? []).filter((row) => waiting.has(row.student_id)));
       setSelected(new Set());
       await load();
     } catch (bulkError) {
@@ -273,6 +276,31 @@ export default function CoordinatorClearance() {
               {`Clear ${selected.size} for deployment`}
             </Button>
           )}
+        </div>
+      )}
+
+      {skipped.length > 0 && (
+        <div role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-slate-900">
+          <p className="font-semibold">
+            Not cleared: record a department first for {skipped.map((row) => row.name).join(", ")}.
+          </p>
+          <p className="mt-1 text-slate-700">They are placed at a company but not yet in one of its departments. Clear each one here, with the department.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {skipped.map((row) => (
+              <Button
+                key={row.student_id}
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const fresh = board?.students.find((entry) => entry.student_id === row.student_id) ?? row;
+                  setSkipped((current) => current.filter((entry) => entry.student_id !== row.student_id));
+                  if (!fresh.cleared) setOverriding(fresh);
+                }}
+              >
+                {`Clear ${row.name}`}
+              </Button>
+            ))}
+          </div>
         </div>
       )}
 

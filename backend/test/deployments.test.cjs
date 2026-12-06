@@ -87,20 +87,24 @@ async function world() {
 }
 
 let made = 0;
-/** A trainee of this file: active, on AC, in no term, placed nowhere. */
+/**
+ * A trainee of this file: active, on AC, in no term and no program (so no
+ * other file's program or section counts see it), placed nowhere.
+ */
 async function trainee(w, label) {
   made += 1;
   const id = `${P}S-${label}-${process.pid}-${made}`;
   await sql(
-    `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id, eligibility_status)
-     VALUES ($1, $2, 'x', $3, TRUE, $4, $5, 'eligible')`,
-    [id, `${id.toLowerCase()}@internet.test`, `${P}Trainee ${label}`, w.ac, w.fx.acBsitId]
+    `INSERT INTO students (student_id, email, password, name, is_active, campus_id, eligibility_status)
+     VALUES ($1, $2, 'x', $3, TRUE, $4, 'eligible')`,
+    [id, `${id.toLowerCase()}@internet.test`, `${P}Trainee ${label}`, w.ac]
   );
   await sql(`UPDATE students SET term_id = NULL WHERE student_id = $1`, [id]);
   return id;
 }
 
 async function removeOwnRows() {
+  await sql(`DELETE FROM documents WHERE student_id LIKE $1`, [`${P}%`]);
   await sql(`DELETE FROM students WHERE student_id LIKE $1`, [`${P}%`]);
   await sql(`DELETE FROM supervisors WHERE supervisor_id LIKE $1`, [`${P}%`]);
   await sql(`DELETE FROM companies WHERE name LIKE $1`, [`${P}%`]);
@@ -333,6 +337,40 @@ test("clearing records the department and deploys the trainee", async () => {
   assert.equal(listed.company_id, w.companies.p.id);
   assert.equal(listed.department_id, desk);
   assert.equal(listed.deployment_status, "deployed");
+});
+
+/** Every requirement needed before deployment approved: with eligibility and a company, the trainee is ready. */
+async function makeReady(w, id) {
+  const board = await call(w.token, "GET", "/api/coordinator/clearance");
+  const row = board.body.students.find((entry) => entry.student_id === id);
+  for (const item of row.items) {
+    await sql(
+      `INSERT INTO documents (student_id, doc_type, original_filename, file_path, mime_type, size_bytes, status)
+       VALUES ($1, $2, 'ready.pdf', $3, 'application/pdf', 10, 'Approved')`,
+      [id, item.name, `${id}-${item.name}-${Date.now()}-${Math.random()}.pdf`]
+    );
+  }
+}
+
+test("bulk clearing skips a trainee whose department is not recorded, and says so", async () => {
+  const w = await world();
+  const desk = await department(w, w.companies.p.id, "Bulk Desk");
+  const placed = await trainee(w, "bulkok");
+  const waiting = await trainee(w, "bulkwait");
+  assert.equal((await edit(w, placed, { company: w.companies.p.name, department_id: desk })).response.status, 200);
+  assert.equal((await edit(w, waiting, { company: w.companies.p.name })).response.status, 200);
+  await makeReady(w, placed);
+  await makeReady(w, waiting);
+
+  const bulk = await call(w.token, "POST", "/api/coordinator/clearance/bulk", { student_ids: [placed, waiting] });
+  assert.equal(bulk.response.status, 200, JSON.stringify(bulk.body));
+  assert.deepEqual(bulk.body.cleared, [placed]);
+  const skipped = bulk.body.results.find((row) => row.student_id === waiting);
+  assert.deepEqual(skipped, { student_id: waiting, reason: "department_not_recorded" }, "nothing else about them");
+  assert.equal((await open(placed)).status, "deployed");
+  assert.equal((await open(waiting)).status, "seeking");
+  const [fact] = await sql(`SELECT cleared_for_deployment_at FROM students WHERE student_id = $1`, [waiting]);
+  assert.equal(fact.cleared_for_deployment_at, null, "nothing is recorded for the skipped trainee");
 });
 
 test("a typed company recorded later starts its trainees as seeking while Unassigned", async () => {

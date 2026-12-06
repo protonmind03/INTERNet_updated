@@ -137,6 +137,10 @@ export function registerSemesterRoutes(app: express.Express, deps: Dependencies)
       let moved: { student_id: string }[];
       try {
         await client.query("BEGIN");
+        // The students moving first, in student_id order, then their companies: the one
+        // lock order, trainee -> company, as when a trainee is placed (placementService).
+        // ($2, the target term, is not used here: typed so the shared parameter list still fits.)
+        await client.query(`SELECT s.student_id FROM students s WHERE ${continuing} AND $2::int IS NOT NULL ORDER BY s.student_id FOR UPDATE`, values);
         // Slots are counted per term: the companies of the students moving are locked, and
         // the move is refused if it would put more students at one than it has slots.
         const over = await client.query<{ name: string; slots: number; would_be: number }>(
