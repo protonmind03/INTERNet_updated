@@ -1,6 +1,7 @@
 import type express from "express";
 import type { Pool } from "pg";
 import { setGrants } from "../auth/grants";
+import { companyScopeSql, currentScope, traineeScopeSql } from "../auth/scope";
 import { latestScreeningPassed } from "./htes";
 
 /*
@@ -40,6 +41,10 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
   */
   app.get("/api/director/overview", requireDirector, async (_req, res) => {
     try {
+      // Plan B Task 10: through the Director's grants (a system grant: everyone; none: nothing).
+      const scope = currentScope();
+      const interns = traineeScopeSql(scope, "s", 0);
+      const companies = companyScopeSql(scope, "co", interns.values.length);
       const rows = (
         await pool.query<{
           college_id: number | null;
@@ -57,7 +62,7 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
              FROM students s
              LEFT JOIN programs p ON p.id = s.program_id
              LEFT JOIN student_projections sp ON sp.student_id = s.student_id
-             WHERE s.is_active = TRUE
+             WHERE s.is_active = TRUE AND ${interns.sql}
            )
            SELECT c.id AS college_id, c.name AS college, c.short_name, c.mark_key,
                   COUNT(i.student_id)::int AS interns,
@@ -79,16 +84,19 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
                   0
            FROM interns WHERE college_id IS NULL
            HAVING COUNT(*) > 0
-           ORDER BY 2 NULLS LAST`
+           ORDER BY 2 NULLS LAST`,
+          interns.values
         )
       ).rows;
       const campus = await pool.query<{ interns: number; cleared: number; at_risk: number; agreements_ending: number }>(
         `SELECT
-           (SELECT COUNT(*)::int FROM students WHERE is_active) AS interns,
-           (SELECT COUNT(*)::int FROM students WHERE is_active AND cleared_for_deployment_at IS NOT NULL) AS cleared,
+           (SELECT COUNT(*)::int FROM students s WHERE s.is_active AND ${interns.sql}) AS interns,
+           (SELECT COUNT(*)::int FROM students s WHERE s.is_active AND s.cleared_for_deployment_at IS NOT NULL AND ${interns.sql}) AS cleared,
            (SELECT COUNT(*)::int FROM students s JOIN student_projections sp ON sp.student_id = s.student_id
-             WHERE s.is_active AND sp.at_risk) AS at_risk,
-           (SELECT COUNT(*)::int FROM companies WHERE is_active AND moa_expiry BETWEEN CURRENT_DATE AND CURRENT_DATE + 30) AS agreements_ending`
+             WHERE s.is_active AND sp.at_risk AND ${interns.sql}) AS at_risk,
+           (SELECT COUNT(*)::int FROM companies co
+             WHERE co.is_active AND co.moa_expiry BETWEEN CURRENT_DATE AND CURRENT_DATE + 30 AND ${companies.sql}) AS agreements_ending`,
+        [...interns.values, ...companies.values]
       );
       const colleges = rows.map((row) => ({ ...row, on_track: row.interns - row.at_risk }));
       const total = campus.rows[0];
@@ -137,6 +145,8 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
   */
   app.get("/api/director/htes", requireDirector, async (_req, res) => {
     try {
+      // Plan B Task 10: the agencies inside the Director's grants (a system grant: all; none: nothing).
+      const inScope = companyScopeSql(currentScope(), "c", 0);
       const result = await pool.query(
         `SELECT c.id, c.name, c.address, c.hte_type, c.status, c.version, c.is_active, c.slots,
                 c.moa_notarized, TO_CHAR(c.moa_expiry, 'YYYY-MM-DD') AS moa_expiry,
@@ -152,9 +162,11 @@ export function registerDirectorRoutes(app: express.Express, deps: Dependencies)
                      AND (p.id IN (SELECT program_id FROM company_programs WHERE company_id = c.id)
                           OR p.id IN (SELECT program_id FROM students WHERE company_id = c.id AND is_active = TRUE))), '{}') AS college_ids
          FROM companies c
+         WHERE ${inScope.sql}
          ORDER BY c.is_active DESC,
                   CASE c.status WHEN 'screening' THEN 0 WHEN 'applied' THEN 1 WHEN 'suspended' THEN 2 ELSE 3 END,
-                  LOWER(c.name)`
+                  LOWER(c.name)`,
+        inScope.values
       );
       return res.json({ companies: result.rows });
     } catch (error) {

@@ -13841,6 +13841,12 @@ test("the Director's agencies: listed with what approving needs; the Director ap
     `INSERT INTO directors (director_id, email, password, name, must_change_password) VALUES ($1, $2, $3, 'Agency Director', FALSE)`,
     [directorId, email, await bcrypt.hash("AgencyDirector123", 4)]
   );
+  // A Director sees the agencies through a system grant (services/staffAccounts.ts gives every new Director one).
+  await pool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason)
+     VALUES ('director', $1, 'director', 'system', NULL, 'api.test', 'test fixture')`,
+    [directorId]
+  );
   const companyId = (await pool.query(
     `INSERT INTO companies (name, hte_type, status, slots) VALUES ($1, 'private', 'screening', 3) RETURNING id`,
     [`Agency Director Co ${stamp}`]

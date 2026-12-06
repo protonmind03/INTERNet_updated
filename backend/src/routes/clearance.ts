@@ -275,7 +275,22 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
     try {
       const auth = (req as Authed).auth!;
       if (!sameId(auth.id, req.params.studentId)) return res.status(403).json({ message: "You can only see your own clearance." });
-      const [readiness, gate] = await Promise.all([studentReadiness(pool, auth.id), ojtSetting(pool, "deployment_gate_enabled")]);
+      const [readiness, gate, placement] = await Promise.all([
+        studentReadiness(pool, auth.id),
+        ojtSetting(pool, "deployment_gate_enabled"),
+        // Plan B Task 10: their own open deployment, for Today: the company, the
+        // department (none while it is "Unassigned"), the status and the supervisor.
+        pool.query<{ company: string; department: string | null; status: string; supervisor: string | null }>(
+          `SELECT c.name AS company, CASE WHEN dep.is_unassigned THEN NULL ELSE dep.name END AS department,
+                  d.status, sup.name AS supervisor
+           FROM deployments d
+           JOIN companies c ON c.id = d.company_id
+           JOIN departments dep ON dep.id = d.department_id
+           LEFT JOIN supervisors sup ON sup.supervisor_id = d.supervisor_id
+           WHERE d.student_id = $1 AND d.end_date IS NULL`,
+          [auth.id]
+        ),
+      ]);
       if (!readiness) return res.status(404).json({ message: "Student not found." });
       return res.json({
         gate_enabled: gate,
@@ -283,6 +298,7 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
         ready: readiness.ready,
         missing: readiness.missing,
         items: readiness.items,
+        placement: placement.rows[0] ?? null,
       });
     } catch (error) {
       console.error("GET OWN CLEARANCE ERROR:", error);

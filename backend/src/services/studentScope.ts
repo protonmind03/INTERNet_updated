@@ -147,6 +147,22 @@ function scopeValues(scope: Scope | undefined): Record<string, unknown> {
   return Object.fromEntries(SCOPE_MARKERS[scope.kind].map((marker, index) => [marker.slice(3), values[index]]));
 }
 
+/**
+ * A concern (the complaints row under `alias`) about a student inside the
+ * signed-in person's scope: its filer, or the intern a supervisor's concern
+ * is about. The scope only, never the chosen filters: the same concerns the
+ * Concerns page lists. No scope (a system grant): every concern. Markers,
+ * bound by bindFilters (Plan B Task 10).
+ */
+export function concernInScope(filters: StudentFilters, alias: string): string {
+  if (!/^[a-z_]+$/.test(alias)) throw new Error(`Not a table alias: ${alias}`);
+  if (!filters.scope) return "TRUE";
+  return (
+    `EXISTS (SELECT 1 FROM students concern_s WHERE TRIM(concern_s.student_id::text) = ` +
+    `TRIM(COALESCE(${alias}.student_id, ${alias}.reported_student_id)::text)${filterConditions({ scope: filters.scope }, "concern_s")})`
+  );
+}
+
 /** "<column> is one of the chosen students", for a table that only has a student id. */
 export function filterOfStudent(filters: StudentFilters, column: string): string {
   if (!hasFilters(filters)) return "";

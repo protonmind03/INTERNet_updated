@@ -30,6 +30,30 @@ export function liveCoordinatorSql(column: string): string {
   );
 }
 
+/**
+ * SQL: the coordinators row named by `column` holds a live coordinator grant
+ * that reaches the student whose id is the parameter `studentParam` ("$1"):
+ * a system grant, or the student's campus, the college or the program of
+ * their program, or their section (the reach of auth/scope.ts
+ * traineeScopeSql). A NULL student is reached by a system grant only. For
+ * who is told of something about one trainee (Plan B Task 10: a concern used
+ * to reach every coordinator on every campus). Never user input.
+ */
+export function coordinatorCoversStudentSql(column: string, studentParam: string): string {
+  if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/.test(column)) throw new Error(`Not a column name: ${column}`);
+  if (!/^\$\d{1,3}$/.test(studentParam)) throw new Error(`Not a parameter: ${studentParam}`);
+  return (
+    `EXISTS (SELECT 1 FROM role_grants cov_g WHERE cov_g.account_kind = 'faculty' AND cov_g.account_id = ${column}` +
+    ` AND cov_g.role = 'coordinator' AND cov_g.revoked_at IS NULL AND (cov_g.scope_kind = 'system'` +
+    ` OR EXISTS (SELECT 1 FROM students cov_s LEFT JOIN programs cov_p ON cov_p.id = cov_s.program_id` +
+    ` WHERE TRIM(cov_s.student_id::text) = TRIM(${studentParam}::text)` +
+    ` AND ((cov_g.scope_kind = 'campus' AND cov_g.scope_id = cov_s.campus_id)` +
+    ` OR (cov_g.scope_kind = 'college' AND cov_g.scope_id = cov_p.college_id)` +
+    ` OR (cov_g.scope_kind = 'program' AND cov_g.scope_id = cov_s.program_id)` +
+    ` OR (cov_g.scope_kind = 'section' AND cov_g.scope_id = cov_s.block_id)))))`
+  );
+}
+
 /** The account's live grants. */
 export async function loadGrants(pool: Db, accountKind: AccountKind, accountId: string): Promise<Grant[]> {
   const found = await pool.query<{ role: GrantRole; scope_kind: ScopeKind; scope_id: number | null }>(

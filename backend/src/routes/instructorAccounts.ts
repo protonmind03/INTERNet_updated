@@ -294,12 +294,30 @@ export function registerInstructorAccountRoutes(app: express.Express, deps: Depe
   | revoke is refused (the scope is read fresh), for an Instructor with no
   | grant left, outright (server.ts enterScope).
   */
+  /*
+  | Plan B Task 10: a page at a time (limit 1-100, default 100; offset), with
+  | the total. The Director's home asks for the faculty grants (account=
+  | faculty: what coordinators gave), newest first (order=recent), to keep or
+  | revoke; without order the list is by role and name, as before.
+  */
   app.get("/api/director/grants", requireDirector, async (req, res) => {
     try {
       const role = text(req.query.role);
+      const account = text(req.query.account);
+      const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
+      const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+      if (!Number.isInteger(limit) || limit < 1 || !Number.isInteger(offset) || offset < 0) {
+        return res.status(400).json({ message: "Ask for a page with a whole limit of 1 or more and an offset of 0 or more." });
+      }
+      if (account !== "" && !["faculty", "director", "admin"].includes(account)) {
+        return res.status(400).json({ message: "That is not a kind of account." });
+      }
+      const pageSize = Math.min(limit, 100);
+      const order = text(req.query.order) === "recent" ? "g.granted_at DESC, g.id DESC" : "g.role, account_name, g.id";
       const found = await pool.query(
         `SELECT g.id, g.account_kind, g.account_id, g.role, g.scope_kind, g.scope_id, g.granted_by, g.granted_at,
                 COALESCE(c.name, d.name, a.name) AS account_name,
+                COALESCE(gc.name, gd.name, g.granted_by) AS granted_by_name,
                 CASE g.scope_kind
                   WHEN 'campus' THEN (SELECT name FROM campuses WHERE id = g.scope_id)
                   WHEN 'college' THEN (SELECT name FROM colleges WHERE id = g.scope_id)
@@ -310,11 +328,18 @@ export function registerInstructorAccountRoutes(app: express.Express, deps: Depe
          LEFT JOIN coordinators c ON g.account_kind = 'faculty' AND c.coordinator_id = g.account_id
          LEFT JOIN directors d ON g.account_kind = 'director' AND d.director_id = g.account_id
          LEFT JOIN system_admins a ON g.account_kind = 'admin' AND a.admin_id = g.account_id
-         WHERE g.revoked_at IS NULL AND ($1 = '' OR g.role = $1)
-         ORDER BY g.role, account_name, g.id LIMIT 1000`,
-        [role]
+         LEFT JOIN coordinators gc ON gc.coordinator_id = g.granted_by
+         LEFT JOIN directors gd ON gd.director_id = g.granted_by
+         WHERE g.revoked_at IS NULL AND ($1 = '' OR g.role = $1) AND ($2 = '' OR g.account_kind = $2)
+         ORDER BY ${order} LIMIT $3 OFFSET $4`,
+        [role, account, pageSize, offset]
       );
-      return res.json({ grants: found.rows });
+      const total = await pool.query<{ total: number }>(
+        `SELECT COUNT(*)::int AS total FROM role_grants g
+         WHERE g.revoked_at IS NULL AND ($1 = '' OR g.role = $1) AND ($2 = '' OR g.account_kind = $2)`,
+        [role, account]
+      );
+      return res.json({ grants: found.rows, total: total.rows[0].total, limit: pageSize, offset });
     } catch (err) {
       logger.error({ err }, "listing grants failed");
       return res.status(500).json({ message: "Failed to load the grants." });

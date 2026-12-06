@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-377 routes in 33 files; 75 services in use.
+379 routes in 34 files; 77 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -52,6 +52,7 @@ flowchart LR
     routes_roles["routes/roles.ts<br/>2 routes: /api/me"]
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
     routes_supervisorDesk["routes/supervisorDesk.ts<br/>13 routes: /api/supervisor, /api/tasks, /api/student-notes"]
+    routes_supervisorProfile["routes/supervisorProfile.ts<br/>2 routes: /api/coordinator, /api/supervisors"]
     routes_timeRecord["routes/timeRecord.ts<br/>5 routes: /api/student, /api/students, /api/time-record"]
     routes_traineeRecord["routes/traineeRecord.ts<br/>12 routes: /api/students"]
   end
@@ -66,6 +67,7 @@ flowchart LR
     services_backups["backups.ts"]
     services_campuses["campuses.ts"]
     services_clientErrors["clientErrors.ts"]
+    services_companyProfile["companyProfile.ts"]
     services_coordinatorActions["coordinatorActions.ts"]
     services_coordinatorHome["coordinatorHome.ts"]
     services_coordinatorName["coordinatorName.ts"]
@@ -114,6 +116,7 @@ flowchart LR
     services_privacy["privacy.ts"]
     services_privateFileStore["privateFileStore.ts"]
     services_problems["problems.ts"]
+    services_profileCompleteness["profileCompleteness.ts"]
     services_projection["projection.ts"]
     services_psuMarks["psuMarks.ts"]
     services_removedRecords["removedRecords.ts"]
@@ -148,6 +151,7 @@ flowchart LR
   routes_academics --> services_academics
   routes_academics --> services_campuses
   routes_academics --> services_psuMarks
+  routes_accountDetails --> services_companyProfile
   routes_accountDetails --> services_coordinatorScope
   routes_accountDetails --> services_departments
   routes_accountDetails --> services_kpiDefinitions
@@ -195,6 +199,7 @@ flowchart LR
   routes_extensions --> services_academics
   routes_extensions --> services_auditScope
   routes_extensions --> services_campuses
+  routes_extensions --> services_companyProfile
   routes_extensions --> services_coordinatorScope
   routes_extensions --> services_deliverables
   routes_extensions --> services_departments
@@ -206,6 +211,7 @@ flowchart LR
   routes_extensions --> services_phTime
   routes_extensions --> services_placementService
   routes_extensions --> services_privacy
+  routes_extensions --> services_profileCompleteness
   routes_extensions --> services_projection
   routes_extensions --> services_removedRecords
   routes_extensions --> services_semesters
@@ -280,6 +286,8 @@ flowchart LR
   routes_supervisorDesk --> services_phTime
   routes_supervisorDesk --> services_removedRecords
   routes_supervisorDesk --> services_taskRelease
+  routes_supervisorProfile --> services_privacy
+  routes_supervisorProfile --> services_profileCompleteness
   routes_timeRecord --> services_ids
   routes_timeRecord --> services_uploadQuota
   routes_traineeRecord --> services_deliverables
@@ -329,6 +337,7 @@ flowchart LR
   server --> services_privacy
   server --> services_privateFileStore
   server --> services_problems
+  server --> services_profileCompleteness
   server --> services_projection
   server --> services_schedules
   server --> services_studentScope
@@ -405,6 +414,7 @@ flowchart LR
   services_photoPurge --> services_phTime
   services_photoPurge --> services_privacy
   services_photoPurge --> services_privateFileStore
+  services_profileCompleteness --> services_privacy
   services_projection --> services_insights
   services_projection --> services_phTime
   services_projection --> services_studentScope
@@ -453,6 +463,7 @@ flowchart LR
   routes_roles -.-> ext_postgres
   routes_semesters -.-> ext_postgres
   routes_supervisorDesk -.-> ext_postgres
+  routes_supervisorProfile -.-> ext_postgres
   routes_timeRecord -.-> ext_postgres
   routes_traineeRecord -.-> ext_postgres
   scripts_backup_cron -.-> ext_postgres
@@ -542,6 +553,7 @@ flowchart LR
 | `routes/roles.ts` | 2 | `/api/me` |
 | `routes/semesters.ts` | 4 | `/api/coordinator` |
 | `routes/supervisorDesk.ts` | 13 | `/api/supervisor`, `/api/tasks`, `/api/student-notes`, `/api/coordinator` |
+| `routes/supervisorProfile.ts` | 2 | `/api/coordinator`, `/api/supervisors` |
 | `routes/timeRecord.ts` | 5 | `/api/student`, `/api/students`, `/api/time-record` |
 | `routes/traineeRecord.ts` | 12 | `/api/students` |
 
@@ -572,6 +584,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `backups.ts` | `routes/admin.ts`, `scripts/backup-cron.ts`, `server.ts`, `services/systemStatus.ts` |
 | `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/htes.ts`, `routes/institution.ts`, `server.ts` |
 | `clientErrors.ts` | `server.ts` |
+| `companyProfile.ts` | `routes/accountDetails.ts`, `routes/extensions.ts` |
 | `coordinatorActions.ts` | `routes/console.ts` |
 | `coordinatorHome.ts` | `routes/console.ts` |
 | `coordinatorName.ts` | `routes/completionDecision.ts`, `routes/monitoringPlan.ts` |
@@ -617,9 +630,10 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `photoPurge.ts` | `server.ts`, `services/systemStatus.ts` |
 | `photoRedo.ts` | `routes/appeals.ts`, `server.ts`, `services/deadlineReminders.ts` |
 | `placementService.ts` | `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/completionDecision.ts`, `routes/extensions.ts`, `server.ts` |
-| `privacy.ts` | `routes/extensions.ts`, `routes/offlineTimeIn.ts`, `server.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
+| `privacy.ts` | `routes/extensions.ts`, `routes/offlineTimeIn.ts`, `routes/supervisorProfile.ts`, `server.ts`, `services/photoPurge.ts`, `services/profileCompleteness.ts`, `services/systemStatus.ts` |
 | `privateFileStore.ts` | `routes/admin.ts`, `routes/attachments.ts`, `routes/console.ts`, `routes/programme.ts`, `server.ts`, `services/backups.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
 | `problems.ts` | `routes/console.ts`, `server.ts`, `services/systemStatus.ts` |
+| `profileCompleteness.ts` | `routes/extensions.ts`, `routes/supervisorProfile.ts`, `server.ts` |
 | `projection.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/projections.ts`, `server.ts`, `services/coordinatorHome.ts`, `services/deadlineReminders.ts` |
 | `psuMarks.ts` | `routes/academics.ts`, `routes/institution.ts` |
 | `removedRecords.ts` | `routes/extensions.ts`, `routes/supervisorDesk.ts` |

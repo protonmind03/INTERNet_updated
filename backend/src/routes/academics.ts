@@ -68,20 +68,26 @@ export function registerAcademicRoutes(app: express.Express, deps: Dependencies)
   // program and block has. The pickers and the filter bar read this too.
   app.get("/api/coordinator/academics", requireStaff, async (_req, res) => {
     try {
+      // The catalogue is the university's structure (no trainee in it); the
+      // counts are of the reader's own trainees only (Plan B Task 10).
+      const inScope = traineeScopeSql(currentScope(), "", 0);
       const [catalogue, programCounts, blockCounts, without] = await Promise.all([
         loadCatalogue(pool),
         pool.query<{ program_id: number; students: number }>(
           `SELECT program_id, COUNT(*)::int AS students FROM students
-           WHERE is_active = TRUE AND program_id IS NOT NULL GROUP BY program_id`
+           WHERE is_active = TRUE AND program_id IS NOT NULL AND ${inScope.sql} GROUP BY program_id`,
+          inScope.values
         ),
         pool.query<{ block_id: number; students: number }>(
           `SELECT block_id, COUNT(*)::int AS students FROM students
-           WHERE is_active = TRUE AND block_id IS NOT NULL GROUP BY block_id`
+           WHERE is_active = TRUE AND block_id IS NOT NULL AND ${inScope.sql} GROUP BY block_id`,
+          inScope.values
         ),
         pool.query<{ no_block: number; no_program: number }>(
           `SELECT COUNT(*) FILTER (WHERE block_id IS NULL)::int AS no_block,
                   COUNT(*) FILTER (WHERE program_id IS NULL)::int AS no_program
-           FROM students WHERE is_active = TRUE`
+           FROM students WHERE is_active = TRUE AND ${inScope.sql}`,
+          inScope.values
         ),
       ]);
       const inProgram = new Map(programCounts.rows.map((row) => [row.program_id, row.students]));

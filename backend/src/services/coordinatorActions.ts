@@ -24,8 +24,9 @@
 import type { Pool } from "pg";
 import { phClock } from "./phTime";
 import { MISSED_DAYS_ALERT, MOA_WARNING_DAYS, SLOW_REVIEW_DAYS, coordinatorAlerts } from "./insights";
-import { bindFilters, filterConditions, filtersAsQuery, type StudentFilters } from "./studentScope";
+import { bindFilters, concernInScope, filterConditions, filtersAsQuery, type StudentFilters } from "./studentScope";
 import { sqlSameId } from "./ids";
+import { supervisorScopeSql, type Scope } from "../auth/scope";
 
 export type ActionRow = {
   key: string;
@@ -58,13 +59,38 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const word = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 /**
+ * Active supervisors inside the scope not yet verified by the office (Plan B
+ * Task 9, migration 099): up to three, and how many. No scope given: none
+ * (fail closed).
+ */
+async function unverifiedSupervisors(
+  pool: Pool,
+  scope: Scope | undefined
+): Promise<{ total: number; rows: { supervisor_id: string; name: string }[] }> {
+  if (!scope) return { total: 0, rows: [] };
+  const inScope = supervisorScopeSql(scope, "sup", 0);
+  const found = await pool.query<{ supervisor_id: string; name: string; total: number }>(
+    `SELECT sup.supervisor_id, sup.name, COUNT(*) OVER ()::int AS total
+     FROM supervisors sup
+     WHERE sup.is_active = TRUE AND sup.verification_status = 'unverified' AND ${inScope.sql}
+     ORDER BY sup.name, sup.supervisor_id
+     LIMIT 3`,
+    inScope.values
+  );
+  return {
+    total: found.rows[0]?.total ?? 0,
+    rows: found.rows.map((row) => ({ supervisor_id: String(row.supervisor_id), name: row.name })),
+  };
+}
+
+/**
  * `flagged` is the SQL condition for a flagged attendance log on alias
  * "a". The rule is the server's own (server.ts) and is passed in so there
  * is one copy of it.
  */
 export async function coordinatorActions(
   pool: Pool,
-  options: { filters?: StudentFilters; flagged: string },
+  options: { filters?: StudentFilters; flagged: string; scope?: Scope },
   now: Date = new Date()
 ): Promise<CoordinatorActions> {
   const filters = options.filters ?? {};
@@ -76,7 +102,7 @@ export async function coordinatorActions(
     return pool.query<Row>(bound.text, bound.values);
   };
 
-  const [counts, queues, alerts] = await Promise.all([
+  const [counts, queues, alerts, waitingDepartment, toVerify] = await Promise.all([
     run<{
       concerns: number;
       flagged: number;
@@ -104,7 +130,8 @@ export async function coordinatorActions(
         FROM mine
       )
       SELECT
-        (SELECT COUNT(*)::int FROM complaints WHERE status = 'Pending') AS concerns,
+        -- Concerns about the reader's own trainees: those the Concerns page lists (Plan B Task 10).
+        (SELECT COUNT(*)::int FROM complaints c WHERE c.status = 'Pending' AND ${concernInScope(filters, "c")}) AS concerns,
         (SELECT COUNT(*)::int FROM attendance a JOIN mine m ON m.student_id = a.student_id
           WHERE ${options.flagged}) AS flagged,
         (SELECT COUNT(*)::int FROM mine m
@@ -148,6 +175,22 @@ export async function coordinatorActions(
       []
     ),
     coordinatorAlerts(pool, now, filters),
+    // Plan B Task 10: placed at a company but still in its "Unassigned"
+    // department, so they stay seeking until the department is recorded
+    // (PR-042, placementService.ts). Oldest placement first.
+    run<{ name: string; total: number }>(
+      `
+      SELECT s.name, COUNT(*) OVER ()::int AS total
+      FROM students s
+      JOIN deployments d ON d.student_id = s.student_id AND d.end_date IS NULL AND d.status = 'seeking'
+      JOIN departments dep ON dep.id = d.department_id AND dep.is_unassigned
+      WHERE s.is_active = TRUE AND ${inTerm}
+      ORDER BY d.created_at, s.name
+      LIMIT 3
+      `,
+      []
+    ),
+    unverifiedSupervisors(pool, options.scope),
   ]);
 
   const count = counts.rows[0];
@@ -199,6 +242,22 @@ export async function coordinatorActions(
           label: word(count.unassigned, "student with no supervisor", "students with no supervisor"),
           reason: "They cannot have logs verified or documents reviewed until assigned.",
           link: withTerm("/coordinator/students?filter=unassigned"),
+        },
+        {
+          key: "needs_department",
+          count: waitingDepartment.rows[0]?.total ?? 0,
+          label: word(waitingDepartment.rows[0]?.total ?? 0, "trainee waiting for a department", "trainees waiting for a department"),
+          reason: "Placed at a company, but their department is not recorded, so they stay seeking.",
+          link: "/coordinator/clearance",
+          names: waitingDepartment.rows.map((row) => row.name),
+        },
+        {
+          key: "supervisors_to_verify",
+          count: toVerify.total,
+          label: word(toVerify.total, "supervisor to verify", "supervisors to verify"),
+          reason: "Their ID and signing authority are not checked yet.",
+          link: toVerify.total === 1 ? `/coordinator/supervisors/${encodeURIComponent(toVerify.rows[0].supervisor_id)}` : "/coordinator/supervisors",
+          names: toVerify.rows.map((row) => row.name),
         },
         {
           key: "agreements",

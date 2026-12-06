@@ -713,6 +713,7 @@ export function registerExtensionRoutes(
     }
   });
 
+  // scope: the UPDATE reaches only the signed-in supervisor's interns (s.supervisor_id = $2); another's document changes nothing (homes.test.cjs).
   app.post("/api/documents/:id/review/undo", requireRole("supervisor"), async (req, res) => {
     try {
       const auth = (req as AuthedRequest).auth!;
@@ -2713,6 +2714,7 @@ export function registerExtensionRoutes(
     }
   });
 
+  // scope: auditFilters applies auditVisibilitySql (services/auditScope.ts) with the reader's scope; the guarded tables the lint sees are in complaintFor below.
   app.get("/api/coordinator/audit", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     try {
       const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit ?? ""), 10) || 50, 1), 200);
@@ -3959,6 +3961,7 @@ export function registerExtensionRoutes(
 
   // Which of the supervisor's own interns already have a final evaluation,
   // in one answer, so the Review queue does not ask once per intern.
+  // scope: own interns only: sqlSameId(s.supervisor_id, $1), bound to the signed-in supervisor's id (homes.test.cjs).
   app.get("/api/supervisor/final-evaluations", requireRole("supervisor"), async (req, res) => {
     try {
       const auth = (req as AuthedRequest).auth!;

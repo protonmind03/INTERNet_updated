@@ -1,5 +1,6 @@
 import type express from "express";
 import type { Pool } from "pg";
+import { currentScope } from "../auth/scope";
 import { coordinatorActions } from "../services/coordinatorActions";
 import { coordinatorHome } from "../services/coordinatorHome";
 import { coordinatorKpis } from "../services/kpis";
@@ -213,7 +214,7 @@ export function registerConsoleRoutes(app: express.Express, deps: Dependencies):
       const read = readStudentFilters(req.query as Record<string, unknown>);
       if ("problem" in read) return res.status(400).json({ message: read.problem });
       return res.json(
-        await coordinatorActions(pool, { filters: read.filters, flagged: flaggedLogCondition("a") })
+        await coordinatorActions(pool, { filters: read.filters, flagged: flaggedLogCondition("a"), scope: currentScope() })
       );
     } catch (error) {
       console.error("COORDINATOR ACTIONS ERROR:", error);

@@ -79,6 +79,7 @@ export function registerSupervisorDeskRoutes(app: express.Express, deps: Depende
   | Schedules: all of a supervisor's interns at once
   */
 
+  // scope: own interns only: sqlSameId(s.supervisor_id, $1), bound to the signed-in supervisor's id (homes.test.cjs).
   app.get("/api/supervisor/schedules", requireRole("supervisor"), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
@@ -402,6 +403,7 @@ export function registerSupervisorDeskRoutes(app: express.Express, deps: Depende
   });
 
   // Changes the team task for every member who has not submitted yet.
+  // scope: own interns only: both queries are sqlSameId(s.supervisor_id, $2), the signed-in supervisor's id; another's team task is 404 (homes.test.cjs).
   app.put("/api/tasks/team/:groupTaskId", requireRole("supervisor"), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;

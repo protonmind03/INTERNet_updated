@@ -47,7 +47,7 @@ import { registerClearanceRoutes } from "./routes/clearance";
 import { profileView, readOwnProfile, registerSupervisorProfileRoutes, saveOwnProfile } from "./routes/supervisorProfile";
 import { suspendedMayWrite } from "./services/profileCompleteness";
 import { registerRoleRoutes, signInRole } from "./routes/roles";
-import { liveCoordinatorSql } from "./auth/grants";
+import { coordinatorCoversStudentSql, liveCoordinatorSql } from "./auth/grants";
 import { registerInstructorRoutes } from "./routes/instructor";
 import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
@@ -122,6 +122,7 @@ import { campusForCreate } from "./services/campuses";
 import { loadCatalogue, requiredHoursFor, requiredHoursProblem, resolvePlacement, wholeHours } from "./services/academics";
 import {
   bindFilters,
+  concernInScope,
   filterConditions,
   filterOfStudent,
   readStudentFilters,
@@ -724,6 +725,7 @@ app.post("/api/auth/password-reset/request", async (req, res) => {
   return res.json({ message: genericResetMessage });
 });
 
+// scope: pre-auth reset; acts only on the one student the reset token names, and returns no trainee (checked Plan B Task 10).
 app.post("/api/auth/password-reset/confirm", async (req, res) => {
   const token = typeof req.body?.token === "string" ? req.body.token : "";
   const password =
@@ -2000,6 +2002,7 @@ app.get("/api/test-db", async (_req, res) => {
 |--------------------------------------------------------------------------
 */
 
+// scope: pre-auth sign-in; reads the one student the login id names, and returns only that account (checked Plan B Task 10).
 app.post(
   "/api/login/student",
   loginGuard("student"),
@@ -3352,6 +3355,7 @@ app.put(
 |--------------------------------------------------------------------------
 */
 
+// scope: own log only: the UPDATE is WHERE id = $1 AND student_id = $2 (the signed-in student's id); another's is 404 (homes.test.cjs).
 app.put(
   "/api/attendance/:id/break-end",
   requireRole("student"),
@@ -4569,6 +4573,7 @@ app.post(
 |
 */
 
+// scope: own interns only: the mine CTE is sqlSameId(supervisor_id, $1), bound to the signed-in supervisor's id (homes.test.cjs).
 app.get(
   "/api/supervisor/review-count",
   requireRole("supervisor"),
@@ -5545,6 +5550,7 @@ app.get(
 |--------------------------------------------------------------------------
 */
 
+// scope: a student files their own (student_id = their id); only coordinators whose grant covers them are told (coordinatorCoversStudentSql, homes.test.cjs).
 app.post(
   "/api/complaints",
   requireRole("student"),
@@ -5702,8 +5708,10 @@ app.post(
         );
       complaintSaved = true;
 
+      // Plan B Task 10: only the coordinators whose grant covers this trainee (not every campus's).
       const coordinators = await pool.query(
-        `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}`
+        `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${coordinatorCoversStudentSql("c.coordinator_id", "$1")}`,
+        [auth.id]
       );
       await Promise.all(
         coordinators.rows.map((coordinator) =>
@@ -6410,6 +6418,7 @@ app.post("/api/login/admin", loginGuard("admin"), staffLogin("admin", "administr
 | (system pass): the same search and filters as the list, one count each,
 | in one query, so the chips can say "Active 21" before they are chosen.
 */
+// scope: studentScope() reads the reader's scope into the filters (readStudentFilters); scope.sql counts their own trainees only (homes.test.cjs).
 app.get(
   "/api/coordinator/students/counts",
   requireCoordinator,
@@ -6450,6 +6459,7 @@ app.get(
   }
 );
 
+// scope: studentScope() reads the reader's scope into the filters (readStudentFilters); scope.sql keeps their own trainees (homes.test.cjs).
 app.get(
   "/api/coordinator/students",
   requireCoordinator,
@@ -7486,9 +7496,14 @@ app.get(
         scope.query(
           `SELECT COUNT(*) FILTER (WHERE is_active) AS active, COUNT(*) AS total FROM students WHERE TRUE${scope.plain}`
         ),
-        scope.query(
-          `SELECT COUNT(*) FILTER (WHERE is_active) AS active, COUNT(*) AS total FROM supervisors`
-        ),
+        // Plan B Task 10: the supervisors inside the reader's scope (auth/scope.ts), not every campus's.
+        (() => {
+          const supervisorsInScope = supervisorScopeSql(currentScope(), "sup", 0);
+          return pool.query(
+            `SELECT COUNT(*) FILTER (WHERE sup.is_active) AS active, COUNT(*) AS total FROM supervisors sup WHERE ${supervisorsInScope.sql}`,
+            supervisorsInScope.values
+          );
+        })(),
         scope.query(
           `SELECT COUNT(*) AS count FROM attendance a
            JOIN students s ON s.student_id = a.student_id AND s.is_active = TRUE${scope.sql}
@@ -7499,8 +7514,9 @@ app.get(
            JOIN students s ON s.student_id = a.student_id AND s.is_active = TRUE${scope.sql}
            WHERE ${flaggedLogCondition("a")}`
         ),
+        // The concerns about the reader's own trainees, as the Concerns page lists them.
         scope.query(
-          `SELECT COUNT(*) AS count FROM complaints WHERE status = 'Pending'`
+          `SELECT COUNT(*) AS count FROM complaints c WHERE c.status = 'Pending' AND ${concernInScope(scope.filters, "c")}`
         ),
         scope.query(
           `
@@ -7600,6 +7616,7 @@ app.get(
 |--------------------------------------------------------------------------
 */
 
+// scope: studentScope() reads the reader's scope into the filters; scope.sql keeps their own trainees, scopeCondition their concerns (homes.test.cjs).
 app.get(
   "/api/coordinator/monitoring",
   requireCoordinator,
@@ -7975,6 +7992,7 @@ const studentProgressCte = (scope = "") => `
   )
 `;
 
+// scope: studentScope() reads the reader's scope into the filters; every query takes scope.sql or scope.ofStudent (Plan B Task 10 check).
 app.get(
   "/api/coordinator/analytics",
   requireCoordinator,
@@ -8751,6 +8769,7 @@ app.post(
   }
 );
 
+// scope: studentScope() reads the reader's scope into the filters (readStudentFilters); scope.ofStudent keeps their own trainees' evaluations (homes.test.cjs).
 app.get(
   "/api/coordinator/evaluations",
   requireCoordinator,
@@ -9891,8 +9910,11 @@ app.post(
       ]
     );
     complaintSaved = true;
+    // Plan B Task 10: the coordinators who see it on their Concerns page: those whose
+    // grant covers the intern it is about; with no intern named, a system grant only.
     const coordinators = await pool.query(
-      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}`
+      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${coordinatorCoversStudentSql("c.coordinator_id", "$1")}`,
+      [reportedStudentId]
     );
     await Promise.all(
       coordinators.rows.map((coordinator) =>
@@ -9981,6 +10003,7 @@ async function getActiveRequirementNames(studentId?: string): Promise<string[]> 
   return result.rows.map((row) => row.name);
 }
 
+// scope: a student reads their own row (s.student_id = $1, their id); everyone else reads the requirement definitions, which carry no trainee (homes.test.cjs).
 app.get(
   "/api/ojt-requirements",
   requireRole(["student", "supervisor", "coordinator", "director"]),
@@ -10042,6 +10065,7 @@ function readRequirementInput(body: Record<string, unknown>) {
   return { name, description, sortOrder, isActive };
 }
 
+// scope: a requirement applies programme-wide (ojt_requirements has no campus); the student read only picks who is told, and returns no trainee (checked Plan B Task 10).
 app.post(
   "/api/coordinator/requirements",
   requireCoordinator,
@@ -10108,6 +10132,7 @@ app.post(
   }
 );
 
+// scope: a requirement applies programme-wide (ojt_requirements has no campus); the student read only picks who is told, and returns no trainee (checked Plan B Task 10).
 app.put(
   "/api/coordinator/requirements/:id",
   requireCoordinator,
@@ -10486,6 +10511,7 @@ app.get(
   }
 );
 
+// scope: own interns only: s.supervisor_id = $1, bound to the signed-in supervisor's id (homes.test.cjs).
 app.get(
   "/api/documents/supervisor",
   requireRole("supervisor"),
@@ -10529,6 +10555,7 @@ app.get(
 // Coordinator oversight: every submitted document, plus how far each active
 // student is through the active OJT requirements. Read-only; reviewing a
 // document stays with the student's supervisor.
+// scope: studentScope() reads the reader's scope into the filters; documents and progress take scope.ofStudent / scope.sql; the requirement names carry no trainee (homes.test.cjs).
 app.get(
   "/api/coordinator/documents",
   requireCoordinator,
