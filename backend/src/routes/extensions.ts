@@ -19,7 +19,7 @@ import { keptProjectionsFor, projectionsChanged } from "../services/projection";
 import { staleDecision } from "../services/versions";
 import { uploadQuota } from "../services/uploadQuota";
 import { sameId, sqlSameId } from "../services/ids";
-import { applyPlacement, companyRenamed, inTransaction, linkTypedStudents, moveSupervisorsTrainees, PlacementError } from "../services/placementService";
+import { applyPlacement, companyRenamed, inTransaction, linkTypedStudents, lockTraineesOfCompany, moveSupervisorsTrainees, PlacementError } from "../services/placementService";
 import { markActed } from "../services/notificationKinds";
 import { currentScope, scopeCondition } from "../services/coordinatorScope";
 import { blockScopeSql, companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
@@ -1979,6 +1979,8 @@ export function registerExtensionRoutes(
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      // Trainees first, then the company: the one lock order (placementService).
+      await lockTraineesOfCompany(client, null, [company.name]);
       const duplicate = await client.query(
         `SELECT 1 FROM companies WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))`,
         [company.name]
@@ -2037,6 +2039,10 @@ export function registerExtensionRoutes(
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      // Trainees first (those at it, and those who typed the new name), then
+      // the company row: the one lock order (placementService), so a rename
+      // and a placement at the same company cannot deadlock.
+      await lockTraineesOfCompany(client, id, [company.name]);
       const current = await client.query<{ name: string }>(
         `SELECT name FROM companies WHERE id = $1 FOR UPDATE`,
         [id]

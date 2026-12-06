@@ -173,6 +173,7 @@ Completeness meter = required + verified fields filled; banner until 100%; block
 
 - **Placement source of truth = `deployments`.** The six paths that write `students.company_id/supervisor_id` today (`server.ts:6595`, `server.ts:6706`, `extensions.ts:1443`, `companyChoices.ts:270`, `extensions.ts:2011`, `withPlacement`) are rewritten to call one `placementService` that writes the deployment; the trigger only copies deployment → students (read compatibility) and a CI grep forbids new direct writes. No two-way sync.
 - New placements get the company's "Unassigned" department; moving to status `deployed` requires a real department (PR-042).
+- Only migration 098's backfill may record `deployed` in "Unassigned" (those trainees were cleared under the old process); every later path starts seeking while in "Unassigned" (Task 8 fix round 1).
 - Status precedence: `deployments.status` is authoritative; `cleared_for_deployment_at`, `completed_at`, `completion_approved_at` become facts the status transitions write, not separate truths.
 - Capacity: company `slots` always enforced; department `slots` enforced too when set.
 - **Campus resolution:** program text resolves within the campus of the acting coordinator's grant (imports, sign-up via invite link carrying campus); the `link_program_from_text` trigger (M/037:155) is rewritten to match on `(campus_id, short_code)`.

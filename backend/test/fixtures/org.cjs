@@ -369,4 +369,4 @@ async function buildInstructorFixture() {
   }
 }
 
-module.exports = { buildOrgFixture, buildInstructorFixture, PREFIX };
+module.exports = { buildOrgFixture, buildInstructorFixture, PREFIX, AC_COORDINATOR };

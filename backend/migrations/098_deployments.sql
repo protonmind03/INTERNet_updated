@@ -56,7 +56,8 @@ ALTER TABLE departments ADD CONSTRAINT departments_id_company_key UNIQUE (id, co
 CREATE TABLE IF NOT EXISTS deployments (
   id                SERIAL PRIMARY KEY,
   student_id        VARCHAR(50) NOT NULL REFERENCES students (student_id) ON DELETE CASCADE ON UPDATE CASCADE,
-  company_id        INTEGER NOT NULL REFERENCES companies (id) ON DELETE CASCADE ON UPDATE CASCADE,
+  -- A company with deployments cannot be deleted: they are its history.
+  company_id        INTEGER NOT NULL REFERENCES companies (id) ON DELETE RESTRICT ON UPDATE CASCADE,
   branch_id         INTEGER NULL,
   department_id     INTEGER NOT NULL,
   supervisor_id     VARCHAR(50) NULL REFERENCES supervisors (supervisor_id) ON DELETE SET NULL ON UPDATE CASCADE,

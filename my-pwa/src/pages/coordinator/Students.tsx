@@ -25,6 +25,7 @@ import { errorText, toast } from "../../lib/toast";
 import { serverPagination } from "../../lib/usePagination";
 import ImportAccounts from "./ImportAccounts";
 import CompanyPicker from "./CompanyPicker";
+import DepartmentSelect from "./DepartmentSelect";
 import { coordinatorRequest } from "./request";
 import FilterBar from "./FilterBar";
 import BlockScheduleDialog from "./BlockScheduleDialog";
@@ -47,6 +48,10 @@ type Student = {
   major_name?: string | null;
   block_name?: string | null;
   company: string | null;
+  /** Plan B Task 8: the recorded company and the open deployment's department. */
+  company_id?: number | null;
+  department_id?: number | null;
+  deployment_status?: string | null;
   supervisor_id: string | null;
   supervisor_name: string | null;
   required_hours: number;
@@ -531,6 +536,11 @@ function StudentDialog({
   );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // The department (PR-042): sent only when chosen here, for the company already saved.
+  const [department, setDepartment] = useState(existing?.department_id ? String(existing.department_id) : "");
+  const [departmentTouched, setDepartmentTouched] = useState(false);
+  const departmentCompany =
+    existing?.company_id && form.company.trim().toLowerCase() === (existing.company ?? "").trim().toLowerCase() ? existing.company_id : null;
 
   // The pickers' lists. Without them (an older server, or no connection)
   // the form still takes the program as text, as it always did.
@@ -659,6 +669,7 @@ function StudentDialog({
         company: form.company.trim() || null,
         supervisor_id: form.supervisor_id || null,
         ...(sendHours ? { required_hours: hours } : {}),
+        ...(existing && departmentCompany && departmentTouched ? { department_id: department ? Number(department) : null } : {}),
       };
       if (existing) {
         await coordinatorRequest(
@@ -880,6 +891,20 @@ function StudentDialog({
         <FormField label="Company" htmlFor="student-company" optional>
           <CompanyPicker id="student-company" value={form.company} onChange={set("company")} forStudents current={existing?.company ?? null} />
         </FormField>
+        {existing && departmentCompany && (
+          <FormField label="Department" htmlFor="student-department" optional hint="Where at the company the trainee works. Needed before they are deployed.">
+            <DepartmentSelect
+              id="student-department"
+              companyId={departmentCompany}
+              value={department}
+              allowUnassigned
+              onChange={(value) => {
+                setDepartment(value);
+                setDepartmentTouched(true);
+              }}
+            />
+          </FormField>
+        )}
         <FormField
           label="Required hours"
           htmlFor="student-hours"

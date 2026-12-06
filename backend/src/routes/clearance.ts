@@ -8,7 +8,7 @@ import {
 } from "../services/deploymentClearance";
 import { currentScope, studentInScope } from "../services/coordinatorScope";
 import { sameId } from "../services/ids";
-import { inTransaction, syncStatusWithFacts } from "../services/placementService";
+import { applyPlacement, inTransaction, PlacementError, syncStatusWithFacts } from "../services/placementService";
 import { changeOjtSetting, isOjtSettingKey, ojtSetting, readOjtSettings } from "../services/ojtSettings";
 import { bindFilters, filterConditions, readStudentFilters } from "../services/studentScope";
 
@@ -58,7 +58,7 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
    * Plan B Task 8: the fact is written beside the status it moves: deployed,
    * once the trainee's department is recorded (services/placementService.ts).
    */
-  async function clear(studentId: string, coordinatorId: string, overrideReason: string | null) {
+  async function clear(studentId: string, coordinatorId: string, overrideReason: string | null, departmentId?: number) {
     const saved = await inTransaction(pool, async (db) => {
       const written = await db.query(
         `UPDATE students
@@ -67,7 +67,10 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
          RETURNING student_id`,
         [studentId, coordinatorId, overrideReason]
       );
-      if (written.rows.length > 0) await syncStatusWithFacts(db, studentId, { id: coordinatorId });
+      if (written.rows.length === 0) return written;
+      // The department where they are placed, recorded with the clearance (PR-042); a refusal undoes both.
+      if (departmentId !== undefined) await applyPlacement(db, { studentId, departmentId, actor: { id: coordinatorId } });
+      await syncStatusWithFacts(db, studentId, { id: coordinatorId });
       return written;
     });
     if (saved.rows.length === 0) return false;
@@ -162,7 +165,13 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
         });
       }
       const overrideReason = readiness.ready ? null : reason;
-      if (!(await clear(studentId, (req as Authed).auth!.id, overrideReason))) {
+      // Plan B Task 8: the department, when the trainee is still in "Unassigned" (one of their company's).
+      const departmentRaw = req.body?.department_id;
+      if (departmentRaw !== undefined && departmentRaw !== null && departmentRaw !== "" && !/^\d{1,9}$/.test(String(departmentRaw))) {
+        return res.status(400).json({ message: "Choose a department from the list." });
+      }
+      const departmentId = departmentRaw === undefined || departmentRaw === null || departmentRaw === "" ? undefined : Number(departmentRaw);
+      if (!(await clear(studentId, (req as Authed).auth!.id, overrideReason, departmentId))) {
         return res.status(409).json({ message: "This student's account is deactivated." });
       }
       return res.json({
@@ -173,6 +182,7 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
         missing: overrideReason ? readiness.missing : [],
       });
     } catch (error) {
+      if (error instanceof PlacementError) return res.status(error.status).json({ code: error.code, message: error.message });
       console.error("CLEAR FOR DEPLOYMENT ERROR:", error);
       return res.status(500).json({ message: "Failed to clear the student." });
     }

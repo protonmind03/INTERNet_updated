@@ -35,6 +35,14 @@ export type Readiness = {
   cleared_for_deployment_at: string | null;
   cleared_by: string | null;
   clearance_override_reason: string | null;
+  /** Plan B Task 8: the open deployment's status and department (null when not placed). */
+  company_id: number | null;
+  deployment_status: string | null;
+  department_id: number | null;
+  /** The department's name; null while it is "Unassigned". */
+  department_name: string | null;
+  /** Placed, but the department is still "Unassigned": clearing must record it (PR-042). */
+  department_required: boolean;
   /** The projection says they finish after the term ends (student_projections). */
   at_risk: boolean;
   items: { name: string; state: ItemState }[];
@@ -56,6 +64,12 @@ export const READINESS_COLUMNS = `
   s.eligibility_status, s.eligibility_note,
   s.cleared_for_deployment_at, s.cleared_by, s.clearance_override_reason,
   (s.company_id IS NOT NULL OR NULLIF(TRIM(COALESCE(s.company, '')), '') IS NOT NULL) AS has_company,
+  s.company_id,
+  (SELECT d.status FROM deployments d WHERE d.student_id = s.student_id AND d.end_date IS NULL) AS deployment_status,
+  (SELECT d.department_id FROM deployments d WHERE d.student_id = s.student_id AND d.end_date IS NULL) AS department_id,
+  (SELECT CASE WHEN x.is_unassigned THEN NULL ELSE x.name END
+   FROM deployments d JOIN departments x ON x.id = d.department_id
+   WHERE d.student_id = s.student_id AND d.end_date IS NULL) AS department_name,
   COALESCE((SELECT sp.at_risk FROM student_projections sp WHERE sp.student_id = s.student_id), FALSE) AS at_risk,
   COALESCE((
     SELECT json_agg(json_build_object('name', r.name, 'state', COALESCE((
@@ -68,7 +82,7 @@ export const READINESS_COLUMNS = `
     WHERE r.is_active = TRUE AND r.pre_deployment = TRUE AND ${appliesTo("r", "s")}
   ), '[]'::json) AS items`;
 
-type ReadinessRow = Omit<Readiness, "missing" | "ready" | "cleared"> & { has_company: boolean };
+type ReadinessRow = Omit<Readiness, "missing" | "ready" | "cleared" | "department_required"> & { has_company: boolean };
 
 /** The words and flags worked out from a row of READINESS_COLUMNS. */
 export function readinessOf(row: ReadinessRow): Readiness {
@@ -81,6 +95,7 @@ export function readinessOf(row: ReadinessRow): Readiness {
   return {
     ...rest,
     cleared_for_deployment_at: row.cleared_for_deployment_at ? new Date(row.cleared_for_deployment_at).toISOString() : null,
+    department_required: row.department_id !== null && row.department_name === null,
     missing,
     ready: missing.length === 0,
     cleared: Boolean(row.cleared_for_deployment_at),

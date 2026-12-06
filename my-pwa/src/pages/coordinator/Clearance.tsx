@@ -20,6 +20,7 @@ import { saveCsv } from "../../lib/csv";
 import { formatDate } from "../../lib/format";
 import { errorText, toast } from "../../lib/toast";
 import FilterBar from "./FilterBar";
+import DepartmentSelect from "./DepartmentSelect";
 import { coordinatorRequest } from "./request";
 import { useStudentFilters } from "./useStudentFilters";
 
@@ -47,6 +48,12 @@ type Row = {
   eligibility_note: string | null;
   cleared_for_deployment_at: string | null;
   clearance_override_reason: string | null;
+  /** Plan B Task 8: the open deployment (null when not placed at a recorded company). */
+  company_id: number | null;
+  deployment_status: string | null;
+  department_name: string | null;
+  /** Placed, but in "Unassigned": the department must be recorded to clear (PR-042). */
+  department_required: boolean;
   items: { name: string; state: ItemState }[];
   missing: string[];
   ready: boolean;
@@ -104,14 +111,18 @@ export default function CoordinatorClearance() {
       return !text || `${row.name} ${row.student_id} ${row.program ?? ""} ${row.company ?? ""}`.toLowerCase().includes(text);
     });
   }, [board, show, search]);
-  const selectable = rows.filter((row) => row.ready && !row.cleared);
+  // A trainee whose department is not recorded is cleared one at a time, in the dialog.
+  const selectable = rows.filter((row) => row.ready && !row.cleared && !row.department_required);
 
-  const clear = async (row: Row, overrideReason?: string) => {
+  const clear = async (row: Row, overrideReason?: string, departmentId?: number) => {
     setBusy(row.student_id);
     try {
       const data = await coordinatorRequest<{ message: string }>(
         `/api/coordinator/students/${encodeURIComponent(row.student_id)}/clearance`,
-        { method: "POST", body: overrideReason ? { override_reason: overrideReason } : {} }
+        {
+          method: "POST",
+          body: { ...(overrideReason ? { override_reason: overrideReason } : {}), ...(departmentId ? { department_id: departmentId } : {}) },
+        }
       );
       toast.success(data.message);
       setOverriding(null);
@@ -313,6 +324,11 @@ export default function CoordinatorClearance() {
                       {row.program ? ` · ${row.program}` : ""}
                     </p>
                     <p className="text-xs text-slate-600">{row.company || "No company assigned"}</p>
+                    {row.company_id !== null && (
+                      <p className="text-xs text-slate-600">
+                        {row.department_required ? "Department not recorded" : `Department: ${row.department_name}`}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -321,7 +337,7 @@ export default function CoordinatorClearance() {
                     type="button"
                     onClick={() => setChecking(row)}
                     className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2"
-                    aria-label={`Eligibility of ${row.name}: ${ELIGIBILITY_WORD[row.eligibility_status]}. Change it.`}
+                    aria-label={`Eligibility: ${ELIGIBILITY_WORD[row.eligibility_status]}. Change it for ${row.name}.`}
                   >
                     <StatusBadge status={`Eligibility: ${ELIGIBILITY_WORD[row.eligibility_status]}`} tone={ELIGIBILITY_TONE[row.eligibility_status]} />
                   </button>
@@ -343,7 +359,11 @@ export default function CoordinatorClearance() {
                       />
                     </>
                   ) : row.ready ? (
-                    <Button size="sm" busy={busy === row.student_id} onClick={() => void clear(row)}>
+                    <Button
+                      size="sm"
+                      busy={busy === row.student_id}
+                      onClick={() => (row.department_required ? setOverriding(row) : void clear(row))}
+                    >
                       Clear for deployment
                     </Button>
                   ) : (
@@ -365,7 +385,7 @@ export default function CoordinatorClearance() {
           row={overriding}
           busy={busy === overriding.student_id}
           onClose={() => setOverriding(null)}
-          onClear={(reason) => clear(overriding, reason)}
+          onClear={(reason, departmentId) => clear(overriding, reason, departmentId)}
         />
       )}
       <ConfirmDialog
@@ -455,24 +475,34 @@ function OverrideDialog({
   row: Row;
   busy: boolean;
   onClose: () => void;
-  onClear: (reason: string) => Promise<boolean>;
+  onClear: (reason: string | undefined, departmentId: number | undefined) => Promise<boolean>;
 }) {
+  // Not ready: a reason. Placed in "Unassigned": the department (PR-042). Either or both.
+  const needsReason = !row.ready;
+  const needsDepartment = row.department_required && row.company_id !== null;
   const [reason, setReason] = useState("");
+  const [department, setDepartment] = useState("");
   const [error, setError] = useState("");
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (reason.trim().length < 10) return setError("Give a reason of at least 10 characters. It is kept in the audit log.");
+    if (needsDepartment && !department) return setError("Choose the department where they will work. It goes on their forms.");
+    if (needsReason && reason.trim().length < 10) return setError("Give a reason of at least 10 characters. It is kept in the audit log.");
     setError("");
-    await onClear(reason.trim());
+    await onClear(needsReason ? reason.trim() : undefined, needsDepartment ? Number(department) : undefined);
   };
 
+  const action = needsReason ? "Clear anyway" : "Clear for deployment";
   return (
     <Modal
       open
       onClose={() => !busy && onClose()}
-      title={`Clear ${row.name} anyway?`}
-      description={`Not ready: ${row.missing.join(", ")}.`}
+      title={needsReason ? `Clear ${row.name} anyway?` : `Clear ${row.name} for deployment`}
+      description={
+        needsReason
+          ? `Not ready: ${row.missing.join(", ")}.`
+          : `Record where at ${row.company ?? "the company"} they will work. Clearing them marks them deployed there.`
+      }
       locked={busy}
       footer={
         <>
@@ -480,15 +510,22 @@ function OverrideDialog({
             Cancel
           </Button>
           <Button type="submit" form="override-form" busy={busy} failed={Boolean(error)}>
-            Clear anyway
+            {action}
           </Button>
         </>
       }
     >
       <form id="override-form" onSubmit={submit} className="space-y-3" noValidate>
-        <FormField label="Why clear them now?" htmlFor="override-reason" hint="At least 10 characters. The OJT office can read it.">
-          <textarea id="override-reason" rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} className="field" />
-        </FormField>
+        {needsDepartment && row.company_id !== null && (
+          <FormField label="Department" htmlFor="clear-department" hint={`One of ${row.company ?? "the company"}'s departments.`}>
+            <DepartmentSelect id="clear-department" companyId={row.company_id} value={department} onChange={setDepartment} />
+          </FormField>
+        )}
+        {needsReason && (
+          <FormField label="Why clear them now?" htmlFor="override-reason" hint="At least 10 characters. The OJT office can read it.">
+            <textarea id="override-reason" rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} className="field" />
+          </FormField>
+        )}
         <FormError message={error} />
       </form>
     </Modal>

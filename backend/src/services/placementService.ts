@@ -568,6 +568,22 @@ export async function moveSupervisorsTrainees(
   return moved;
 }
 
+/**
+ * Locks, in student_id order, every trainee a write of this company may
+ * touch: those at it, and those whose typed company is one of `names`. A
+ * company route calls it BEFORE it locks the company row, so the order is
+ * always trainee -> company, as in placeTrainee, and the two cannot deadlock.
+ */
+export async function lockTraineesOfCompany(db: Db, companyId: number | null, names: string[]): Promise<void> {
+  await db.query(
+    `SELECT student_id FROM students
+     WHERE ($1::int IS NOT NULL AND company_id = $1) OR LOWER(TRIM(company)) = ANY($2::text[])
+     ORDER BY student_id
+     FOR UPDATE`,
+    [companyId, names.map((name) => name.trim().toLowerCase())]
+  );
+}
+
 /** A company's new name, on its trainees' rows (what every screen shows). */
 export async function companyRenamed(db: Db, companyId: number, name: string): Promise<void> {
   await db.query(`UPDATE students SET company = $2 WHERE company_id = $1 AND company IS DISTINCT FROM $2`, [companyId, name]);
@@ -576,8 +592,8 @@ export async function companyRenamed(db: Db, companyId: number, name: string): P
 /**
  * Trainees whose typed company is this company's name, and who have no
  * deployment, are recorded at it: what they typed is what they had. No slot
- * check (the placement was already made); the status follows the facts, as
- * the backfill of 098 did.
+ * check (the placement was already made). They start in "Unassigned", so as
+ * seeking (the starting-status rule); the department is recorded next.
  */
 export async function linkTypedStudents(db: Db, companyId: number, name: string, actor: Actor): Promise<number> {
   const typed = await db.query<{ student_id: string }>(
@@ -594,8 +610,8 @@ export async function linkTypedStudents(db: Db, companyId: number, name: string,
        SELECT s.student_id, $2, ensure_unassigned_department($2),
               CASE WHEN EXISTS (SELECT 1 FROM supervisors p WHERE p.supervisor_id = s.supervisor_id) THEN s.supervisor_id END,
               s.term_id, GREATEST(COALESCE(s.required_hours, 0), 0),
-              CASE WHEN s.completion_approved_at IS NOT NULL THEN 'completed'
-                   WHEN s.cleared_for_deployment_at IS NOT NULL THEN 'deployed' ELSE 'seeking' END,
+              -- In "Unassigned", so seeking whatever the facts say (PR-042): only 098's backfill was exempt.
+              'seeking',
               $3
        FROM students s WHERE s.student_id = $1
        RETURNING id, supervisor_id`,

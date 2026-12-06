@@ -6457,7 +6457,9 @@ app.get(
       const bound = scope.bind(
         `
         SELECT
-          s.id, s.student_id, s.email, s.name, s.program, s.company,
+          s.id, s.student_id, s.email, s.name, s.program, s.company, s.company_id,
+          (SELECT d.department_id FROM deployments d WHERE d.student_id = s.student_id AND d.end_date IS NULL) AS department_id,
+          (SELECT d.status FROM deployments d WHERE d.student_id = s.student_id AND d.end_date IS NULL) AS deployment_status,
           s.supervisor_id, sup.name AS supervisor_name,
           s.required_hours, s.is_active, s.coordinator_id,
           s.term_id, term.name AS term_name,

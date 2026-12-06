@@ -12,7 +12,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { Client } = require("pg");
 const { jsonRequest, login, authHeaders } = require("./helpers.cjs");
-const { buildOrgFixture } = require("./fixtures/org.cjs");
+const { buildOrgFixture, AC_COORDINATOR } = require("./fixtures/org.cjs");
 
 const backendDir = path.join(__dirname, "..");
 const realMigrations = path.join(backendDir, "migrations");
@@ -39,10 +39,29 @@ function call(token, method, route, body) {
 
 // --- this file's own people -------------------------------------------------
 
+/**
+ * The AC coordinator, AC campus and AC BSIT program of fixtures/org.cjs. Built
+ * only when missing: a rebuild puts back grants that scope.test.cjs revokes
+ * on purpose while it runs beside this file.
+ */
+async function orgFixture() {
+  const [ready] = await sql(
+    `SELECT c.id AS ac, p.id AS bsit FROM campuses c
+     JOIN programs p ON p.campus_id = c.id AND LOWER(p.short_code) = 'bsit'
+     WHERE c.code = 'AC'
+       AND EXISTS (SELECT 1 FROM coordinators WHERE coordinator_id = $1 AND is_active)
+       AND EXISTS (SELECT 1 FROM role_grants g WHERE g.account_kind = 'faculty' AND g.account_id = $1
+                     AND g.role = 'coordinator' AND g.scope_kind = 'campus' AND g.scope_id = c.id AND g.revoked_at IS NULL)`,
+    [AC_COORDINATOR.id]
+  );
+  if (!ready) return buildOrgFixture();
+  return { campuses: { ac: ready.ac }, acBsitId: ready.bsit, acCoordinator: AC_COORDINATOR };
+}
+
 let built;
 async function world() {
   if (built) return built;
-  const fx = await buildOrgFixture();
+  const fx = await orgFixture();
   const ac = fx.campuses.ac;
   await removeOwnRows();
   const company = async (letter) => {
@@ -276,6 +295,88 @@ test("students.company_id mirrors the open deployment", async () => {
     assert.equal((await studentRow(id)).company_id, w.companies.q.id);
   } finally {
     await sql(`UPDATE companies SET name = $2 WHERE id = $1`, [w.companies.q.id, w.companies.q.name]);
+  }
+});
+
+test("clearing records the department and deploys the trainee", async () => {
+  const w = await world();
+  const id = await trainee(w, "clearwith");
+  const desk = await department(w, w.companies.p.id, "Front Desk");
+  const foreign = await department(w, w.companies.q.id, "Front Desk");
+  assert.equal((await edit(w, id, { company: w.companies.p.name })).response.status, 200);
+
+  // The board says the department is still to be recorded.
+  const board = await call(w.token, "GET", "/api/coordinator/clearance");
+  const row = board.body.students.find((entry) => entry.student_id === id);
+  assert.equal(row.department_required, true, JSON.stringify(row));
+  assert.equal(row.deployment_status, "seeking");
+
+  const url = `/api/coordinator/students/${encodeURIComponent(id)}/clearance`;
+  const wrong = await call(w.token, "POST", url, { override_reason: "Cleared by the deployments test.", department_id: foreign });
+  assert.equal(wrong.response.status, 400, JSON.stringify(wrong.body));
+  assert.equal((await sql(`SELECT cleared_for_deployment_at FROM students WHERE student_id = $1`, [id]))[0].cleared_for_deployment_at, null, "nothing is saved");
+
+  const cleared = await call(w.token, "POST", url, { override_reason: "Cleared by the deployments test.", department_id: desk });
+  assert.equal(cleared.response.status, 200, JSON.stringify(cleared.body));
+  const now = await open(id);
+  assert.equal(now.department_id, desk);
+  assert.equal(now.status, "deployed");
+  const after = (await call(w.token, "GET", "/api/coordinator/clearance")).body.students.find((entry) => entry.student_id === id);
+  assert.equal(after.department_required, false);
+  assert.equal(after.deployment_status, "deployed");
+  assert.equal(after.department_name, `${P}Front Desk`);
+
+  // The students list carries the company and the department for the edit form's picker.
+  const list = await call(w.token, "GET", `/api/coordinator/students?search=${encodeURIComponent(id)}`);
+  const listed = (list.body.students ?? []).find((entry) => entry.student_id === id);
+  assert.ok(listed, JSON.stringify(list.body).slice(0, 300));
+  assert.equal(listed.company_id, w.companies.p.id);
+  assert.equal(listed.department_id, desk);
+  assert.equal(listed.deployment_status, "deployed");
+});
+
+test("a typed company recorded later starts its trainees as seeking while Unassigned", async () => {
+  const w = await world();
+  const id = await trainee(w, "typed");
+  const name = `${P}Later Co ${process.pid}`;
+  assert.equal((await edit(w, id, { company: name })).response.status, 200);
+  assert.equal(await open(id), undefined, "a name with no record: no deployment");
+  // Cleared under the old process (a fact on the row).
+  await sql(`UPDATE students SET cleared_for_deployment_at = NOW() WHERE student_id = $1`, [id]);
+  const made = await call(w.token, "POST", "/api/coordinator/company-records", { name, hte_type: "government" });
+  assert.equal(made.response.status, 201, JSON.stringify(made.body));
+  const linked = await open(id);
+  assert.equal(linked.company_id, made.body.company.id);
+  assert.equal(linked.status, "seeking", "Unassigned is never deployed (PR-042); only 098's backfill was exempt");
+});
+
+test("a company with deployments cannot be deleted", async () => {
+  const w = await world();
+  const id = await trainee(w, "keep");
+  assert.equal((await edit(w, id, { company: w.companies.r.name })).response.status, 200);
+  await assert.rejects(sql(`DELETE FROM companies WHERE id = $1`, [w.companies.r.id]), (error) => error.code === "23001", "RESTRICT: the deployments are its history");
+  assert.ok(await open(id));
+});
+
+test("renaming a company while trainees are placed there never deadlocks", async () => {
+  const w = await world();
+  const [company] = await sql(`INSERT INTO companies (name, address, is_active) VALUES ($1, 'B-FX Street, Alaminos', TRUE) RETURNING id, name`, [`${P}Company Busy`]);
+  await sql(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [company.id, w.ac]);
+  await sql(`DELETE FROM company_campuses WHERE company_id = $1 AND campus_id <> $2`, [company.id, w.ac]);
+  let current = company.name;
+  const placed = await trainee(w, "busy0");
+  assert.equal((await edit(w, placed, { company: current })).response.status, 200);
+  for (let round = 1; round <= 20; round += 1) {
+    const next = `${P}Company Busy ${round}`;
+    const id = await trainee(w, `busy${round}`);
+    const [renamed, moved, back] = await Promise.all([
+      call(w.token, "PUT", `/api/coordinator/company-records/${company.id}`, { name: next, hte_type: "government" }),
+      edit(w, id, { company_id: undefined, company: current }),
+      edit(w, placed, { company: round % 2 ? "" : current }),
+    ]);
+    for (const answer of [renamed, moved, back]) assert.notEqual(answer.response.status, 500, JSON.stringify(answer.body));
+    assert.equal(renamed.response.status, 200, JSON.stringify(renamed.body));
+    current = next;
   }
 });
 
