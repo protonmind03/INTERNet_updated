@@ -84,6 +84,9 @@ const CODES: Record<string, string> = {
   concerns: "CONCERN",
   flagged_logs: "FLAG",
   unassigned: "ASSIGN",
+  // Plan B Task 10: placed in a company's "Unassigned" department; a supervisor not yet checked.
+  needs_department: "DEPT",
+  supervisors_to_verify: "VERIFY",
   agreements: "MOA",
   slow_reviews: "NUDGE",
   pending_logs: "WAITING",

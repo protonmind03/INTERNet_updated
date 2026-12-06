@@ -51,7 +51,15 @@ export type AttentionItem = {
 
 type Task = { id: number; title: string; status: string; due_date: string | null };
 /** GET /api/students/:id/clearance (Phase 1.2): what deployment still needs. */
-export type Clearance = { gate_enabled: boolean; cleared: boolean; ready: boolean; missing: string[] };
+export type Clearance = {
+  gate_enabled: boolean;
+  cleared: boolean;
+  ready: boolean;
+  missing: string[];
+  /** Plan B Task 10: their open deployment; the department is null while it is "Unassigned". */
+  placement?: Placement | null;
+};
+export type Placement = { company: string; department: string | null; status: string; supervisor: string | null };
 type Journal = { id: number; week_start: string; status: string; review_notes?: string | null };
 
 const OPEN_TASK = ["Pending", "In Progress"];

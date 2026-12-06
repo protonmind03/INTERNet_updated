@@ -16,7 +16,7 @@ import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useProjections } from "../../lib/useProjections";
 import { LateTimeOutDialog } from "./AttendanceCorrections";
 import AttentionCard from "./AttentionCard";
-import { attentionItems, useHiddenAttention, type Clearance } from "./attention";
+import { attentionItems, useHiddenAttention, type Clearance, type Placement } from "./attention";
 import { PhotoRedoDialog } from "./PhotoRedo";
 import TimeInProvider from "./TimeInProvider";
 import TodayCard from "./TodayCard";
@@ -259,6 +259,8 @@ function DashboardPage() {
         </div>
         <div className="min-w-0 space-y-4">
           <UpNextCarousel items={upNext} loading={loading} />
+          {/* Plan B Task 10: where they are placed, once they are. */}
+          {clearance?.placement && <PlacementStrip placement={clearance.placement} />}
           <HoursStrip summary={summary} loading={loading} finish={projection?.projected_finish ?? null} atRisk={Boolean(projection?.at_risk)} />
           <Shortcuts openTasks={openTasks.length} overdueTasks={overdueTasks} checklist={checklist} />
         </div>
@@ -267,6 +269,42 @@ function DashboardPage() {
       {running === "missed-time-out" && missed && <LateTimeOutDialog log={missed} attendance={attendance} onClose={() => setRunning(null)} />}
       {running === "retake-photo" && todayLog && <PhotoRedoDialog logId={todayLog.id} onClose={() => setRunning(null)} />}
     </StudentLayout>
+  );
+}
+
+/* ---------- Where they are placed (Plan B Task 10) ---------- */
+
+/** The deployment's status, in the trainee's words. */
+const PLACEMENT_STATUS: Record<string, string> = {
+  seeking: "Not deployed yet",
+  deployed: "Deployed",
+  on_leave: "On leave",
+  completed: "Completed",
+  dropped: "Dropped",
+  terminated: "Ended by the company",
+};
+
+function PlacementStrip({ placement }: { placement: Placement }) {
+  const status = PLACEMENT_STATUS[placement.status] ?? placement.status;
+  return (
+    <Card className="px-4 py-3">
+      <section aria-labelledby="placement-title" className="flex items-start gap-3">
+        <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-psu-100 text-psu-900">
+          <Icon name="building" size={18} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 id="placement-title" className="eyebrow text-(--role-ink)/80">Placement</h2>
+            <span className="text-[12.5px] font-bold text-slate-700">{status}</span>
+          </div>
+          <p className="truncate text-[15px] font-semibold text-slate-900">{placement.company}</p>
+          <p className="text-[13px] text-slate-600">
+            {placement.department ? placement.department : "Department not recorded yet. Your coordinator records it."}
+            {placement.supervisor ? ` · Supervisor: ${placement.supervisor}` : ""}
+          </p>
+        </div>
+      </section>
+    </Card>
   );
 }
 

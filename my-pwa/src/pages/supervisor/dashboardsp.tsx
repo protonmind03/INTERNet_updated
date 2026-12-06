@@ -15,6 +15,7 @@ import { useProjections } from "../../lib/useProjections";
 import { sameId } from "../../lib/ids";
 import { FINAL_DUE_WITHIN_HOURS, finalEvaluationPath, useEvaluatedIds, useFinalDue } from "./finalDue";
 import FinalEvaluations from "./FinalEvaluations";
+import ProfileNudge from "./ProfileNudge";
 import RecordTimeIn from "./RecordTimeIn";
 import ReviewDetail from "./ReviewDetail";
 import { awaitsReview, bulkSkipReason, countsOnItsOwn } from "./attendanceView";
@@ -583,6 +584,9 @@ export default function SupervisorDashboard() {
     >
       <div className="space-y-4">
         {work.error && <ErrorNotice message={work.error} onRetry={() => void work.reload()} />}
+
+        {/* Plan B Task 10: their own profile, while it is incomplete. */}
+        <ProfileNudge supervisorId={supervisor?.supervisor_id} />
 
         {/* Today in one line on Everything (it was a board as tall as the queue's first screen); "See the day" opens it. */}
         {tab === "all" && !loading && shownInterns.length > 0 && <TodayLine interns={shownInterns} logs={logs} onOpen={() => setDayOpen(true)} />}

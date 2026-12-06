@@ -4,6 +4,7 @@ import { Card, EmptyState, ErrorNotice, SkeletonRows } from "../../components/ui
 import DirectorLayout from "../../layouts/DirectorLayout";
 import { errorText } from "../../lib/toast";
 import CollegeRail from "./CollegeRail";
+import GrantsToReview from "./GrantsToReview";
 import { useChosenCollege, type RailCollege } from "./useChosenCollege";
 import { directorRead } from "./request";
 
@@ -14,7 +15,8 @@ import { directorRead } from "./request";
 |
 | The campus at a glance (GET /api/director/overview): the college marks,
 | one line saying where the campus stands, and a table by college. Each
-| count opens the students it counts (Students). No figure tiles.
+| count opens the students it counts (Students). No figure tiles. First,
+| the access coordinators gave, to keep or revoke (GrantsToReview.tsx).
 |
 */
 
@@ -62,6 +64,9 @@ export default function DirectorOverview() {
   return (
     <DirectorLayout title="Overview">
       <div className="space-y-5">
+        {/* Plan B Task 10: what the Director acts on first, the access coordinators gave. */}
+        <GrantsToReview />
+
         {data && rail.length > 0 && <CollegeRail colleges={rail} chosen={chosen} onChoose={choose} />}
 
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
