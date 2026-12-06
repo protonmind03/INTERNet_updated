@@ -134,7 +134,13 @@ export default function CoordinatorEvaluations() {
       subtitle="Ratings of students by supervisors and by you, and students' feedback on their companies."
       actions={
         <>
-          <Button variant="secondary" icon="clipboard" onClick={() => setEditingForm(true)}>
+          <Button
+            variant="secondary"
+            icon="clipboard"
+            onClick={() => setEditingForm(true)}
+            disabled={evaluationForm.loaded && !evaluationForm.canEdit}
+            title={evaluationForm.loaded && !evaluationForm.canEdit ? "Shared by every campus. Only the OJT Director changes it." : undefined}
+          >
             Final evaluation form
           </Button>
           <Button icon="plus" onClick={() => setEvaluating(true)}>
@@ -152,6 +158,11 @@ export default function CoordinatorEvaluations() {
         <GradeSheet query={chosen} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
+        {evaluationForm.loaded && !evaluationForm.canEdit && (
+          <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            The final evaluation form is shared by every campus, so only the OJT Director changes it.
+          </p>
+        )}
         {evaluationForm.form?.is_sample && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Supervisors are filling in a <span className="font-semibold">sample</span> final

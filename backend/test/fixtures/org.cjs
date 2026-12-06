@@ -139,6 +139,8 @@ async function buildOrgFixture() {
       none: await account("coordinators", "coordinator_id", `${PREFIX}NONE`),
       revoke: await account("coordinators", "coordinator_id", `${PREFIX}REVOKE`),
       twoCampuses: await account("coordinators", "coordinator_id", `${PREFIX}MULTI`),
+      // A coordinator holding a system grant (every campus): may revise the shared FM-13 form (Plan B Task 9).
+      system: await account("coordinators", "coordinator_id", `${PREFIX}SYSTEM`),
     };
     const asCampus = await campus("AS");
     await grants("faculty", AC_COORDINATOR.id, "coordinator", [["campus", ac]]);
@@ -148,6 +150,7 @@ async function buildOrgFixture() {
     await grants("faculty", coordinators.none.id, "coordinator", []);
     await grants("faculty", coordinators.revoke.id, "coordinator", [["program", bsitAc.id]]);
     await grants("faculty", coordinators.twoCampuses.id, "coordinator", [["campus", ac], ["campus", asCampus]]);
+    await grants("faculty", coordinators.system.id, "coordinator", [["system", null]]);
     // Inactive: an active Director or administrator changes what coordinators
     // may do (requireOffice, console.ts), and api.test.cjs runs beside this.
     const director = await account("directors", "director_id", `${PREFIX}DIRECTOR`, false);

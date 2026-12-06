@@ -673,13 +673,30 @@ const PROBES = {
       },
     },
     "evaluation.update": {
-      // Revising the one FM-13 form is global: the cell is checked at the gate with a body the route refuses (400),
-      // so no test rewrites the form api.test.cjs is filling in beside this file.
+      // The one FM-13 form is shared by every campus: only a system-scoped coordinator (or the Director) revises it.
+      // Nothing here rewrites the live form (api.test.cjs fills it in beside this file): the gate is read with a
+      // body the route refuses once past it. A campus coordinator is 403 before the body is read, with a valid body
+      // too, and the form in use is the same afterwards; a system coordinator is past the gate (400, not 403).
       routes: ["PUT /api/coordinator/evaluation-form"],
       request: () => ({ method: "PUT", path: "/api/coordinator/evaluation-form", body: {} }),
       check: async (w, token) => {
-        const answer = await call(token, "PUT", "/api/coordinator/evaluation-form", {});
-        return answer.response.status === 400 ? [] : [`answered ${answer.response.status}, not 400 for an empty form`];
+        const problems = [];
+        const formId = async () => (await call(token, "GET", "/api/evaluation-form")).body.form?.id ?? null;
+        const before = await formId();
+        const valid = await finalEvaluationFormBody(token);
+        for (const body of [{}, valid]) {
+          const campus = await call(token, "PUT", "/api/coordinator/evaluation-form", body);
+          if (campus.response.status !== 403 || campus.body.code !== "FORM_IS_SHARED") {
+            problems.push(`a campus coordinator got ${campus.response.status} ${JSON.stringify(campus.body).slice(0, 80)}, not 403 FORM_IS_SHARED`);
+          }
+        }
+        if ((await formId()) !== before) problems.push("the form changed under a campus coordinator");
+        if ((await call(token, "GET", "/api/evaluation-form")).body.can_edit !== false) problems.push("a campus coordinator is told they can edit the form");
+        const system = await login("coordinator", w.fx.coordinators.system.email, w.fx.coordinators.system.password);
+        const past = await call(system.token, "PUT", "/api/coordinator/evaluation-form", {});
+        if (past.response.status !== 400) problems.push(`a system coordinator got ${past.response.status}, not 400 (past the gate, refused for the empty form)`);
+        if ((await call(system.token, "GET", "/api/evaluation-form")).body.can_edit !== true) problems.push("a system coordinator is told they cannot edit the form");
+        return problems;
       },
     },
     "deployment.read": {
@@ -930,6 +947,13 @@ function screeningBody() {
 /** A rating of a trainee (POST /api/evaluations): feedback from the trainee, the supervisor's or a teacher's. */
 function ratingBody(studentId) {
   return { student_id: studentId, category: "B-FX matrix", rating: 4, comments: "B-FX matrix rating" };
+}
+
+/** A valid save of the form in use (its own name, scale and criteria), for a request that must be refused before it is read. */
+async function finalEvaluationFormBody(token) {
+  const { body } = await call(token, "GET", "/api/evaluation-form");
+  const form = body.form;
+  return { name: form?.name ?? "B-FX form", scale_max: form?.scale_max ?? 5, criteria: (form?.criteria ?? []).map((c) => ({ label: c.label, description: c.description ?? "" })) };
 }
 
 /** A complete FM-13 for the form in use (GET /api/evaluation-form). */

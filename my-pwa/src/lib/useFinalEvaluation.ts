@@ -76,11 +76,15 @@ export function useFinalEvaluation(role: OfflineRole, studentId: string | undefi
 export function useEvaluationForm(role: OfflineRole) {
   const [form, setForm] = useState<EvaluationForm | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [canEdit, setCanEdit] = useState(false);
 
   const reload = useCallback(async () => {
     try {
-      const data = await getJson<{ form: EvaluationForm | null }>(role, "/api/evaluation-form");
-      if (data) setForm(data.form);
+      const data = await getJson<{ form: EvaluationForm | null; can_edit?: boolean }>(role, "/api/evaluation-form");
+      if (data) {
+        setForm(data.form);
+        setCanEdit(data.can_edit === true);
+      }
     } catch {
       // Left as it was.
     } finally {
@@ -92,5 +96,5 @@ export function useEvaluationForm(role: OfflineRole) {
     void Promise.resolve().then(reload);
   }, [reload]);
 
-  return { form, loaded, reload };
+  return { form, loaded, canEdit, reload };
 }

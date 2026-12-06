@@ -3878,7 +3878,8 @@ export function registerExtensionRoutes(
     requireRole(["student", "supervisor", "coordinator"]),
     async (_req, res) => {
       try {
-        return res.json({ form: await activeForm() });
+        // can_edit: whether this account may revise the shared form (staff covering every campus).
+        return res.json({ form: await activeForm(), can_edit: seesEveryone(currentScope()) });
       } catch (error) {
         console.error("GET EVALUATION FORM ERROR:", error);
         return res.status(500).json({ message: "Failed to load the evaluation form." });
@@ -3886,8 +3887,16 @@ export function registerExtensionRoutes(
     }
   );
 
-  app.put("/api/coordinator/evaluation-form", requireCoordinator, async (req, res) => {
+  // The one FM-13 form is shared by every campus, so only staff whose scope covers every campus
+  // (the Director, or a system grant) may revise it: a campus coordinator is refused before the body is read.
+  app.put("/api/coordinator/evaluation-form", requireStaff, async (req, res) => {
     try {
+      if (!seesEveryone(currentScope())) {
+        return res.status(403).json({
+          code: "FORM_IS_SHARED",
+          message: "The final evaluation form is shared by every campus. Ask the OJT Director to change it.",
+        });
+      }
       const input = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
       const name = text(input.name);
       const scale = Number(input.scale_max);

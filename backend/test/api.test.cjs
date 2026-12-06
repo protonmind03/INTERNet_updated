@@ -619,6 +619,34 @@ async function supervisorSession() {
   return supervisorLogin;
 }
 
+// The final evaluation form is shared by every campus: only a coordinator with a system grant (or
+// the Director) revises it (Plan B Task 9). The demo coordinator holds one campus, so the tests that
+// save the form sign in as this one, which holds nothing else.
+let systemCoordinatorLogin;
+async function systemCoordinatorToken() {
+  if (systemCoordinatorLogin) return systemCoordinatorLogin.token;
+  const pool = localTestPool();
+  const id = "B-FX-API-SYSCOORD";
+  const email = "b-fx-api-syscoord@internet.test";
+  try {
+    await pool.query(
+      `INSERT INTO coordinators (coordinator_id, email, password, name, is_active, must_change_password)
+       VALUES ($1, $2, $3, 'B-FX-API system coordinator', TRUE, FALSE) ON CONFLICT (coordinator_id) DO NOTHING`,
+      [id, email, await require("bcryptjs").hash("BFxApiSystem123!", 4)]
+    );
+    await pool.query(
+      `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason)
+       SELECT 'faculty', $1, 'coordinator', 'system', NULL, 'B-FX api test', 'test fixture'
+       WHERE NOT EXISTS (SELECT 1 FROM role_grants WHERE account_kind = 'faculty' AND account_id = $1 AND role = 'coordinator' AND scope_kind = 'system' AND revoked_at IS NULL)`,
+      [id]
+    );
+  } finally {
+    await pool.end();
+  }
+  systemCoordinatorLogin = await login("coordinator", email, "BFxApiSystem123!");
+  return systemCoordinatorLogin.token;
+}
+
 function jsonBody(token, method, payload) {
   return {
     method,
@@ -4061,10 +4089,20 @@ test("the evaluation form is read by everyone signed in and changed only by the 
       for (const key of Object.keys(criterion)) assert.ok(["description", "key", "label", "weight", "levels"].includes(key), key);
     }
   }
-  const save = (body, token = coordinatorToken) => jsonRequest("/api/coordinator/evaluation-form", jsonBody(token, "PUT", body));
+  const systemToken = await systemCoordinatorToken();
+  const save = (body, token = systemToken) => jsonRequest("/api/coordinator/evaluation-form", jsonBody(token, "PUT", body));
   const good = { name: "Final evaluation", scale_max: 5, criteria: [{ label: "Quality of work", description: "" }, { label: "Conduct", description: "" }] };
   assert.equal((await save(good, studentToken)).response.status, 403);
   assert.equal((await save(good, supervisor.token)).response.status, 403);
+  // A campus coordinator is refused before the body is read; the form is as it was.
+  const formBefore = (await jsonRequest("/api/evaluation-form", { headers: authHeaders(coordinatorToken) })).body;
+  assert.equal(formBefore.can_edit, false);
+  for (const body of [good, {}]) {
+    const refused = await save(body, coordinatorToken);
+    assert.equal(refused.response.status, 403);
+    assert.equal(refused.body.code, "FORM_IS_SHARED");
+  }
+  assert.equal((await jsonRequest("/api/evaluation-form", { headers: authHeaders(coordinatorToken) })).body.form.id, formBefore.form?.id);
   for (const bad of [{}, { ...good, name: "x" }, { ...good, scale_max: 2 }, { ...good, scale_max: 11 }, { ...good, scale_max: 4.5 },
     { ...good, criteria: [] }, { ...good, criteria: [{ label: "Only one" }] }, { ...good, criteria: "Quality" },
     { ...good, criteria: [{ label: "Ok one" }, { label: "x" }] }, { ...good, criteria: [{ label: "Same" }, { label: "same" }] },
@@ -4143,7 +4181,7 @@ test("a final evaluation rates every criterion once per student and keeps the fo
     assert.equal(notes.body.notifications.find((item) => item.title === "Final evaluation submitted")?.link, "/student/resolution?tab=evaluation");
 
     // The coordinator changes the form: a new one is in use, no longer a sample; the evaluation keeps its own.
-    const saved = await jsonRequest("/api/coordinator/evaluation-form", jsonBody(coordinatorToken, "PUT", {
+    const saved = await jsonRequest("/api/coordinator/evaluation-form", jsonBody(await systemCoordinatorToken(), "PUT", {
       name: "Test form", scale_max: 4, criteria: [{ label: "  Punctuality ", description: "On time." }, { label: "Output" }],
     }));
     assert.equal(saved.response.status, 200, JSON.stringify(saved.body));
@@ -13137,7 +13175,8 @@ test("a weighted form (FM-AA-INT-13) is checked when saved, and a final evaluati
   const pool = localTestPool();
   const formsBefore = (await pool.query(`SELECT id, is_active FROM evaluation_forms ORDER BY id`)).rows;
   const kept = (await pool.query(`SELECT * FROM final_evaluations WHERE student_id = $1`, [student.student_id])).rows[0];
-  const save = (body) => jsonRequest("/api/coordinator/evaluation-form", jsonBody(coordinatorToken, "PUT", body));
+  const systemToken = await systemCoordinatorToken();
+  const save = (body) => jsonRequest("/api/coordinator/evaluation-form", jsonBody(systemToken, "PUT", body));
   const levels = ["One.", "Two.", "Three.", "Four.", "Five."];
   const weighted = (weights) => ({
     name: "Weighted test form",

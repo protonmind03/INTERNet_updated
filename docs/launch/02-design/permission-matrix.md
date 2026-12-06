@@ -13,7 +13,7 @@ grant (a coordinator's live role grants), system (everything; for templates, the
 | trainee profile | read, update (own) | read (supervised) | read (section) | read, update (grant) | read (system) | none |
 | attendance / DTR | create, read (own) | read, approve (supervised) | read (section) | read, update (grant) | read (system) | none |
 | journals, weekly reports | create, read (own) | read, update (supervised) | read, approve (section) | read (grant) | read (system) | none |
-| evaluation (FM-13) | read, create (own) | create, sign, read (supervised) | read (section) | read, create (grant); update (system) | read (system) | none |
+| evaluation (FM-13) | read, create (own) | create, sign, read (supervised) | read (section) | read, create (grant); update (system) | update, read (system) | none |
 | deployment | read (own) | read (supervised) | read (section) | create, update, read (grant) | read (system) | none |
 | company, department | read (own) | read, update (own) | read (section) | create, update, read (grant) | read (system) | none |
 | supervisor profile | read (own) | update, read (own) | read (section) | read, verify (grant) | read (system) | none |
@@ -39,7 +39,8 @@ all account ops = read, create, update.
 | supervisor | evaluation (FM-13) | sign | supervised | needs can_sign and position |
 | supervisor | evaluation (FM-13) | read | supervised | addition: implied, a role that writes it reads it in the same scope |
 | coordinator | evaluation (FM-13) | create | grant | addition: a teacher's rating of a trainee in the grant (POST /api/evaluations) |
-| coordinator | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every supervisor fills in (PUT /api/coordinator/evaluation-form); it is programme-wide, not a trainee record, until form templates move to the Director's approval (Plan A) |
+| coordinator | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every campus uses (PUT /api/coordinator/evaluation-form); enforced: only a coordinator holding a system grant, a campus coordinator is refused 403 |
+| director | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every campus uses |
 | coordinator | deployment | update | grant | update and transfer |
 | coordinator | deployment | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | student | company, department | read | own | own company |

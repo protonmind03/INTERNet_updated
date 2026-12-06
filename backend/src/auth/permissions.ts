@@ -109,7 +109,8 @@ export const RULES: readonly Rule[] = Object.freeze([
   { role: "instructor", resource: "evaluation", action: "read", scope: "section" },
   { role: "coordinator", resource: "evaluation", action: "read", scope: "grant" },
   { role: "coordinator", resource: "evaluation", action: "create", scope: "grant", note: "addition: a teacher's rating of a trainee in the grant (POST /api/evaluations)" },
-  { role: "coordinator", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every supervisor fills in (PUT /api/coordinator/evaluation-form); it is programme-wide, not a trainee record, until form templates move to the Director's approval (Plan A)" },
+  { role: "coordinator", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every campus uses (PUT /api/coordinator/evaluation-form); enforced: only a coordinator holding a system grant, a campus coordinator is refused 403" },
+  { role: "director", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every campus uses" },
   { role: "director", resource: "evaluation", action: "read", scope: "system" },
 
   // deployment
