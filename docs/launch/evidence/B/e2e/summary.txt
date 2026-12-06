@@ -1,0 +1,6 @@
+commit 9d1ad55 2026-12-06T21:28:58Z TZ=UTC CI=1 fresh-db
+migrate exit=0 secs=15
+seed exit=0 secs=6
+frontend-build exit=0 secs=46
+playwright exit=0 secs=941
+DONE

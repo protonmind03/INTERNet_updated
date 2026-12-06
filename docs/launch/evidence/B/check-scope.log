@@ -1,0 +1,5 @@
+
+> backend@1.0.0 check:scope
+> tsx src/scripts/check-scope.ts
+
+All 379 routes are in the permission map and scoped (290 allowlisted).

@@ -1,0 +1,98 @@
+
+Running 6 tests using 1 worker
+
+  x  1 [journeys] › tests\role-homes.spec.ts:94:5 › each role lands on its home: the trainee sees their placement (15.9s)
+  -  2 [journeys] › tests\role-homes.spec.ts:103:5 › each role lands on its home: the supervisor sees what their profile still needs
+  -  3 [journeys] › tests\role-homes.spec.ts:112:5 › each role lands on its home: the coordinator is asked for departments and supervisor checks
+  -  4 [journeys] › tests\role-homes.spec.ts:120:5 › each role lands on its home: the instructor sees their sections
+  -  5 [journeys] › tests\role-homes.spec.ts:152:5 › each role lands on its home: the Director reviews the access coordinators gave
+  -  6 [journeys] › tests\role-homes.spec.ts:167:5 › each role lands on its home: the administrator opens on the accounts
+  x  7 [journeys] › tests\role-homes.spec.ts:94:5 › each role lands on its home: the trainee sees their placement (retry #1) (13.1s)
+  -  8 [journeys] › tests\role-homes.spec.ts:103:5 › each role lands on its home: the supervisor sees what their profile still needs (retry #1)
+  -  9 [journeys] › tests\role-homes.spec.ts:112:5 › each role lands on its home: the coordinator is asked for departments and supervisor checks (retry #1)
+  -  10 [journeys] › tests\role-homes.spec.ts:120:5 › each role lands on its home: the instructor sees their sections (retry #1)
+  -  11 [journeys] › tests\role-homes.spec.ts:152:5 › each role lands on its home: the Director reviews the access coordinators gave (retry #1)
+  -  12 [journeys] › tests\role-homes.spec.ts:167:5 › each role lands on its home: the administrator opens on the accounts (retry #1)
+
+
+  1) [journeys] › tests\role-homes.spec.ts:94:5 › each role lands on its home: the trainee sees their placement 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('region', { name: 'Placement' })
+    Expected substring: "Made Up Home Co mxc6itc1"
+    Timeout: 10000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('region', { name: 'Placement' }) with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Placement' })
+
+
+       95 |   await signIn(page, "student", { ...ACCOUNTS.student, email: email(trainee.id), password: trainee.password });
+       96 |   const placement = page.getByRole("region", { name: "Placement" });
+    >  97 |   await expect(placement).toContainText(companyName);
+          |                           ^
+       98 |   await expect(placement).toContainText("Department not recorded yet");
+       99 |   await expect(placement).toContainText("Not deployed yet");
+      100 |   await expectAccessible(page, "the trainee's home");
+        at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\tests\role-homes.spec.ts:97:27
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys\error-context.md
+
+    Error Context: test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys\error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('region', { name: 'Placement' })
+    Expected substring: "Made Up Home Co mxc6jbv3"
+    Timeout: 10000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toContainText" getByRole('region', { name: 'Placement' }) with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Placement' })
+
+
+       95 |   await signIn(page, "student", { ...ACCOUNTS.student, email: email(trainee.id), password: trainee.password });
+       96 |   const placement = page.getByRole("region", { name: "Placement" });
+    >  97 |   await expect(placement).toContainText(companyName);
+          |                           ^
+       98 |   await expect(placement).toContainText("Department not recorded yet");
+       99 |   await expect(placement).toContainText("Not deployed yet");
+      100 |   await expectAccessible(page, "the trainee's home");
+        at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\tests\role-homes.spec.ts:97:27
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys-retry1\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys-retry1\error-context.md
+
+    Error Context: test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys-retry1\error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys-retry1\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\role-homes-each-role-lands-3eba6-rainee-sees-their-placement-journeys-retry1\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [journeys] › tests\role-homes.spec.ts:94:5 › each role lands on its home: the trainee sees their placement 
+  5 did not run

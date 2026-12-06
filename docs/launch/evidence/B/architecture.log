@@ -1,0 +1,5 @@
+
+> backend@1.0.0 docs:architecture
+> tsx src/scripts/architecture-diagram.ts --check
+
+docs/ARCHITECTURE.md matches the code.

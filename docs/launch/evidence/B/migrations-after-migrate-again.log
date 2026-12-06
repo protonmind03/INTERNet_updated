@@ -1,0 +1,7 @@
+093_drop_default_coordinator.sql
+094_campuses.sql
+095_role_grants.sql
+096_instructor_sections.sql
+097_branches_departments.sql
+098_deployments.sql
+099_profiles.sql

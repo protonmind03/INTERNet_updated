@@ -1,0 +1,259 @@
+
+> my-pwa@0.0.0 prebuild
+> node scripts/copy-mediapipe.mjs
+
+copy-mediapipe: face-tracking runtime copied to public/mediapipe/wasm
+
+> my-pwa@0.0.0 build
+> tsc -b && vite build
+
+[36mvite v8.3.6 [32mbuilding client environment for production...[36m[39m
+transforming...
+[33m[plugin rolldown:vite-resolve] Module "buffer" has been externalized for browser compatibility, imported by "C:/Users/M S I/Downloads/INTERNet_CC106_updated/INTERNet-updated/INTERNet/my-pwa/node_modules/docx/dist/index.mjs". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+✓ 673 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/app.html                                                            4.07 kB │ gzip:   0.96 kB
+dist/assets/public-sans-vietnamese-wght-normal-CtlIRbEm.woff2            7.71 kB
+dist/assets/bricolage-grotesque-vietnamese-opsz-normal-D9N6E8K1.woff2   12.98 kB
+dist/assets/public-sans-latin-ext-wght-normal-MQgHevqp.woff2            18.47 kB
+dist/assets/unifrakturmaguntia-latin-400-normal-BmHZTSVP.woff           26.00 kB
+dist/assets/unifrakturmaguntia-latin-400-normal-ColWi6tl.woff2          26.51 kB
+dist/assets/public-sans-latin-wght-normal-DdeTHZLK.woff2                26.83 kB
+dist/assets/bricolage-grotesque-latin-ext-opsz-normal-IcJDqblK.woff2    30.73 kB
+dist/for-trainees.html                                                  33.51 kB │ gzip:   7.72 kB
+dist/for-supervisors.html                                               33.87 kB │ gzip:   7.80 kB
+dist/for-coordinators.html                                              34.14 kB │ gzip:   7.97 kB
+dist/index.html                                                         68.80 kB │ gzip:  13.39 kB
+dist/assets/bricolage-grotesque-latin-opsz-normal-Cre6nC2_.woff2        76.88 kB
+dist/assets/latin-400-BMkAWtqH.css                                       0.25 kB │ gzip:   0.17 kB
+dist/assets/SupervisorLayout-BE5nw3-U.css                                6.39 kB │ gzip:   1.52 kB
+dist/assets/app-B23LVf1s.css                                           246.67 kB │ gzip:  44.83 kB
+dist/assets/main-CaYbbL0B.css                                          277.42 kB │ gzip:  50.29 kB
+dist/assets/requiredHours-DSjG3zbR.js                                    0.07 kB │ gzip:   0.08 kB
+dist/assets/ids-BZKWpcve.js                                              0.11 kB │ gzip:   0.11 kB
+dist/assets/dateRange-Bh-wDPrj.js                                        0.11 kB │ gzip:   0.11 kB
+dist/assets/semesters-BgOQC36h.js                                        0.12 kB │ gzip:   0.11 kB
+dist/assets/reviewData-D9Du-r40.js                                       0.19 kB │ gzip:   0.17 kB
+dist/assets/evaluation-IEPs7JpS.js                                       0.20 kB │ gzip:   0.17 kB
+dist/assets/launch-Chs95UBj.js                                           0.20 kB │ gzip:   0.18 kB
+dist/assets/companyNames-D1s2TXcZ.js                                     0.22 kB │ gzip:   0.18 kB
+dist/assets/evaluation-B8sa3TUT.js                                       0.24 kB │ gzip:   0.21 kB
+dist/assets/Messages-BGMN5JBj.js                                         0.25 kB │ gzip:   0.20 kB
+dist/assets/Messages-67dqqg_L.js                                         0.26 kB │ gzip:   0.20 kB
+dist/assets/Announcements-JSiRlFzt.js                                    0.27 kB │ gzip:   0.21 kB
+dist/assets/schedulePattern-Br5a86BX.js                                  0.27 kB │ gzip:   0.22 kB
+dist/assets/resolutionTabs-CDVUqVcX.js                                   0.29 kB │ gzip:   0.19 kB
+dist/assets/Announcements-DV3pH_35.js                                    0.31 kB │ gzip:   0.24 kB
+dist/assets/Completion-CiWqn0qj.js                                       0.31 kB │ gzip:   0.23 kB
+dist/assets/internPath-DJUXN963.js                                       0.37 kB │ gzip:   0.24 kB
+dist/assets/csv-DOJezfiG.js                                              0.40 kB │ gzip:   0.30 kB
+dist/assets/useHolidays-69WW5miM.js                                      0.41 kB │ gzip:   0.30 kB
+dist/assets/saveFile-DRloHfSp.js                                         0.47 kB │ gzip:   0.34 kB
+dist/assets/useProjections-CA5nnGFy.js                                   0.55 kB │ gzip:   0.37 kB
+dist/assets/files-RYgHAxOQ.js                                            0.55 kB │ gzip:   0.38 kB
+dist/assets/request-Du00aAwG.js                                          0.58 kB │ gzip:   0.39 kB
+dist/assets/request-aylMTY9s.js                                          0.63 kB │ gzip:   0.37 kB
+dist/assets/useTeams-DqHRs26O.js                                         0.64 kB │ gzip:   0.42 kB
+dist/assets/ProjectionLine-B5b3qWIz.js                                   0.66 kB │ gzip:   0.41 kB
+dist/assets/Notifications-EU44uEid.js                                    0.69 kB │ gzip:   0.41 kB
+dist/assets/SavedDataNotice-DlhSDUnO.js                                  0.70 kB │ gzip:   0.46 kB
+dist/assets/campuses-CZY9MNGy.js                                         0.71 kB │ gzip:   0.36 kB
+dist/assets/Notifications-Bs7VI9pt.js                                    0.71 kB │ gzip:   0.42 kB
+dist/assets/rolldown-runtime-XKyaHtl9.js                                 0.72 kB │ gzip:   0.42 kB
+dist/assets/notifications-CgXBK_QJ.js                                    0.74 kB │ gzip:   0.44 kB
+dist/assets/hte-C0RjBrCn.js                                              0.78 kB │ gzip:   0.38 kB
+dist/assets/timeRecordHeader-2eogBbLc.js                                 0.81 kB │ gzip:   0.41 kB
+dist/assets/notifications-Da4ilJXf.js                                    0.81 kB │ gzip:   0.49 kB
+dist/assets/useFocusRecord-C5zTGXqi.js                                   0.82 kB │ gzip:   0.53 kB
+dist/assets/DateRangeFilter-DBjLYF_9.js                                  0.84 kB │ gzip:   0.44 kB
+dist/assets/useDeliverables-B1NyFmQ2.js                                  0.85 kB │ gzip:   0.47 kB
+dist/assets/Notifications-DbIYj5Rw.js                                    0.86 kB │ gzip:   0.49 kB
+dist/assets/PhoneFilters-DcS6Ty3n.js                                     0.90 kB │ gzip:   0.54 kB
+dist/assets/useFinalEvaluation-CMXPFsRR.js                               0.93 kB │ gzip:   0.51 kB
+dist/assets/PrivacyWarnings-BOCqJHpK.js                                  0.98 kB │ gzip:   0.59 kB
+dist/assets/timeColumns-Blh6Oehi.js                                      0.99 kB │ gzip:   0.50 kB
+dist/assets/finalDue-gYQMQQN7.js                                         1.06 kB │ gzip:   0.59 kB
+dist/assets/Profile-B9IM4eo9.js                                          1.08 kB │ gzip:   0.43 kB
+dist/assets/image-De3n9DPS.js                                            1.21 kB │ gzip:   0.56 kB
+dist/assets/analyticsPdf-T0m3yccC.js                                     1.21 kB │ gzip:   0.72 kB
+dist/assets/Messages-B2bOplVC.js                                         1.23 kB │ gzip:   0.69 kB
+dist/assets/MarkPicker-DbcB-Xy0.js                                       1.25 kB │ gzip:   0.71 kB
+dist/assets/AttendancePhoto-UvGs0HRZ.js                                  1.29 kB │ gzip:   0.72 kB
+dist/assets/DepartmentSelect-Ajp-YaxY.js                                 1.36 kB │ gzip:   0.75 kB
+dist/assets/PortalHelp-DPxFejm3.js                                       1.39 kB │ gzip:   0.45 kB
+dist/assets/request-G5EIvSuJ.js                                          1.44 kB │ gzip:   0.66 kB
+dist/assets/TimeRecord-BzO6dSTk.js                                       1.53 kB │ gzip:   0.81 kB
+dist/assets/AttestedNote-DVMutvT8.js                                     1.60 kB │ gzip:   0.76 kB
+dist/assets/Warnings-BwIt8PIM.js                                         1.62 kB │ gzip:   0.85 kB
+dist/assets/useAutosave-CvanKWVn.js                                      1.66 kB │ gzip:   0.84 kB
+dist/assets/WeeklyReport-BPsGolZl.js                                     1.68 kB │ gzip:   0.77 kB
+dist/assets/InstructorLayout-D9amdDfd.js                                 1.69 kB │ gzip:   0.87 kB
+dist/assets/InfoTip-1V511OYv.js                                          1.71 kB │ gzip:   0.89 kB
+dist/assets/transmittalPdf-CcdLtgKx.js                                   1.71 kB │ gzip:   0.90 kB
+dist/assets/useChosenCollege-Cq66hCBo.js                                 1.74 kB │ gzip:   0.85 kB
+dist/assets/ProfileCompleteness-D6qMPYpi.js                              1.74 kB │ gzip:   0.82 kB
+dist/assets/SystemStatusPage-Dc6AZhrG.js                                 1.74 kB │ gzip:   0.83 kB
+dist/assets/SubTabs-BTCekYiz.js                                          1.81 kB │ gzip:   0.97 kB
+dist/assets/programmeReport-BI10OgbM.js                                  1.92 kB │ gzip:   0.89 kB
+dist/assets/RoleSwitcher-CipaUDM2.js                                     1.92 kB │ gzip:   1.05 kB
+dist/assets/spotlight-DYU1Y0mq.js                                        1.94 kB │ gzip:   0.96 kB
+dist/assets/useInternGroups-BMUBG5_n.js                                  1.97 kB │ gzip:   1.02 kB
+dist/assets/usePagination-BvozX2WN.js                                    2.08 kB │ gzip:   0.98 kB
+dist/assets/Profile-Djs_rp_j.js                                          2.15 kB │ gzip:   1.02 kB
+dist/assets/traineeRecord-BvDyL3Kt.js                                    2.22 kB │ gzip:   0.93 kB
+dist/assets/studentCalendar-Ds54z0ZN.js                                  2.35 kB │ gzip:   1.09 kB
+dist/assets/MessagesList-DEEI6k1B.js                                     2.39 kB │ gzip:   1.16 kB
+dist/assets/Profile-Cn-SoQYF.js                                          2.41 kB │ gzip:   1.18 kB
+dist/assets/Reports-CaYd4XUF.js                                          2.58 kB │ gzip:   1.12 kB
+dist/assets/PasswordForm-DCsszihc.js                                     2.60 kB │ gzip:   1.26 kB
+dist/assets/AdminLayout-Dnydwl9O.js                                      2.66 kB │ gzip:   1.13 kB
+dist/assets/InternPanels-DcGe334H.js                                     2.66 kB │ gzip:   1.19 kB
+dist/assets/Trainees-C51n46jN.js                                         2.68 kB │ gzip:   1.27 kB
+dist/assets/useFormData-BA5sBNaj.js                                      2.79 kB │ gzip:   1.24 kB
+dist/assets/ResetPassword-CvJvFQPZ.js                                    2.84 kB │ gzip:   1.31 kB
+dist/assets/DirectorLayout-szdAYrUO.js                                   2.84 kB │ gzip:   1.16 kB
+dist/assets/StudentNotes-DsKO3Naq.js                                     2.89 kB │ gzip:   1.39 kB
+dist/assets/Notice-CVWCNRUn.js                                           3.00 kB │ gzip:   1.35 kB
+dist/assets/Home-Bbfk5BDG.js                                             3.01 kB │ gzip:   1.32 kB
+dist/assets/ComplaintThread-Ln7QKiCa.js                                  3.08 kB │ gzip:   1.45 kB
+dist/assets/NotificationFeed-yRkzHcgC.js                                 3.22 kB │ gzip:   1.52 kB
+dist/assets/preload-helper-CE0Oijyl.js                                   3.44 kB │ gzip:   1.49 kB
+dist/assets/Students-BINjnTXw.js                                         3.51 kB │ gzip:   1.60 kB
+dist/assets/FinalEvaluationView-DH7X18U6.js                              3.62 kB │ gzip:   1.37 kB
+dist/assets/TimeRecord-PDvvTSru.js                                       3.65 kB │ gzip:   1.59 kB
+dist/assets/PicturePicker-DBUKXpq0.js                                    3.68 kB │ gzip:   1.61 kB
+dist/assets/attendanceView-D8w4tB-Q.js                                   3.78 kB │ gzip:   1.46 kB
+dist/assets/DtrHeader-Cwb1Ai2R.js                                        4.11 kB │ gzip:   1.74 kB
+dist/assets/Backups-DIBPgVfT.js                                          4.25 kB │ gzip:   1.81 kB
+dist/assets/SupervisorLayout-BGqAo2v4.js                                 4.31 kB │ gzip:   1.61 kB
+dist/assets/Status-BSNF_zTq.js                                           4.44 kB │ gzip:   1.67 kB
+dist/assets/Programs-Ml3nVbTz.js                                         4.45 kB │ gzip:   1.96 kB
+dist/assets/Audit-C8sqWxCK.js                                            4.50 kB │ gzip:   1.83 kB
+dist/assets/Holidays-mzAwiUXL.js                                         4.51 kB │ gzip:   1.94 kB
+dist/assets/AccountDetailsForm-Dr4CgLgK.js                               4.65 kB │ gzip:   1.91 kB
+dist/assets/BlockScheduleDialog-oShbCaHo.js                              4.89 kB │ gzip:   1.97 kB
+dist/assets/useStudentFilters-B0gJOXzy.js                                4.91 kB │ gzip:   1.86 kB
+dist/assets/RecordTimeIn-ByhIE3ah.js                                     5.19 kB │ gzip:   2.21 kB
+dist/assets/EntryPictures-DbJFT8uq.js                                    5.29 kB │ gzip:   2.03 kB
+dist/assets/exportDocx-B-91hRBy.js                                       5.49 kB │ gzip:   2.47 kB
+dist/assets/CompletionChecklist-QqLCZeJc.js                              5.57 kB │ gzip:   2.09 kB
+dist/assets/SchedulePatternFields-Cm7pA96J.js                            5.76 kB │ gzip:   2.09 kB
+dist/assets/Coordinators-WpzAE7oP.js                                     5.92 kB │ gzip:   2.30 kB
+dist/assets/Instructors-BSChz_kJ.js                                      5.95 kB │ gzip:   2.32 kB
+dist/assets/MarkImages-DgU2U9UU.js                                       6.01 kB │ gzip:   2.08 kB
+dist/assets/SiteVisits-BCXSN5xJ.js                                       6.01 kB │ gzip:   2.43 kB
+dist/assets/Announcements-BZh576RG.js                                    6.03 kB │ gzip:   2.33 kB
+dist/assets/NotificationPreferences-kzL-ulMV.js                          6.24 kB │ gzip:   2.16 kB
+dist/assets/Profile-eNHZ2hle.js                                          6.26 kB │ gzip:   2.29 kB
+dist/assets/Rules-CfUSKTg4.js                                            6.45 kB │ gzip:   2.25 kB
+dist/assets/display-DGXhygHm.js                                          6.70 kB │ gzip:   2.40 kB
+dist/assets/PrintForms-BhgtpZtQ.js                                       6.77 kB │ gzip:   2.43 kB
+dist/assets/Appeals-BcJ_j0w0.js                                          7.30 kB │ gzip:   2.82 kB
+dist/assets/SupervisorPage-C-LeWqJI.js                                   7.41 kB │ gzip:   2.78 kB
+dist/assets/AttendanceCorrections-CeHoCmKF.js                            7.46 kB │ gzip:   2.83 kB
+dist/assets/useSupervisorWork-DlnH2FgH.js                                7.58 kB │ gzip:   2.48 kB
+dist/assets/FilterBar-Cc6DOIMe.js                                        7.65 kB │ gzip:   2.54 kB
+dist/assets/react-BZk3575t.js                                            7.87 kB │ gzip:   3.00 kB
+dist/assets/Complaints-DK2uv1E_.js                                       7.93 kB │ gzip:   3.04 kB
+dist/assets/model-CrhzMQ7R.js                                            8.31 kB │ gzip:   3.03 kB
+dist/assets/complaints-BTbL30LD.js                                       8.41 kB │ gzip:   3.12 kB
+dist/assets/formPdf-Dkv3dyjy.js                                          8.60 kB │ gzip:   3.90 kB
+dist/assets/Album-BY2uEBXO.js                                            8.79 kB │ gzip:   3.31 kB
+dist/assets/formOutput-r-UlsX-s.js                                       8.87 kB │ gzip:   3.51 kB
+dist/assets/Journals-BFlzS3bP.js                                         9.00 kB │ gzip:   3.54 kB
+dist/assets/SystemStatusCard-CKN8iwX2.js                                 9.12 kB │ gzip:   3.43 kB
+dist/assets/Overview-BOeiQEbV.js                                         9.19 kB │ gzip:   3.10 kB
+dist/assets/TraineeReportsView-BHXm4CSH.js                               9.49 kB │ gzip:   3.04 kB
+dist/assets/SignaturePad-SbkX11dn.js                                     9.66 kB │ gzip:   3.61 kB
+dist/assets/DtrSheet-sXag_dh7.js                                         9.68 kB │ gzip:   3.52 kB
+dist/assets/format-OxepQFYw.js                                           9.76 kB │ gzip:   4.01 kB
+dist/assets/Audit-Bjb6SJ_y.js                                            9.89 kB │ gzip:   3.83 kB
+dist/assets/Accounts-DPtwwwFp.js                                        10.03 kB │ gzip:   3.35 kB
+dist/assets/CompanyPicker-BcbtIYYQ.js                                   10.42 kB │ gzip:   4.01 kB
+dist/assets/auditWords-C1hWp5Ok.js                                      10.51 kB │ gzip:   3.33 kB
+dist/assets/Coordinators-BQ1onORI.js                                    10.64 kB │ gzip:   3.44 kB
+dist/assets/CoordinatorLayout-CSsYe_yf.js                               10.81 kB │ gzip:   3.94 kB
+dist/assets/profile-wM0vZrn7.js                                         11.02 kB │ gzip:   3.44 kB
+dist/assets/documents-hIpj8P9S.js                                       11.24 kB │ gzip:   3.75 kB
+dist/assets/Terms-ZTpvqdbz.js                                           11.36 kB │ gzip:   4.09 kB
+dist/assets/task-C7P8WURf.js                                            11.43 kB │ gzip:   3.91 kB
+dist/assets/StudentPerformance-BzAreaYN.js                              11.49 kB │ gzip:   4.16 kB
+dist/assets/Approvals-cYe0LJzf.js                                       12.05 kB │ gzip:   3.86 kB
+dist/assets/MonthCalendar-CzbHxi4w.js                                   12.81 kB │ gzip:   4.54 kB
+dist/assets/Clearance-C0il4HWM.js                                       13.18 kB │ gzip:   4.52 kB
+dist/assets/Supervisors-BT-5oodi.js                                     13.47 kB │ gzip:   4.32 kB
+dist/assets/Hte-HaUFx6ah.js                                             13.53 kB │ gzip:   4.18 kB
+dist/assets/FinalGrade-DTlP0HLD.js                                      13.91 kB │ gzip:   4.30 kB
+dist/assets/Evaluations-DJpnWF-0.js                                     13.96 kB │ gzip:   4.83 kB
+dist/assets/CompanyPage-BHwIOTfI.js                                     14.08 kB │ gzip:   4.28 kB
+dist/assets/Documents--4WRyv2H.js                                       14.63 kB │ gzip:   4.94 kB
+dist/assets/RoleShell-CYxvlD1v.js                                       14.89 kB │ gzip:   4.88 kB
+dist/assets/Dashboard-D_px1A47.js                                       15.47 kB │ gzip:   5.20 kB
+dist/assets/interns-D-Ix3WgZ.js                                         15.59 kB │ gzip:   4.87 kB
+dist/assets/NotificationBell-C7VeutTq.js                                16.37 kB │ gzip:   4.90 kB
+dist/assets/main-QeyH9Jq9.js                                            17.69 kB │ gzip:   6.35 kB
+dist/assets/Requirements-Rg8YfZoJ.js                                    18.17 kB │ gzip:   5.22 kB
+dist/assets/Students-BHkDfHXP.js                                        19.13 kB │ gzip:   5.85 kB
+dist/assets/Profile-UVtNaUHq.js                                         21.69 kB │ gzip:   6.67 kB
+dist/assets/Companies-Dj0NaWTo.js                                       22.08 kB │ gzip:   6.15 kB
+dist/assets/document-DYS4eK59.js                                        22.75 kB │ gzip:   5.94 kB
+dist/assets/Programs-C39au9SM.js                                        23.00 kB │ gzip:   6.58 kB
+dist/assets/browser-DfYHeeW3.js                                         23.46 kB │ gzip:   8.86 kB
+dist/assets/ReviewDetail-B8Tt7BY0.js                                    25.74 kB │ gzip:   7.61 kB
+dist/assets/attendance-Dnb8wtBy.js                                      26.21 kB │ gzip:   7.37 kB
+dist/assets/Monitoring-DrWjvkK6.js                                      27.56 kB │ gzip:   7.95 kB
+dist/assets/ResolutionCenter-DZAcqoGi.js                                27.90 kB │ gzip:   8.43 kB
+dist/assets/recordForms-4WMiE9es.js                                     28.73 kB │ gzip:   9.70 kB
+dist/assets/purify.es-Dqk5qvad.js                                       29.02 kB │ gzip:  11.45 kB
+dist/assets/dailylog-CJmpL3yd.js                                        29.83 kB │ gzip:   9.32 kB
+dist/assets/ProgressReports-BG6mtkAF.js                                 31.45 kB │ gzip:   9.79 kB
+dist/assets/tasks-Cc0ctBYT.js                                           31.67 kB │ gzip:   8.71 kB
+dist/assets/dashboard-BCIQZbEg.js                                       32.43 kB │ gzip:  10.19 kB
+dist/assets/Analytics-BQYwEWrl.js                                       34.89 kB │ gzip:  10.34 kB
+dist/assets/sched-DtIZDxxo.js                                           37.81 kB │ gzip:  11.93 kB
+dist/assets/dashboardsp-B9hrleY_.js                                     38.74 kB │ gzip:  11.70 kB
+dist/assets/ScreenHelp-Tm0VgNZq.js                                      39.26 kB │ gzip:  13.18 kB
+dist/assets/jsx-runtime-C2aGQamH.js                                     39.29 kB │ gzip:  14.12 kB
+dist/assets/Narrative-CUBjhjmT.js                                       40.13 kB │ gzip:  12.17 kB
+dist/assets/InternPage-D7GEJNRx.js                                      42.08 kB │ gzip:  12.44 kB
+dist/assets/psu-seal-192-B4u-f-B4.js                                    70.33 kB │ gzip:  41.22 kB
+dist/assets/StudentLayout-B_e4-Mzn.js                                   70.86 kB │ gzip:  24.24 kB
+dist/assets/StudentRecord-BimhGQVu.js                                  117.35 kB │ gzip:  31.23 kB
+dist/assets/vision_bundle-DcLQac_r.js                                  134.78 kB │ gzip:  40.02 kB
+dist/assets/index.es-DFpoqqHw.js                                       151.40 kB │ gzip:  48.90 kB
+dist/assets/html2canvas-Bw0OShmD.js                                    199.40 kB │ gzip:  46.74 kB
+dist/assets/dist-xUr4HCeQ.js                                           388.68 kB │ gzip: 111.66 kB
+dist/assets/jspdf.es.min-p2JN4xqn.js                                   398.93 kB │ gzip: 129.62 kB
+dist/assets/app-DwMnuUxe.js                                            432.73 kB │ gzip: 126.08 kB
+
+[32m✓ built in 7.73s[39m
+
+PWA v1.3.0
+Building src/service-worker.ts service worker ("es" format)...
+[36mvite v8.3.6 [32mbuilding client environment for production...[36m[39m
+[warn] `inlineDynamicImports` option is deprecated, please use `codeSplitting: false` instead.
+transforming...
+✓ 71 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/service-worker.mjs  18.45 kB │ gzip: 6.24 kB
+
+[32m✓ built in 251ms[39m
+
+PWA v1.3.0
+mode      injectManifest
+format:   es
+precache  241 entries (5193.42 KiB)
+files generated
+  dist/service-worker.js
+[33m[33m[PLUGIN_TIMINGS] [0mJavaScript callbacks ran for 18.7s. The build took 7.7s. Callbacks such as `closeBundle` run after the build ends, so callback time can be more than build time.
+The slowest callbacks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - plugin vite-plugin-pwa:build closeBundle (100%, 11.7s, 1 call)
+Additional callback time came from the callbacks below and from callbacks under 1s.
+3 callbacks are listed without a time. Their calls overlapped, so the time inside one call includes work from other calls. To find their cost, profile the build with `node --cpu-prof`:
+  - plugin vite:css transform (8 calls)
+  - plugin vite:build-html transform (5 calls)
+  - plugin @tailwindcss/vite:generate:build transform (8 calls)
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m

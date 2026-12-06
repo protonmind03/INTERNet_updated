@@ -1,0 +1,5 @@
+
+> backend@1.0.0 docs:permissions
+> tsx src/scripts/permission-matrix-doc.ts --check
+
+docs/launch/02-design/permission-matrix.md matches permissions.ts.

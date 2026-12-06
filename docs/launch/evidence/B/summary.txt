@@ -1,0 +1,17 @@
+commit 9d1ad55 2026-12-06T18:38:26Z TZ=UTC fresh-db
+lint exit=0 secs=2
+route-tests exit=0 secs=2
+check-scope exit=0 secs=1
+architecture exit=0 secs=1
+permissions-doc exit=0 secs=1
+migrate exit=0 secs=4
+migrations-applied exit=0 secs=0
+rollback-to-093 exit=0 secs=3
+migrations-after-rollback exit=0 secs=0
+migrate-again exit=0 secs=2
+migrations-after-migrate-again exit=0 secs=0
+seed exit=0 secs=4
+permission-idor-tests exit=0 secs=17
+api-tests exit=0 secs=163
+frontend-typecheck exit=0 secs=27
+frontend-lint exit=0 secs=45

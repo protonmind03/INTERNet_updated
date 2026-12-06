@@ -1,0 +1,14 @@
+
+> backend@1.0.0 db:seed-demo
+> tsx src/scripts/seed-demo.ts
+
+◇ injected env (0) from .env
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+Local demo accounts and sample OJT data are ready.
+Student: student.demo@internet.test / StudentDemo123! (DEMO-STU-0001)
+Second student: student2.demo@internet.test / StudentDemo123! (DEMO-STU-0002)
+Supervisor: supervisor.demo@internet.test / SupervisorDemo123! (DEMO-SUP-0001)
+Coordinator: coordinator.demo@internet.test / CoordinatorDemo123! (DEMO-COORD-0001)
+Test coordinator: coordinator@internet.psu.edu.ph / Coordinator123! (COORD-0001)
+PSU Lingayen demo: 5 agencies, 5 agency supervisors and 6 trainees (BSIT, BPA, BSBA), all @demo.invalid, with the passwords above.
+  For example: demo-sup-0101@demo.invalid (supervisor), demo-stu-0101@demo.invalid (trainee).

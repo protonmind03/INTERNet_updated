@@ -1,0 +1,155 @@
+✖ the coordinator's home asks for the departments and supervisor checks inside the grant only (3457.9588ms)
+✖ concerns and supervisors on the coordinator's home are counted inside the grant (266.4696ms)
+✖ a trainee's concern reaches only the coordinators whose grant covers them (716.2057ms)
+✖ the programs page counts only the reader's trainees (26.2955ms)
+✖ a trainee sees their own placement on Today (364.513ms)
+✖ the Director reviews the grants a page at a time, newest first (189.8639ms)
+✖ the Director's overview and agencies are read through the Director's grants (507.5699ms)
+✔ the routes cleared from the scope allowlist answer inside the scope only (1741.6392ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 1
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9041.5182
+
+✖ failing tests:
+
+test at test\homes.test.cjs:142:1
+✖ the coordinator's home asks for the departments and supervisor checks inside the grant only (3457.9588ms)
+  AssertionError [ERR_ASSERTION]: trainees waiting for a department are on the SC coordinator's list
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:147:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:163:1
+✖ concerns and supervisors on the coordinator's home are counted inside the grant (266.4696ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   active: 8,
+  +   total: 8
+  -   active: 2,
+  -   total: 2
+    }
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:173:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { active: 8, total: 8 },
+    expected: { active: 2, total: 2 },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:186:1
+✖ a trainee's concern reaches only the coordinators whose grant covers them (716.2057ms)
+  AssertionError [ERR_ASSERTION]: the IN coordinator is not
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:198:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:201:1
+✖ the programs page counts only the reader's trainees (26.2955ms)
+  AssertionError [ERR_ASSERTION]: SC trainees are not counted for the IN coordinator
+  
+  2 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:209:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:212:1
+✖ a trainee sees their own placement on Today (364.513ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + undefined
+  - {
+  -   company: 'B-FX-HOME-Co SC',
+  -   department: null,
+  -   status: 'seeking',
+  -   supervisor: 'B-FX-HOME-Supervisor SC'
+  - }
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:220:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { company: 'B-FX-HOME-Co SC', department: null, status: 'seeking', supervisor: 'B-FX-HOME-Supervisor SC' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:282:1
+✖ the Director reviews the grants a page at a time, newest first (189.8639ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  5 !== 1
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:288:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 5,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:315:1
+✖ the Director's overview and agencies are read through the Director's grants (507.5699ms)
+  AssertionError [ERR_ASSERTION]: no grant: nothing (fail closed)
+  
+  10 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:329:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 10,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/43fb1ac027a633a5/4b9899c6-e028-4777-a9f7-f5fa73a63123/scratchpad/api-tests.log

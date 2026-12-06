@@ -1,0 +1,41 @@
+Plan B Task 10: backend/scope-allowlist.json, how each "unscoped" entry was resolved
+Before (c5ae045): unscoped 24, unmapped 290.  After (1e866d1): unscoped 0, unmapped 290.
+check:scope after: "All 379 routes are in the permission map and scoped (290 allowlisted)."
+The 290 "unmapped" entries are routes not yet in ROUTE_PERMISSIONS (the matrix lists
+representative routes, design B section 5); they keep the shared reason. Nine of them
+carried a "known gap" reason for the scope; those now carry the shared reason, because
+the scope gap is closed (below).
+
+Tests: backend/test/homes.test.cjs ("H" below). RED before the fix: homes-api-red.log.
+
+The 11 entries marked "to be checked or scoped"
+  GET  /api/coordinator/evaluations       scoped already (studentScope -> readStudentFilters puts the reader's scope in the filters; scope.ofStudent). // scope: comment. H: IN coordinator does not see an SC trainee's evaluation.
+  GET  /api/coordinator/students          scoped already (scope.sql). // scope: comment. H: 2 for SC, 0 for IN.
+  GET  /api/documents/supervisor          own record: s.supervisor_id = $1 bound to auth.id. // scope: comment. H: a supervisor of the same company with no interns sees [].
+  GET  /api/ojt-requirements              student: own row (s.student_id = auth.id); others read requirement definitions (no trainee). // scope: comment. H: no row carries a student_id.
+  GET  /api/supervisor/final-evaluations  own record: sqlSameId(s.supervisor_id, $1) = auth.id. // scope: comment. H: [] for a supervisor with no interns.
+  GET  /api/supervisor/review-count       own record: the mine CTE is sqlSameId(supervisor_id, $1) = auth.id. // scope: comment. H: 0 waiting for the other supervisor.
+  GET  /api/supervisor/schedules          own record: sqlSameId(s.supervisor_id, $1) = auth.id. // scope: comment. H: [] for the other supervisor.
+  POST /api/complaints                    own record (student_id = auth.id). FIXED: the "New concern filed" notification went to every coordinator on every campus; now only coordinators whose grant covers the trainee (coordinatorCoversStudentSql). Same fix for a supervisor's concern (the intern it names; none named: system-grant coordinators, who alone see it in the Concerns list). // scope: comment. H: SC coordinator told, IN not.
+  POST /api/documents/:id/review/undo     own record: the UPDATE is limited to s.supervisor_id = $2 (auth.id). // scope: comment. H: another supervisor gets 409, nothing undone.
+  PUT  /api/attendance/:id/break-end      own record: UPDATE ... WHERE id = $1 AND student_id = $2 (auth.id). // scope: comment. H: another trainee's log is 404.
+  PUT  /api/tasks/team/:groupTaskId       own record: both queries sqlSameId(s.supervisor_id, $2) = auth.id. // scope: comment. H: another supervisor's team task is 404, unchanged.
+
+The 9 "known gap" / "may scope it" entries
+  GET /api/coordinator/academics          FIXED: program, block and no-section counts are of the reader's trainees (traineeScopeSql); the catalogue stays university-wide (structure, no trainee). H: SC program counts 0 for IN.
+  GET /api/coordinator/analytics          scoped already (every query takes scope.sql or scope.ofStudent; checked query by query). // scope: comment.
+  GET /api/coordinator/audit              scoped already (auditFilters -> auditVisibilitySql with the reader's scope, Task 2); the lint was reading the complaintFor helper below it. // scope: comment.
+  GET /api/coordinator/dashboard          FIXED: the supervisor count (supervisorScopeSql) and the pending-concern count (concernInScope) were every campus's. H: IN coordinator counts 0 / 0.
+  GET /api/coordinator/documents          scoped already (scope.ofStudent / scope.sql; requirement names carry no trainee). // scope: comment. H.
+  GET /api/coordinator/monitoring         scoped already (scope.sql; concerns via scopeCondition). // scope: comment. H.
+  GET /api/coordinator/students/counts    scoped already (scope.sql). // scope: comment. H.
+  GET /api/director/overview              FIXED: through the Director's grants (traineeScopeSql, companyScopeSql); a Director without a grant sees nothing. H.
+  GET /api/director/htes                  FIXED: companyScopeSql. H.
+  Also fixed on the way (same leak, not in the allowlist because the SQL is in a service): GET /api/coordinator/actions counted every campus's pending concerns (now concernInScope). H.
+
+The 4 entries that already had a reason (checked, moved to // scope: comments)
+  POST /api/auth/password-reset/confirm   pre-auth; acts on the one student the reset token names; returns no trainee.
+  POST /api/login/student                 pre-auth; reads the one student the login id names; returns only that account.
+  POST /api/coordinator/requirements      ojt_requirements has no campus; the student read only picks who is told; returns no trainee.
+  PUT  /api/coordinator/requirements/:id  same. (Concern, reported: a campus-scoped coordinator's requirement and its
+                                          notification reach every campus; only Lingayen is onboarded for the beta.)
