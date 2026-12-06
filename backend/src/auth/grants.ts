@@ -16,6 +16,10 @@ export type Grant = { role: GrantRole; scopeKind: ScopeKind; scopeId: number | n
 
 type Db = Pick<Pool | PoolClient, "query">;
 
+/** A column name ("c.coordinator_id") and a parameter ("$1"), the only things written into the SQL below. */
+const COLUMN = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/;
+const PARAM = /^\$\d{1,3}$/;
+
 /**
  * SQL: the coordinators row named by `column` (its coordinator_id) holds a
  * LIVE coordinator grant. "Is a coordinator" means this everywhere: an
@@ -23,10 +27,30 @@ type Db = Pick<Pool | PoolClient, "query">;
  * round 1). A column name only; never user input.
  */
 export function liveCoordinatorSql(column: string): string {
-  if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/.test(column)) throw new Error(`Not a column name: ${column}`);
+  if (!COLUMN.test(column)) throw new Error(`Not a column name: ${column}`);
   return (
     `EXISTS (SELECT 1 FROM role_grants live_g WHERE live_g.account_kind = 'faculty' AND live_g.account_id = ${column}` +
     ` AND live_g.role = 'coordinator' AND live_g.revoked_at IS NULL)`
+  );
+}
+
+/** SQL: the grant row `g` reaches the students row `s` (its program row `p`, LEFT JOINed): the reach of auth/scope.ts traineeScopeSql for one grant. */
+function grantReachesStudentSql(g: string, s: string, p: string): string {
+  return (
+    `((${g}.scope_kind = 'campus' AND ${g}.scope_id = ${s}.campus_id)` +
+    ` OR (${g}.scope_kind = 'college' AND ${g}.scope_id = ${p}.college_id)` +
+    ` OR (${g}.scope_kind = 'program' AND ${g}.scope_id = ${s}.program_id)` +
+    ` OR (${g}.scope_kind = 'section' AND ${g}.scope_id = ${s}.block_id))`
+  );
+}
+
+/** SQL: the campus the grant row `g` is on (a campus grant's own; a college's, program's or section's campus). */
+function grantCampusSql(g: string): string {
+  return (
+    `(CASE ${g}.scope_kind WHEN 'campus' THEN ${g}.scope_id` +
+    ` WHEN 'college' THEN (SELECT campus_id FROM colleges WHERE id = ${g}.scope_id)` +
+    ` WHEN 'program' THEN (SELECT campus_id FROM programs WHERE id = ${g}.scope_id)` +
+    ` WHEN 'section' THEN (SELECT gp.campus_id FROM blocks gb JOIN programs gp ON gp.id = gb.program_id WHERE gb.id = ${g}.scope_id) END)`
   );
 }
 
@@ -40,18 +64,55 @@ export function liveCoordinatorSql(column: string): string {
  * to reach every coordinator on every campus). Never user input.
  */
 export function coordinatorCoversStudentSql(column: string, studentParam: string): string {
-  if (!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/.test(column)) throw new Error(`Not a column name: ${column}`);
-  if (!/^\$\d{1,3}$/.test(studentParam)) throw new Error(`Not a parameter: ${studentParam}`);
+  if (!COLUMN.test(column)) throw new Error(`Not a column name: ${column}`);
+  if (!PARAM.test(studentParam)) throw new Error(`Not a parameter: ${studentParam}`);
   return (
     `EXISTS (SELECT 1 FROM role_grants cov_g WHERE cov_g.account_kind = 'faculty' AND cov_g.account_id = ${column}` +
     ` AND cov_g.role = 'coordinator' AND cov_g.revoked_at IS NULL AND (cov_g.scope_kind = 'system'` +
     ` OR EXISTS (SELECT 1 FROM students cov_s LEFT JOIN programs cov_p ON cov_p.id = cov_s.program_id` +
     ` WHERE TRIM(cov_s.student_id::text) = TRIM(${studentParam}::text)` +
-    ` AND ((cov_g.scope_kind = 'campus' AND cov_g.scope_id = cov_s.campus_id)` +
-    ` OR (cov_g.scope_kind = 'college' AND cov_g.scope_id = cov_p.college_id)` +
-    ` OR (cov_g.scope_kind = 'program' AND cov_g.scope_id = cov_s.program_id)` +
-    ` OR (cov_g.scope_kind = 'section' AND cov_g.scope_id = cov_s.block_id)))))`
+    ` AND ${grantReachesStudentSql("cov_g", "cov_s", "cov_p")})))`
   );
+}
+
+/**
+ * SQL: the coordinators row named by `column` holds a live coordinator grant
+ * that sees the supervisor whose id is the parameter `supervisorParam`: a
+ * system grant; or the supervisor's company is linked to the grant's campus
+ * (a supervisor with no company record is on Lingayen); or a trainee the
+ * grant reaches is supervised by them or placed at their company. The reach
+ * of auth/scope.ts supervisorScopeSql, for one coordinator. For who is told
+ * of something about a supervisor and no trainee (a supervisor's concern that
+ * names no intern), and whose card a supervisor is shown. Never user input.
+ */
+export function coordinatorCoversSupervisorSql(column: string, supervisorParam: string): string {
+  if (!COLUMN.test(column)) throw new Error(`Not a column name: ${column}`);
+  if (!PARAM.test(supervisorParam)) throw new Error(`Not a parameter: ${supervisorParam}`);
+  return (
+    `EXISTS (SELECT 1 FROM role_grants csup_g WHERE csup_g.account_kind = 'faculty' AND csup_g.account_id = ${column}` +
+    ` AND csup_g.role = 'coordinator' AND csup_g.revoked_at IS NULL AND (csup_g.scope_kind = 'system'` +
+    ` OR EXISTS (SELECT 1 FROM supervisors csup_p WHERE TRIM(csup_p.supervisor_id::text) = TRIM(${supervisorParam}::text) AND (` +
+    `${grantCampusSql("csup_g")} IN (SELECT csup_cc.campus_id FROM company_campuses csup_cc WHERE csup_cc.company_id = csup_p.company_id)` +
+    ` OR (csup_p.company_id IS NULL AND ${grantCampusSql("csup_g")} = (SELECT id FROM campuses WHERE code = 'LN'))` +
+    ` OR EXISTS (SELECT 1 FROM students csup_s LEFT JOIN programs csup_sp ON csup_sp.id = csup_s.program_id` +
+    ` WHERE (TRIM(csup_s.supervisor_id::text) = TRIM(csup_p.supervisor_id::text) OR csup_s.company_id = csup_p.company_id)` +
+    ` AND ${grantReachesStudentSql("csup_g", "csup_s", "csup_sp")})))))`
+  );
+}
+
+/**
+ * Who a coordinator notification is about. It reaches only the coordinators
+ * whose grant covers that trainee (coordinatorCoversStudentSql) or, for one
+ * about a supervisor and no trainee, that supervisor
+ * (coordinatorCoversSupervisorSql). There is no "every coordinator".
+ */
+export type CoordinatorAudience = { studentId: string } | { supervisorId: string };
+
+/** The recipients' condition and its one value, for `about`, on the coordinators row under `column`. */
+export function coordinatorAudienceSql(column: string, about: CoordinatorAudience): { sql: string; value: string } {
+  return "studentId" in about
+    ? { sql: coordinatorCoversStudentSql(column, "$1"), value: about.studentId }
+    : { sql: coordinatorCoversSupervisorSql(column, "$1"), value: about.supervisorId };
 }
 
 /** The account's live grants. */

@@ -1,4 +1,5 @@
 import type { ClientBase, Pool, PoolClient } from "pg";
+import { companyInScope, type Scope } from "../auth/scope";
 
 /*
 |--------------------------------------------------------------------------
@@ -437,6 +438,23 @@ export async function syncStatusWithFacts(db: Db, studentId: string, actor: Acto
   return status;
 }
 
+const COMPANY_NOT_FOUND = "That company does not exist.";
+
+/**
+ * Why a company typed by name may not be used by this scope, or null: a
+ * name of a recorded company outside the scope answers as one that does not
+ * exist (Plan B final review I4). A name with no record, or none, is fine
+ * (kept as typed). For routes, before anything is written.
+ */
+export async function typedCompanyProblem(db: Db, scope: Scope, typed: unknown): Promise<string | null> {
+  const name = typeof typed === "string" ? typed.trim() : "";
+  if (!name) return null;
+  const found = await db.query<{ id: number }>(`SELECT id FROM companies WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))`, [name]);
+  const id = found.rows[0]?.id;
+  if (id === undefined) return null;
+  return (await companyInScope(db, scope, String(id))) ? null : COMPANY_NOT_FOUND;
+}
+
 export type PlacementRequest = {
   studentId: string;
   /** A company typed by name: undefined leaves it, "" or null takes the trainee off. */
@@ -449,6 +467,14 @@ export type PlacementRequest = {
   dropOtherCompanySupervisor?: boolean;
   /** undefined leaves it; null is "Unassigned". */
   departmentId?: number | null;
+  /**
+   * The acting coordinator's scope: a company typed by name that is outside
+   * it is refused as one that does not exist (Plan B final review I4). It
+   * cannot be kept as typed text: the 020 trigger links any typed name to
+   * the company of that name. Routes check typedCompanyProblem before
+   * writing; this is the backstop.
+   */
+  visibleTo?: Scope;
   actor: Actor;
 };
 
@@ -473,6 +499,9 @@ export async function applyPlacement(db: Db, request: PlacementRequest): Promise
     else {
       const found = await db.query<{ id: number }>(`SELECT id FROM companies WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))`, [name]);
       target = found.rows[0]?.id ?? null;
+      if (target !== null && request.visibleTo && !(await companyInScope(db, request.visibleTo, String(target)))) {
+        throw new PlacementError("NOT_FOUND", COMPANY_NOT_FOUND, 400);
+      }
       if (target === null) typed = name;
     }
   }

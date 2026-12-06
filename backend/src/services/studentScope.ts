@@ -36,7 +36,7 @@
 |
 */
 
-import { scopeForFilters, seesEveryone, traineeScopeSql, type Scope } from "../auth/scope";
+import { concernScopeSql, scopeForFilters, seesEveryone, traineeScopeSql, type Scope } from "../auth/scope";
 
 export type StudentFilters = {
   /** A term's id as text, or "none". */
@@ -136,9 +136,14 @@ const SCOPE_MARKERS: Record<Scope["kind"], string[]> = {
   none: [],
 };
 
-function scopeWithMarkers(scope: Scope, alias: string): string {
+/** Numbered values ($1, $2, ...) of a scope clause (offset 0) as the scope's markers. */
+function withMarkers(scope: Scope, sql: string): string {
   const markers = SCOPE_MARKERS[scope.kind];
-  return traineeScopeSql(scope, alias, 0).sql.replace(/\$(\d+)(::[a-z[\]]+)?/g, (_all, n: string) => markers[Number(n) - 1]);
+  return sql.replace(/\$(\d+)(::[a-z[\]]+)?/g, (_all, n: string) => markers[Number(n) - 1]);
+}
+
+function scopeWithMarkers(scope: Scope, alias: string): string {
+  return withMarkers(scope, traineeScopeSql(scope, alias, 0).sql);
 }
 
 function scopeValues(scope: Scope | undefined): Record<string, unknown> {
@@ -148,19 +153,18 @@ function scopeValues(scope: Scope | undefined): Record<string, unknown> {
 }
 
 /**
- * A concern (the complaints row under `alias`) about a student inside the
- * signed-in person's scope: its filer, or the intern a supervisor's concern
- * is about. The scope only, never the chosen filters: the same concerns the
- * Concerns page lists. No scope (a system grant): every concern. Markers,
- * bound by bindFilters (Plan B Task 10).
+ * A concern (the complaints row under `alias`) inside the signed-in
+ * person's scope (auth/scope.ts concernScopeSql): about a student inside
+ * it (its filer, or the intern a supervisor's concern is about), or, naming
+ * no student, filed by a supervisor inside it. The scope only, never the
+ * chosen filters: the same concerns the Concerns page lists. No scope (a
+ * system grant): every concern. Markers, bound by bindFilters (Plan B Task
+ * 10; final review I1).
  */
 export function concernInScope(filters: StudentFilters, alias: string): string {
   if (!/^[a-z_]+$/.test(alias)) throw new Error(`Not a table alias: ${alias}`);
   if (!filters.scope) return "TRUE";
-  return (
-    `EXISTS (SELECT 1 FROM students concern_s WHERE TRIM(concern_s.student_id::text) = ` +
-    `TRIM(COALESCE(${alias}.student_id, ${alias}.reported_student_id)::text)${filterConditions({ scope: filters.scope }, "concern_s")})`
-  );
+  return withMarkers(filters.scope, concernScopeSql(filters.scope, alias, 0).sql);
 }
 
 /** "<column> is one of the chosen students", for a table that only has a student id. */

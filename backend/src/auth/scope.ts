@@ -440,6 +440,28 @@ export async function programInScope(pool: Db, scope: Scope, programId: number):
   return found.rows.length > 0;
 }
 
+/**
+ * True when a trainee placed here (campus, program, block) would be inside
+ * the scope: the reach of traineeScopeSql, for a row not yet written. Create
+ * and edit check it before writing, so a coordinator never writes a trainee
+ * outside their grant (Plan B final review I4).
+ */
+export async function placementInScope(
+  pool: Db,
+  scope: Scope,
+  place: { campusId: number | null | undefined; programId: number | null; blockId: number | null }
+): Promise<boolean> {
+  if (seesEveryone(scope)) return true;
+  if (scope.kind !== "grants") return false;
+  const found = await pool.query(
+    `SELECT 1 WHERE $1::int = ANY($4::int[])
+        OR $2::int IN (SELECT id FROM programs WHERE college_id = ANY($5::int[]) OR id = ANY($6::int[]))
+        OR $3::int = ANY($7::int[])`,
+    [place.campusId ?? null, place.programId, place.blockId, scope.campuses, scope.colleges, scope.programs, scope.sections]
+  );
+  return found.rows.length > 0;
+}
+
 /** Throws 404, as for a student who does not exist, unless the student is inside the scope. */
 export async function assertTraineeInScope(pool: Db, scope: Scope, studentId: string): Promise<void> {
   if (!(await traineeInScope(pool, scope, studentId))) throw new NotFound("Student not found.");
@@ -461,6 +483,72 @@ export function scopeCondition(studentIdColumn: string, paramsSoFar: number): { 
   };
 }
 
+/**
+ * SQL: the complaints row under `alias` (a concern) is inside the scope: it
+ * is about a trainee inside it (its filer, or the intern a supervisor's
+ * concern names), or it names no trainee and was filed by a supervisor
+ * inside it (supervisorScopeSql: their company is on a campus the grant
+ * reaches, or they supervise a trainee inside it). Before the final review
+ * (I1) a concern naming no trainee reached a system grant only. Values
+ * numbered from paramOffset + 1: the trainee clause's, which the supervisor
+ * clause shares. A system grant: TRUE; 'none': FALSE.
+ */
+export function concernScopeSql(scope: Scope, alias: string, paramOffset: number): { sql: string; values: unknown[] } {
+  if (!ALIAS.test(alias)) throw new Error(`Not a table alias: ${alias}`);
+  if (seesEveryone(scope)) return { sql: "TRUE", values: [] };
+  if (scope.kind === "none") return { sql: "FALSE", values: [] };
+  const trainees = traineeScopeSql(scope, "concern_s", paramOffset);
+  const supervisors = supervisorScopeSql(scope, "concern_sup", paramOffset);
+  if (JSON.stringify(trainees.values) !== JSON.stringify(supervisors.values)) throw new Error("The trainee and supervisor clauses must share their values.");
+  const about = `COALESCE(${alias}.student_id, ${alias}.reported_student_id)`;
+  return {
+    sql:
+      `(EXISTS (SELECT 1 FROM students concern_s WHERE TRIM(concern_s.student_id::text) = TRIM(${about}::text) AND ${trainees.sql})` +
+      ` OR (${about} IS NULL AND EXISTS (SELECT 1 FROM supervisors concern_sup` +
+      ` WHERE TRIM(concern_sup.supervisor_id::text) = TRIM(${alias}.filed_by_supervisor_id::text) AND ${supervisors.sql})))`,
+    values: trainees.values,
+  };
+}
+
+/** For a query over complaints under `alias`: " AND <the concern is inside the current scope>", values after the query's own. Empty for a system grant. */
+export function concernScopeCondition(alias: string, paramsSoFar: number): { sql: string; values: unknown[] } {
+  const scope = currentScope();
+  if (seesEveryone(scope)) return { sql: "", values: [] };
+  const inScope = concernScopeSql(scope, alias, paramsSoFar);
+  return { sql: ` AND ${inScope.sql}`, values: inScope.values };
+}
+
+/*
+| Shared, programme-wide records: the one FM-13 evaluation form, and a
+| requirement asked of every program. They are changed by staff whose scope
+| covers every campus (a system grant). While no active account holds a
+| system grant (no active Director, no system-scope coordinator), the
+| coordinators keep the office's powers, as requireOffice in server.ts lets
+| them (Plan B final review I2): an office coordinator counts as covering
+| every campus for these records only. Once a system-scope account is
+| active, the grant is what counts.
+*/
+
+/** True when an active account holds a live system grant as coordinator or Director, or an active Director exists. */
+export async function systemScopeAccountActive(pool: Db): Promise<boolean> {
+  const found = await pool.query(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM directors WHERE is_active = TRUE)
+        OR EXISTS (SELECT 1 FROM role_grants g JOIN coordinators c ON c.coordinator_id = g.account_id AND c.is_active = TRUE
+                   WHERE g.account_kind = 'faculty' AND g.role = 'coordinator' AND g.scope_kind = 'system' AND g.revoked_at IS NULL)`
+  );
+  return found.rows.length > 0;
+}
+
+/**
+ * The scope to judge the shared records by: the scope itself, or, for a
+ * coordinator (a live coordinator grant) while no system-scope account is
+ * active, the same grants covering every campus. Never wider for anyone else.
+ */
+export async function sharedRecordsScope(pool: Db, scope: Scope): Promise<Scope> {
+  if (scope.kind !== "grants" || scope.system || scope.role !== "coordinator") return scope;
+  return (await systemScopeAccountActive(pool)) ? scope : { ...scope, system: true };
+}
+
 /*
 | Records named by their id, and whose (which student's) they are. Only
 | records about one student are here; programme-wide records (terms,
@@ -471,8 +559,13 @@ export function scopeCondition(studentIdColumn: string, paramsSoFar: number): { 
 | two cannot be told apart.
 */
 
-/** A concern's student: its filer, or the intern a supervisor's concern is about (reported_student_id). */
-const CONCERN_STUDENT = "SELECT COALESCE(student_id, reported_student_id) AS student_id FROM complaints WHERE id::text = $1";
+/**
+ * A concern's student: its filer, or the intern a supervisor's concern is
+ * about (reported_student_id). Naming none, the supervisor who filed it is
+ * who it is about (concernScopeSql; final review I1).
+ */
+const CONCERN_STUDENT =
+  "SELECT COALESCE(student_id, reported_student_id) AS student_id, filed_by_supervisor_id AS supervisor_id FROM complaints WHERE id::text = $1";
 /** A site visit or planned check-in's student, when it is about one (Phase 2.3). */
 const VISIT_STUDENT = "SELECT student_id, company_id FROM site_visits WHERE id::text = $1";
 const ATTENDANCE_STUDENT = "SELECT student_id FROM attendance WHERE id::text = $1";
@@ -611,7 +704,12 @@ async function personOf(pool: Db, req: RouteRequest): Promise<About | undefined>
   }
   const record = SCOPED_RECORDS[path];
   if (!record) return undefined;
-  const found = await pool.query<{ student_id: string | null; company_id?: number | null }>(record.student, [params[record.param] ?? ""]);
+  const found = await pool.query<{ student_id: string | null; company_id?: number | null; supervisor_id?: string | null }>(record.student, [params[record.param] ?? ""]);
+  const row = found.rows[0];
+  // A concern about no trainee is its filing supervisor's (CONCERN_STUDENT).
+  if (row && row.student_id === null && row.supervisor_id) {
+    return { kind: "supervisor", id: row.supervisor_id, missing: false, notFound: record.notFound };
+  }
   return {
     kind: "student",
     id: found.rows[0]?.student_id ?? null,

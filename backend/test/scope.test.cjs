@@ -165,19 +165,35 @@ test("the administrator holds a system admin grant and still sees no trainee", a
 
 test("revoked grant stops at the next request", async () => {
   const fx = await buildOrgFixture();
-  const account = fx.coordinators.revoke;
-  const { token } = await login("coordinator", account.email, account.password);
-  assert.deepEqual(await listed(token), [fx.trainees.it]);
+  // An account of this test's own: the fixture's are put back by any other
+  // file that builds the fixture meanwhile, which would race the revoke.
+  const id = `${PREFIX}REVOKE-OWN-${Date.now().toString(36)}`;
+  const account = { id, email: `${id.toLowerCase()}@internet.test`, password: "BFxRevokeOwn123!" };
   await sql(
-    `UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'scope.test' WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL`,
-    [account.id]
+    `INSERT INTO coordinators (coordinator_id, email, password, name, department, is_active, must_change_password)
+     VALUES ($1, $2, $3, $4, 'B-FX', TRUE, FALSE)`,
+    [account.id, account.email, await require("bcryptjs").hash(account.password, 4), `${PREFIX}Revoke own`]
   );
-  // The same token, the next request: refused (a coordinator holds a live coordinator grant, or is nobody).
-  const after = await jsonRequest(`/api/coordinator/students?q=${PREFIX}S-`, { headers: authHeaders(token) });
-  assert.equal(after.response.status, 403, JSON.stringify(after.body));
-  assert.equal(after.body.code, "ROLE_REVOKED");
-  assert.equal((await overview(token, fx.trainees.it)).response.status, 403);
-  await buildOrgFixture(); // grant back for the next run
+  await sql(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason)
+     VALUES ('faculty', $1, 'coordinator', 'program', $2, 'scope.test', 'test')`,
+    [account.id, fx.acBsitId]
+  );
+  try {
+    const { token } = await login("coordinator", account.email, account.password);
+    assert.deepEqual(await listed(token), [fx.trainees.it]);
+    await sql(
+      `UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'scope.test' WHERE account_kind = 'faculty' AND account_id = $1 AND revoked_at IS NULL`,
+      [account.id]
+    );
+    // The same token, the next request: refused (a coordinator holds a live coordinator grant, or is nobody).
+    const after = await jsonRequest(`/api/coordinator/students?q=${PREFIX}S-`, { headers: authHeaders(token) });
+    assert.equal(after.response.status, 403, JSON.stringify(after.body));
+    assert.equal(after.body.code, "ROLE_REVOKED");
+    assert.equal((await overview(token, fx.trainees.it)).response.status, 403);
+  } finally {
+    await sql(`DELETE FROM coordinators WHERE coordinator_id = $1`, [account.id]);
+  }
 });
 
 test("old token without activeRole still works", async () => {
@@ -468,7 +484,8 @@ test("a new student or college takes the campus of the acting coordinator's gran
   try {
     // One campus among the grants (a program grant): that campus.
     const one = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
-    const made = await post(one.token, "/api/coordinator/students", student(1));
+    // In their program: a trainee outside it (or with none) is refused (final review I4).
+    const made = await post(one.token, "/api/coordinator/students", { ...student(1), program_id: fx.acBsitId });
     await outOfTerm();
     assert.equal(made.response.status, 201, JSON.stringify(made.body));
     assert.equal(await campusOf(student(1).student_id), fx.campuses.ac);

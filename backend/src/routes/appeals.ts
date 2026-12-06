@@ -5,6 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import { syncLivenessStrict } from "../services/liveness";
 import { removeMissedRedoAbsence } from "../services/photoRedo";
 import { scopeCondition } from "../services/coordinatorScope";
+import type { CoordinatorAudience } from "../auth/grants";
 
 /*
 |--------------------------------------------------------------------------
@@ -52,7 +53,7 @@ type Dependencies = {
   pool: Pool;
   requireRole: (roles: "student" | "coordinator") => express.RequestHandler;
   createNotification: (notification: Notification) => Promise<void>;
-  notifyCoordinators: (notification: Omit<Notification, "studentId" | "supervisorId">) => Promise<void>;
+  notifyCoordinators: (about: CoordinatorAudience, notification: Omit<Notification, "studentId" | "supervisorId">) => Promise<void>;
   syncCompletion: (studentId: string) => Promise<void>;
 };
 
@@ -126,7 +127,7 @@ export function registerAppealRoutes(app: express.Express, deps: Dependencies): 
         throw error;
       }
       await quietly("APPEAL FILED NOTIFICATION ERROR", async () => {
-        await notifyCoordinators({
+        await notifyCoordinators({ studentId: String(auth.id) }, {
           entity: { type: "attendance", id: attendanceId },
           title: "New appeal",
           message: `${row.name} appealed ${KIND_NAME[kind]} on their log for ${row.date}.`,

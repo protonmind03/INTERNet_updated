@@ -2,7 +2,7 @@ import type express from "express";
 import type { Pool } from "pg";
 import { appliesTo, dueOn, dueText, oneOff, readDeliverable } from "../services/deliverables";
 import { sameId } from "../services/ids";
-import { currentScope } from "../auth/scope";
+import { currentScope, sharedRecordsScope } from "../auth/scope";
 import { defaultTargets, requirementAccess, targetsInScope } from "../services/requirementScope";
 
 /*
@@ -36,7 +36,9 @@ export function registerDeliverableRoutes(app: express.Express, deps: Dependenci
   // scope: requirementAccess (services/requirementScope.ts) before the body: aimed only outside the grant 404, every program or beyond it 403 unless a system grant; the targets named must be inside the grant.
   app.put("/api/coordinator/requirements/:id/deliverable", requireCoordinator, async (req, res) => {
     try {
-      const scope = currentScope();
+      // A requirement asked of every program is a shared record: an office coordinator may change it
+      // while no system-scope account is active (auth/scope.ts sharedRecordsScope; final review I2).
+      const scope = await sharedRecordsScope(pool, currentScope());
       const access = await requirementAccess(pool, scope, req.params.id);
       if (!access.ok) return res.status(access.status).json({ message: access.message });
       const found = await pool.query<{ name: string; restricted: boolean }>(

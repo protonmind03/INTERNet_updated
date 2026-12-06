@@ -144,11 +144,7 @@ test("instructor sees only their sections", async () => {
   assert.equal(home.response.status, 200, JSON.stringify(home.body));
   assert.deepEqual(home.body.sections.map((row) => [row.block_id, row.subject_code]), [[fx.blocks.it, "IT401"]], "the closed term's section is not theirs");
   assert.equal(typeof home.body.without_section, "number");
-  const [{ count }] = await sql(
-    `SELECT COUNT(*)::int AS count FROM students WHERE is_active = TRUE AND block_id IS NULL AND program_id = $1`,
-    [fx.acBsitId]
-  );
-  assert.equal(home.body.without_section, count);
+  // The exact count is asserted on this file's own program (below): other files add AC BSIT trainees meanwhile.
   assert.ok(home.body.without_section >= 1);
   assert.ok(!JSON.stringify(home.body).includes(fx.noSection), "no name of a trainee without a section");
 
@@ -160,9 +156,10 @@ test("instructor sees only their sections", async () => {
   assert.ok(supervisors.includes(fx.supervisors.a1.id));
   for (const hidden of [fx.supervisors.a2.id, fx.supervisors.b1.id, fx.supervisors.ln.id]) assert.ok(!supervisors.includes(hidden));
 
-  // Reviewing a weekly report: theirs, not another section's. (Their own weeks, apart from the
-  // fixture's, which permissions.test.cjs decides at the same time.)
-  const week = "2026-01-12";
+  // Reviewing a weekly report: theirs, not another section's. (Their own week, apart from the
+  // fixture's 2026-01-05, which permissions.test.cjs decides at the same time, and from its
+  // journal.create week 2026-01-12, which it writes as the trainee: a Reviewed row there races it.)
+  const week = "2026-01-19";
   for (const student of [fx.trainees.it, fx.trainees.cs]) {
     await sql(
       `INSERT INTO journals (student_id, week_start, activities, learnings, status) VALUES ($1, $2, 'B-FX instructor week', 'B-FX learnings', 'Reviewed')
@@ -463,6 +460,9 @@ test("only a live coordinator grant makes a recipient: messages, the profile's c
   const instructor = await tempAccount("RECIPIENT", [["instructor", "section", fx.blocks.it]], "2000-01-01T00:00:00Z");
   const coordinator = await tempAccount("DIGEST", [["coordinator", "program", fx.acBsitId]]);
   const alertCompany = `${PREFIX}Alert Company`;
+  const stamp = Date.now().toString(36).toUpperCase();
+  const digestTrainees = { it: `${PREFIX}DG-IT-${stamp}`, cs: `${PREFIX}DG-CS-${stamp}` };
+  const digestSupervisors = { it: `${PREFIX}DG-SUP-IT-${stamp}`, cs: `${PREFIX}DG-SUP-CS-${stamp}` };
   const pool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL });
   try {
     const student = await login("student", fx.traineeLogins.it.email, fx.traineeLogins.it.password);
@@ -477,8 +477,30 @@ test("only a live coordinator grant makes a recipient: messages, the profile's c
     const { sendCoordinatorDigests } = require("../src/services/insights.ts");
     await sql(`DELETE FROM companies WHERE name = $1`, [alertCompany]);
     await sql(`INSERT INTO companies (name, moa_expiry, is_active) VALUES ($1, '2032-01-19', TRUE)`, [alertCompany]);
-    for (const student of [fx.trainees.it, fx.trainees.cs]) {
-      await sql(`INSERT INTO absences (student_id, date, reason, status, created_at) VALUES ($1, '2031-12-20', 'Digest scope test.', 'Pending', '2031-12-28 09:00')`, [student]);
+    // This test's own two trainees (BSIT, BSCS) and their own supervisors: the fixture's
+    // trainees are moved between supervisors by permissions.test.cjs at the same time.
+    for (const [student, supervisor, programId] of [[digestTrainees.it, digestSupervisors.it, fx.acBsitId], [digestTrainees.cs, digestSupervisors.cs, fx.acBscsId]]) {
+      await sql(
+        `INSERT INTO supervisors (supervisor_id, email, password, name, company, company_id, is_active, must_change_password)
+         VALUES ($1, $2, 'x', $1, $3, $4, TRUE, FALSE)`,
+        [supervisor, `${supervisor.toLowerCase()}@internet.test`, fx.companies.a.name, fx.companies.a.id]
+      );
+      const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+      await db.connect();
+      try {
+        await db.query("BEGIN");
+        await db.query(
+          `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id, supervisor_id)
+           VALUES ($1, $2, 'x', $1, TRUE, $3, $4, $5)`,
+          [student, `${student.toLowerCase()}@internet.test`, fx.campuses.ac, programId, supervisor]
+        );
+        await db.query(`UPDATE students SET term_id = NULL WHERE student_id = $1`, [student]);
+        await db.query("COMMIT");
+      } finally {
+        await db.end();
+      }
+      // Older than anything else waiting, so it is first in the digest's list (ten at most).
+      await sql(`INSERT INTO absences (student_id, date, reason, status, created_at) VALUES ($1, '2020-01-06', 'Digest scope test.', 'Pending', '2020-01-06 09:00')`, [student]);
     }
     const outbox = [];
     await sendCoordinatorDigests(pool, { now: new Date("2032-01-05T08:00:00+08:00"), env: { FRONTEND_URL: "https://example.test" }, smtpReady: true, send: async (email) => { outbox.push(email); } });
@@ -487,13 +509,15 @@ test("only a live coordinator grant makes a recipient: messages, the profile's c
     assert.ok(!to.includes(instructor.email), "an instructor is not");
     assert.ok(!to.includes(fx.instructors.instr.email));
     // Each digest names only what is inside the reader's grant: the BSIT coordinator hears of the supervisor
-    // with a waiting absence in BSIT (A1: trainee IT), not of the BSCS one (B1: trainee CS).
+    // with a waiting absence in BSIT, not of the BSCS one.
     const mine = outbox.find((email) => email.to === coordinator.email);
-    assert.match(mine.text, /SUP-A1/);
-    assert.doesNotMatch(mine.text, /SUP-B1/, "no name outside the grant");
+    assert.ok(mine.text.includes(digestSupervisors.it), mine.text);
+    assert.ok(!mine.text.includes(digestSupervisors.cs), "no name outside the grant");
   } finally {
     await sql(`DELETE FROM companies WHERE name = $1`, [alertCompany]);
     await sql(`DELETE FROM absences WHERE reason = 'Digest scope test.'`);
+    await sql(`DELETE FROM students WHERE student_id = ANY($1::text[])`, [Object.values(digestTrainees)]);
+    await sql(`DELETE FROM supervisors WHERE supervisor_id = ANY($1::text[])`, [Object.values(digestSupervisors)]);
     await sql(`DELETE FROM digest_log WHERE kind = 'coordinator_weekly' AND period_key LIKE '2032-%'`);
     await sql(`DELETE FROM message_threads WHERE subject = 'B-FX hello'`).catch(() => undefined);
     await pool.end();
@@ -608,4 +632,101 @@ test("the last active coordinator is guarded: an active instructor does not coun
   } finally {
     await api.close();
   }
+});
+
+/*
+| Plan B final review: the count of trainees without a section, on this
+| file's own program (no other file adds trainees to it), so it is exact
+| whatever runs beside it.
+*/
+test("the Instructor home counts exactly the trainees of their program without a section (own data)", async () => {
+  const fx = await buildInstructorFixture();
+  const tag = Date.now().toString(36).toUpperCase();
+  const program = (await sql(
+    `INSERT INTO programs (college_id, name, short_code) VALUES ($1, $2, $3) RETURNING id`,
+    [fx.acCollegeId, `${PREFIX}Own Count Program ${tag}`, `BFXOC${tag}`.slice(0, 20)]
+  ))[0].id;
+  const block = (await sql(`INSERT INTO blocks (program_id, year_level, section, term_id) VALUES ($1, 4, 'OC', $2) RETURNING id`, [program, fx.terms.open]))[0].id;
+  const trainees = [`${PREFIX}OC-IN-${tag}`, `${PREFIX}OC-NONE1-${tag}`, `${PREFIX}OC-NONE2-${tag}`, `${PREFIX}OC-GONE-${tag}`];
+  const own = await tempAccount(`OC${tag}`, [["instructor", "section", block]]);
+  try {
+    const db = new Client({ connectionString: process.env.DATABASE_PUBLIC_URL });
+    await db.connect();
+    try {
+      await db.query("BEGIN");
+      for (const [index, id] of trainees.entries()) {
+        await db.query(
+          `INSERT INTO students (student_id, email, password, name, is_active, campus_id, program_id, block_id)
+           VALUES ($1, $2, 'x', $3, $4, $5, $6, $7)`,
+          [id, `${id.toLowerCase()}@internet.test`, `${PREFIX}Own count ${index}`, index !== 3, fx.campuses.ac, program, index === 0 ? block : null]
+        );
+      }
+      await db.query(`UPDATE students SET term_id = NULL WHERE student_id = ANY($1::text[])`, [trainees]);
+      await db.query("COMMIT");
+    } finally {
+      await db.end();
+    }
+    await sql(`INSERT INTO instructor_sections (account_id, block_id, term_id, subject_code, assigned_by) VALUES ($1, $2, $3, 'OC401', 'B-FX test')`, [own.id, block, fx.terms.open]);
+    const session = await signIn(own);
+    const home = await call(session.token, "GET", "/api/instructor/home");
+    assert.equal(home.response.status, 200, JSON.stringify(home.body));
+    assert.equal(home.body.without_section, 2, "the two active trainees with no section; not the sectioned one, not the inactive one");
+    assert.ok(!JSON.stringify(home.body).includes(`${PREFIX}OC-NONE`), "no name of a trainee without a section");
+  } finally {
+    await sql(`DELETE FROM students WHERE student_id = ANY($1::text[])`, [trainees]);
+    await sql(`DELETE FROM instructor_sections WHERE account_id = $1`, [own.id]);
+    await dropAccount(own);
+    await sql(`DELETE FROM blocks WHERE id = $1`, [block]);
+    await sql(`DELETE FROM programs WHERE id = $1`, [program]);
+  }
+});
+
+test("a coordinator sees a trainee with no section: listed and opened (Review Focus 2)", async () => {
+  const fx = await buildInstructorFixture();
+  const campus = await login("coordinator", fx.acCoordinator.email, fx.acCoordinator.password);
+  const listed = await call(campus.token, "GET", `/api/coordinator/students?q=${enc(fx.noSection)}`);
+  assert.equal(listed.response.status, 200, JSON.stringify(listed.body));
+  assert.deepEqual(listed.body.students.map((row) => row.student_id), [fx.noSection], "listed for the AC campus coordinator");
+  const opened = await call(campus.token, "GET", `/api/coordinator/students/${enc(fx.noSection)}/overview`);
+  assert.equal(opened.response.status, 200, JSON.stringify(opened.body));
+  // The BSIT program coordinator sees them too: the program clause does not need a section.
+  const program = await login("coordinator", fx.coordinators.program.email, fx.coordinators.program.password);
+  assert.equal((await call(program.token, "GET", `/api/coordinator/students/${enc(fx.noSection)}/overview`)).response.status, 200);
+});
+
+test("the instructors list is paged (at most 100), with a total, and refuses a bad page", async () => {
+  const fx = await buildInstructorFixture();
+  const coordinator = await login("coordinator", fx.acCoordinator.email, fx.acCoordinator.password);
+  const list = (query) => call(coordinator.token, "GET", `/api/coordinator/instructors${query}`);
+  for (const bad of ["?limit=0", "?limit=abc", "?limit=1.5", "?offset=-1", "?offset=x"]) {
+    const refused = await list(bad);
+    assert.equal(refused.response.status, 400, `${bad}: ${JSON.stringify(refused.body)}`);
+  }
+  const all = await list("");
+  assert.equal(all.response.status, 200, JSON.stringify(all.body));
+  assert.equal(all.body.limit, 100);
+  assert.equal(all.body.offset, 0);
+  assert.equal(typeof all.body.total, "number");
+  assert.ok(all.body.total >= 2, "INSTR and BOTH teach AC sections");
+  const instr = all.body.instructors.find((row) => row.coordinator_id === fx.instructors.instr.id);
+  assert.ok(instr, "INSTR is listed");
+  const blocks = instr.sections.map((row) => row.block_id);
+  assert.ok(blocks.includes(fx.blocks.it) && blocks.includes(fx.blocks.itClosed), "both their AC sections, of either term");
+  // A program coordinator of AB sees neither INSTR (no AB section) nor any section outside AB.
+  const ab = await tempAccount(`AB${Date.now().toString(36)}`, [["coordinator", "program", fx.acAbId]]);
+  try {
+    const session = await login("coordinator", ab.email, ab.password);
+    const theirs = await call(session.token, "GET", "/api/coordinator/instructors");
+    assert.equal(theirs.response.status, 200);
+    assert.ok(!theirs.body.instructors.some((row) => row.coordinator_id === fx.instructors.instr.id));
+  } finally {
+    await dropAccount(ab);
+  }
+  assert.equal((await list("?limit=1000")).body.limit, 100, "capped at 100");
+  const first = await list("?limit=1");
+  assert.equal(first.body.instructors.length, 1);
+  const second = await list("?limit=1&offset=1");
+  assert.equal(second.body.instructors.length, 1);
+  assert.notEqual(first.body.instructors[0].coordinator_id, second.body.instructors[0].coordinator_id, "pages do not repeat");
+  assert.equal(first.body.total, all.body.total);
 });

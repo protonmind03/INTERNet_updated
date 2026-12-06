@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 import { currentScope, seesEveryone, traineeScopeSql } from "../auth/scope";
 import { campusForCreate } from "../services/campuses";
 import { sameId } from "../services/ids";
+import type { CoordinatorAudience } from "../auth/grants";
 
 /*
 |--------------------------------------------------------------------------
@@ -39,7 +40,7 @@ type Dependencies = {
   deletePrivateFile: (fileName: string) => Promise<void>;
   readPrivateFile: (fileName: string) => Promise<{ buffer: Buffer; contentType?: string }>;
   createNotification: (options: { studentId?: string | null; title: string; message: string; type?: string; link?: string }) => Promise<unknown>;
-  notifyCoordinators: (options: { title: string; message: string; type?: string; link?: string }) => Promise<unknown>;
+  notifyCoordinators: (about: CoordinatorAudience, options: { title: string; message: string; type?: string; link?: string }) => Promise<unknown>;
 };
 
 export const HTE_TYPES = ["government", "private", "university"] as const;
@@ -342,7 +343,7 @@ export function registerHteRoutes(app: express.Express, deps: Dependencies): voi
       );
       if (auth.role === "student") {
         await deps
-          .notifyCoordinators({
+          .notifyCoordinators({ studentId: String(auth.id) }, {
             title: "An agency was suggested",
             message: `A student suggested ${name} as a host for internships.`,
             type: "info",

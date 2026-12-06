@@ -17,7 +17,7 @@ import { StaffIdError, campusOf, lockStaffIds, nextStaffId } from "../services/s
 | sections they teach, for which term and subject, is instructor_sections.
 |
 |   GET  /api/coordinator/instructors/choices      the sections a coordinator may give
-|   GET  /api/coordinator/instructors              the instructors with a section inside the coordinator's scope
+|   GET  /api/coordinator/instructors              the instructors with a section inside the coordinator's scope (paged)
 |   POST /api/coordinator/instructors              make one, with sections
 |   PUT  /api/coordinator/instructors/:id/sections replace their sections inside the coordinator's scope
 |   GET  /api/director/grants                      every live grant (the Director sees all)
@@ -154,30 +154,58 @@ export function registerInstructorAccountRoutes(app: express.Express, deps: Depe
     }
   });
 
+  /*
+  | The instructors with a section inside the coordinator's scope (only those
+  | sections are shown), or that they made and gave no section yet. A page at
+  | a time (at most 100, as /api/director/grants), in two queries whatever
+  | the number of instructors or sections (Plan B final review I3).
+  */
   app.get("/api/coordinator/instructors", requireCoordinator, async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
-      const scope = currentScope();
-      const accounts = await pool.query<{ coordinator_id: string; name: string; email: string; is_active: boolean }>(
-        `SELECT DISTINCT c.coordinator_id, c.name, c.email, c.is_active
-         FROM coordinators c
-         JOIN role_grants g ON g.account_kind = 'faculty' AND g.account_id = c.coordinator_id AND g.role = 'instructor' AND g.revoked_at IS NULL
-         ORDER BY c.name, c.coordinator_id`
-      );
-      const instructors = [];
-      for (const account of accounts.rows) {
-        const sections = (await pool.query<{ block_id: number }>(SECTIONS_SQL, [account.coordinator_id])).rows;
-        const mine = [];
-        for (const section of sections) {
-          if (await blockInScope(pool, scope, Number(section.block_id))) mine.push(section);
-        }
-        // Theirs to see: a section inside the coordinator's scope, or one they made and gave none yet.
-        const madeByMe =
-          sections.length === 0 &&
-          (await pool.query(`SELECT 1 FROM role_grants WHERE account_id = $1 AND role = 'instructor' AND granted_by = $2`, [account.coordinator_id, auth.id])).rows.length > 0;
-        if (mine.length > 0 || madeByMe) instructors.push({ ...account, sections: mine });
+      const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
+      const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+      if (!Number.isInteger(limit) || limit < 1 || !Number.isInteger(offset) || offset < 0) {
+        return res.status(400).json({ message: "Ask for a page with a whole limit of 1 or more and an offset of 0 or more." });
       }
-      return res.json({ instructors });
+      const pageSize = Math.min(limit, 100);
+      const inScope = blockScopeSql(currentScope(), "b", 0);
+      const me = inScope.values.length + 1;
+      const visible = `
+        WITH mine AS (
+          SELECT isec.account_id, isec.block_id, isec.term_id, t.name AS term, isec.subject_code,
+                 (p.short_code || ' ' || b.year_level::text || b.section) AS label,
+                 t.start_date, p.short_code, b.year_level, b.section
+          FROM instructor_sections isec
+          JOIN blocks b ON b.id = isec.block_id
+          JOIN programs p ON p.id = b.program_id
+          JOIN terms t ON t.id = isec.term_id
+          WHERE ${inScope.sql}
+        ),
+        visible AS (
+          SELECT c.coordinator_id, c.name, c.email, c.is_active
+          FROM coordinators c
+          WHERE EXISTS (SELECT 1 FROM role_grants g WHERE g.account_kind = 'faculty' AND g.account_id = c.coordinator_id
+                          AND g.role = 'instructor' AND g.revoked_at IS NULL)
+            AND (EXISTS (SELECT 1 FROM mine m WHERE m.account_id = c.coordinator_id)
+                 OR (NOT EXISTS (SELECT 1 FROM instructor_sections x WHERE x.account_id = c.coordinator_id)
+                     AND EXISTS (SELECT 1 FROM role_grants made WHERE made.account_id = c.coordinator_id
+                                   AND made.role = 'instructor' AND made.granted_by = $${me})))
+        )`;
+      const page = await pool.query(
+        `${visible}
+         SELECT v.coordinator_id, v.name, v.email, v.is_active,
+                COALESCE((SELECT json_agg(json_build_object('block_id', m.block_id, 'term_id', m.term_id, 'term', m.term,
+                                                            'subject_code', m.subject_code, 'label', m.label)
+                                  ORDER BY m.start_date DESC, m.short_code, m.year_level, m.section, m.subject_code NULLS FIRST)
+                          FROM mine m WHERE m.account_id = v.coordinator_id), '[]'::json) AS sections
+         FROM visible v
+         ORDER BY v.name, v.coordinator_id
+         LIMIT $${me + 1} OFFSET $${me + 2}`,
+        [...inScope.values, auth.id, pageSize, offset]
+      );
+      const total = await pool.query<{ total: number }>(`${visible} SELECT COUNT(*)::int AS total FROM visible`, [...inScope.values, auth.id]);
+      return res.json({ instructors: page.rows, total: total.rows[0].total, limit: pageSize, offset });
     } catch (err) {
       logger.error({ err }, "listing instructors failed");
       return res.status(500).json({ message: "Failed to load the instructors." });

@@ -3,7 +3,7 @@ import type express from "express";
 import type { Pool, PoolClient } from "pg";
 import { PRIVACY_NOTICE, hasCurrentConsent } from "../services/privacy";
 import { categoriesFor } from "../services/notificationPreferences";
-import { grantRole, liveCoordinatorSql, type GrantActor } from "../auth/grants";
+import { grantRole, liveCoordinatorSql, type CoordinatorAudience, type GrantActor } from "../auth/grants";
 import { auditVisibilitySql } from "../services/auditScope";
 import { campusForCreate } from "../services/campuses";
 import { companyIdByName, holdingText, placeSupervisor } from "../services/departments";
@@ -19,10 +19,10 @@ import { keptProjectionsFor, projectionsChanged } from "../services/projection";
 import { staleDecision } from "../services/versions";
 import { uploadQuota } from "../services/uploadQuota";
 import { sameId, sqlSameId } from "../services/ids";
-import { applyPlacement, companyRenamed, inTransaction, linkTypedStudents, lockTraineesOfCompany, moveSupervisorsTrainees, PlacementError } from "../services/placementService";
+import { applyPlacement, companyRenamed, inTransaction, linkTypedStudents, lockTraineesOfCompany, moveSupervisorsTrainees, PlacementError, typedCompanyProblem } from "../services/placementService";
 import { markActed } from "../services/notificationKinds";
 import { currentScope, scopeCondition } from "../services/coordinatorScope";
-import { blockScopeSql, companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
+import { blockScopeSql, companyScopeSql, placementInScope, seesEveryone, sharedRecordsScope, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
 import { isSemester } from "../services/semesters";
 import { companyProfileColumns, companyProfileSet, readCompanyProfile } from "../services/companyProfile";
 import { FACT_COLUMNS, signingBlockers, signingRefusal, type SupervisorFacts } from "../services/profileCompleteness";
@@ -75,7 +75,7 @@ export type ExtensionDependencies = {
   requireStaff: express.RequestHandler;
   requireOffice: express.RequestHandler;
   createNotification: (notification: NotificationInput) => Promise<void>;
-  notifyCoordinators: (notification: {
+  notifyCoordinators: (about: CoordinatorAudience, notification: {
     title: string;
     message: string;
     type?: string;
@@ -926,9 +926,12 @@ export function registerExtensionRoutes(
     const dryRun = req.body?.dry_run === true;
     const seenIds = new Set<string>();
     const seenEmails = new Set<string>();
-    // Only an active supervisor can be given interns.
+    // Only an active supervisor inside the coordinator's scope can be given interns (one outside
+    // answers as one that does not exist: Plan B final review I4).
+    const supervisorsInScope = supervisorScopeSql(currentScope(), "sup", 0);
     const supervisors = await pool.query<{ supervisor_id: string; name: string }>(
-      `SELECT supervisor_id, name FROM supervisors WHERE is_active = TRUE`
+      `SELECT sup.supervisor_id, sup.name FROM supervisors sup WHERE sup.is_active = TRUE AND ${supervisorsInScope.sql}`,
+      supervisorsInScope.values
     );
     const knownSupervisors = new Map(
       supervisors.rows.map((row) => [row.supervisor_id, row.name])
@@ -981,6 +984,16 @@ export function registerExtensionRoutes(
       });
       if ("problem" in placement) {
         fail(placement.problem);
+        continue;
+      }
+      // The trainee lands inside the coordinator's grant (final review I4), before anything is written.
+      if (!(await placementInScope(pool, currentScope(), { campusId, programId: placement.program_id, blockId: placement.block_id }))) {
+        fail(placement.program_id === null ? "Choose one of your programs." : "That program does not exist.");
+        continue;
+      }
+      const companyIssue = await typedCompanyProblem(pool, currentScope(), entry.company);
+      if (companyIssue) {
+        fail(companyIssue);
         continue;
       }
       const placementNote = placement.note ? ` ${placement.note}` : "";
@@ -1042,6 +1055,7 @@ export function registerExtensionRoutes(
             studentId,
             company: text(entry.company) || null,
             supervisorId: supervisorId || null,
+            visibleTo: currentScope(),
             actor: { id: String(coordinatorId ?? "") },
           });
         });
@@ -2767,12 +2781,13 @@ export function registerExtensionRoutes(
   ): Promise<{
     id: number;
     student_id: string | null;
+    reported_student_id: string | null;
     filed_by_supervisor_id: string | null;
     category: string;
   } | null> {
     if (!/^\d+$/.test(complaintId)) return null;
     const result = await pool.query(
-      `SELECT id, student_id, filed_by_supervisor_id, category
+      `SELECT id, student_id, reported_student_id, filed_by_supervisor_id, category
        FROM complaints WHERE id = $1`,
       [complaintId]
     );
@@ -2863,7 +2878,14 @@ export function registerExtensionRoutes(
               type: "info",
             });
           } else {
-            await notifyCoordinators({
+            // Plan B final review C1/I1: the coordinators of the trainee it is about or, naming none, of the supervisor who filed it.
+            const about = complaint.student_id ?? complaint.reported_student_id;
+            const audience: CoordinatorAudience | null = about
+              ? { studentId: String(about) }
+              : complaint.filed_by_supervisor_id
+                ? { supervisorId: String(complaint.filed_by_supervisor_id) }
+                : null;
+            if (audience) await notifyCoordinators(audience, {
               entity: { type: "complaint", id: complaint?.id },
               title: "Reply on a concern",
               message: `${author.rows[0]?.name || "The filer"} replied about a ${complaint.category} concern.`,
@@ -3497,7 +3519,7 @@ export function registerExtensionRoutes(
           return res.status(409).json({ message: "You have already asked for a completion review." });
         }
         await quietly("COMPLETION REQUEST NOTIFICATION ERROR", () =>
-          notifyCoordinators({
+          notifyCoordinators({ studentId: String(auth.id) }, {
             entity: { type: "student", id: auth.id },
             title: "Completion review requested",
             message: `${checklist.name} has finished everything on their completion checklist and asks you to review their record.`,
@@ -3880,8 +3902,9 @@ export function registerExtensionRoutes(
     requireRole(["student", "supervisor", "coordinator"]),
     async (_req, res) => {
       try {
-        // can_edit: whether this account may revise the shared form (staff covering every campus).
-        return res.json({ form: await activeForm(), can_edit: seesEveryone(currentScope()) });
+        // can_edit: whether this account may revise the shared form (staff covering every campus; an
+        // office coordinator while no system-scope account is active: auth/scope.ts sharedRecordsScope).
+        return res.json({ form: await activeForm(), can_edit: seesEveryone(await sharedRecordsScope(pool, currentScope())) });
       } catch (error) {
         console.error("GET EVALUATION FORM ERROR:", error);
         return res.status(500).json({ message: "Failed to load the evaluation form." });
@@ -3891,9 +3914,10 @@ export function registerExtensionRoutes(
 
   // The one FM-13 form is shared by every campus, so only staff whose scope covers every campus
   // (the Director, or a system grant) may revise it: a campus coordinator is refused before the body is read.
+  // While no system-scope account is active, the office coordinator may (sharedRecordsScope; final review I2).
   app.put("/api/coordinator/evaluation-form", requireStaff, async (req, res) => {
     try {
-      if (!seesEveryone(currentScope())) {
+      if (!seesEveryone(await sharedRecordsScope(pool, currentScope()))) {
         return res.status(403).json({
           code: "FORM_IS_SHARED",
           message: "The final evaluation form is shared by every campus. Ask the OJT Director to change it.",
@@ -4095,7 +4119,7 @@ export function registerExtensionRoutes(
           type: "evaluation",
         });
         if (isNew) {
-          await notifyCoordinators({
+          await notifyCoordinators({ studentId: id }, {
             entity: { type: "student", id },
             link: `/coordinator/students/${encodeURIComponent(id)}`,
             title: "Final evaluation submitted",

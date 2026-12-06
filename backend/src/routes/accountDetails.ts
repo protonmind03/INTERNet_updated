@@ -1,7 +1,7 @@
 import type express from "express";
 import type { Pool } from "pg";
 import { CONCERN_OLD_AFTER_DAYS } from "../services/kpiDefinitions";
-import { currentScope, traineeScopeSql } from "../auth/scope";
+import { concernScopeCondition, currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
 import { holdingText, placeSupervisor } from "../services/departments";
 import { companyProfileColumns } from "../services/companyProfile";
@@ -336,7 +336,8 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
    */
   app.get("/api/coordinator/resolution/count", requireCoordinator, async (_req, res) => {
     try {
-      // Phase 1.6: a scoped coordinator counts only their students' (one pair of values serves both).
+      // Phase 1.6: a scoped coordinator counts only their students' (one set of values serves both: a
+      // concern's condition, concernScopeSql, takes the trainee clause's values, final review I1).
       const inScope = scopeCondition("concerning.student_id", 1);
       const scoped = (studentColumn: string) =>
         inScope.sql
@@ -345,7 +346,7 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
       const result = await pool.query<{ concerns: number; appeals: number }>(
         `SELECT
            (SELECT COUNT(*)::int FROM complaints c
-            WHERE status NOT IN ('Resolved', 'Dismissed') AND created_at < NOW() - make_interval(days => $1)${scoped("COALESCE(c.student_id, c.reported_student_id)")}) AS concerns,
+            WHERE status NOT IN ('Resolved', 'Dismissed') AND created_at < NOW() - make_interval(days => $1)${concernScopeCondition("c", 1).sql}) AS concerns,
            (SELECT COUNT(*)::int FROM attendance_appeals p
             WHERE status = 'open' AND created_at < NOW() - make_interval(days => $1)${scoped("p.student_id")}) AS appeals`,
         [CONCERN_OLD_AFTER_DAYS, ...inScope.values]

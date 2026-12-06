@@ -91,6 +91,18 @@ async function world() {
     return { id, token: (await login("coordinator", email, PASSWORD)).token };
   };
   const coordinators = { sc: await coordinator("SC", sc), in: await coordinator("IN", inn) };
+  // An active system-scope account, so the campus coordinators are not the office's
+  // (an office coordinator may revise every-program requirements while none is active).
+  await sql(
+    `INSERT INTO coordinators (coordinator_id, email, password, name, department, is_active, must_change_password)
+     VALUES ($1, $2, $3, $4, 'B-FX', TRUE, FALSE)`,
+    [`${P}C-SYS`, `${P.toLowerCase()}c-sys@internet.test`, hash, `${P}Coordinator SYS`]
+  );
+  await sql(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason)
+     VALUES ('faculty', $1, 'coordinator', 'system', NULL, 'B-FX home test', 'test fixture')`,
+    [`${P}C-SYS`]
+  );
 
   const company = await one(`INSERT INTO companies (name, address, is_active) VALUES ($1, 'B-FX Street, San Carlos', TRUE) RETURNING id, name`, [`${P}Co SC`]);
   await sql(`DELETE FROM company_campuses WHERE company_id = $1`, [company.id]);
@@ -302,7 +314,7 @@ test("the Director reviews the grants a page at a time, newest first", async () 
     const times = all.body.grants.map((grant) => Date.parse(grant.granted_at));
     assert.deepEqual(times, [...times].sort((a, b) => b - a), "newest first");
     const mine = all.body.grants.filter((grant) => grant.account_id.startsWith(P));
-    assert.equal(mine.length, 2);
+    assert.equal(mine.length, 3, "the two campus coordinators and the system one");
     assert.ok(mine.every((grant) => grant.scope_name && grant.account_name), "who and where, in words");
 
     assert.equal((await app.request("GET", "/api/director/grants?limit=0")).status, 400);

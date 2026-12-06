@@ -17,6 +17,7 @@ import {
   readMonth,
   readNarrativeText,
 } from "../services/traineeRecord";
+import type { CoordinatorAudience } from "../auth/grants";
 
 /*
 |--------------------------------------------------------------------------
@@ -57,7 +58,7 @@ type Dependencies = {
   pool: Pool;
   requireRole: (roles: Role | Role[]) => express.RequestHandler;
   /** Tells every active coordinator (server.ts); never throws. */
-  notifyCoordinators?: (notification: { title: string; message: string; type?: string; link?: string; entity?: { type: string; id: string | number | null | undefined } }) => Promise<void>;
+  notifyCoordinators?: (about: CoordinatorAudience, notification: { title: string; message: string; type?: string; link?: string; entity?: { type: string; id: string | number | null | undefined } }) => Promise<void>;
 };
 
 const ENTRY_COLUMNS = `e.id::int AS id, e.report_id::int AS report_id, TO_CHAR(e.happened_at, 'HH24:MI') AS happened_at,
@@ -136,7 +137,7 @@ export function registerTraineeRecordRoutes(app: express.Express, deps: Dependen
       // change1108: the first time it is sent, the coordinators hear of it, with the way to the student's reports.
       if (form.submit && !before.rows[0]?.submitted_at && saved.rows[0]?.submitted_at && notifyCoordinators) {
         const who = await pool.query<{ name: string }>(`SELECT name FROM students WHERE student_id = $1`, [studentId]);
-        await notifyCoordinators({
+        await notifyCoordinators({ studentId }, {
           title: "Student feedback form sent",
           message: `${who.rows[0]?.name ?? studentId} sent their Student Intern's Feedback Form (FM-AA-INT-20).`,
           type: "info",

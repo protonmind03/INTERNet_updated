@@ -33,10 +33,14 @@ import { stripImageMetadata } from "./services/imageMetadata";
 import { requireCorsOrigins } from "./services/corsOrigins";
 import { NOTIFICATION_COLUMN, type AccountRole } from "./services/accountRoles";
 import {
+  concernScopeCondition,
   currentScope,
   outsideScopeAnswer,
+  placementInScope,
   resolveScope,
   scopeCondition,
+  sharedRecordsScope,
+  supervisorInScope,
   supervisorScopeSql,
   tokenRoles,
   traineeInScope,
@@ -47,13 +51,13 @@ import { registerClearanceRoutes } from "./routes/clearance";
 import { profileView, readOwnProfile, registerSupervisorProfileRoutes, saveOwnProfile } from "./routes/supervisorProfile";
 import { suspendedMayWrite } from "./services/profileCompleteness";
 import { registerRoleRoutes, signInRole } from "./routes/roles";
-import { coordinatorCoversStudentSql, liveCoordinatorSql } from "./auth/grants";
+import { coordinatorAudienceSql, coordinatorCoversStudentSql, coordinatorCoversSupervisorSql, type CoordinatorAudience } from "./auth/grants";
 import { registerInstructorRoutes } from "./routes/instructor";
 import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
-import { applyPlacement, inTransaction, PlacementError } from "./services/placementService";
+import { applyPlacement, inTransaction, PlacementError, typedCompanyProblem } from "./services/placementService";
 import { registerHteRoutes } from "./routes/htes";
 import { hoursSql } from "./services/creditedHours";
 import { registerOvertimeRoutes } from "./routes/overtime";
@@ -1563,7 +1567,7 @@ async function syncCompletion(studentId: string): Promise<void> {
         message: `You have completed your ${student.required_hours} required hours. Make sure your documents and tasks are also complete.`,
         type: "attendance",
       });
-      await notifyCoordinators({
+      await notifyCoordinators({ studentId }, {
         title: "Student completed required hours",
         message: `${student.name} has completed their ${student.required_hours} required OJT hours.`,
         type: "attendance",
@@ -1602,17 +1606,26 @@ async function cutOffAccount(
   }
 }
 
-/** Sends the same notification to every active coordinator. */
-async function notifyCoordinators(notification: {
-  title: string;
-  message: string;
-  type?: string;
-  link?: string;
-  entity?: NotificationEntity;
-}): Promise<void> {
+/**
+ * Sends one notification to the active coordinators whose grant covers what
+ * it is about (a trainee, or a supervisor when it names no trainee): never
+ * to every coordinator on every campus (Plan B final review C1).
+ */
+async function notifyCoordinators(
+  about: CoordinatorAudience,
+  notification: {
+    title: string;
+    message: string;
+    type?: string;
+    link?: string;
+    entity?: NotificationEntity;
+  }
+): Promise<void> {
   try {
+    const audience = coordinatorAudienceSql("c.coordinator_id", about);
     const coordinators = await pool.query<{ coordinator_id: string }>(
-      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}`
+      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${audience.sql}`,
+      [audience.value]
     );
     await Promise.all(
       coordinators.rows.map((row) =>
@@ -5271,7 +5284,7 @@ app.patch(
 
       // A rejected log is a discrepancy the coordinator is expected to follow.
       if (status === "Rejected" && auth?.role === "supervisor") {
-        await notifyCoordinators({
+        await notifyCoordinators({ studentId: String(result.rows[0].student_id) }, {
           entity: { type: "attendance", id: result.rows[0]?.id },
           title: "Attendance log rejected",
           message: `A supervisor rejected a student's attendance for ${result.rows[0].date}.${
@@ -5710,20 +5723,11 @@ app.post(
       complaintSaved = true;
 
       // Plan B Task 10: only the coordinators whose grant covers this trainee (not every campus's).
-      const coordinators = await pool.query(
-        `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${coordinatorCoversStudentSql("c.coordinator_id", "$1")}`,
-        [auth.id]
-      );
-      await Promise.all(
-        coordinators.rows.map((coordinator) =>
-          createNotification({
-            coordinatorId: String(coordinator.coordinator_id),
-            title: "New concern filed",
-            message: `A student reported a ${category.trim()} concern for coordinator review.`,
-            type: "warning",
-          })
-        )
-      );
+      await notifyCoordinators({ studentId: String(auth.id) }, {
+        title: "New concern filed",
+        message: `A student reported a ${category.trim()} concern for coordinator review.`,
+        type: "warning",
+      });
 
       return res.status(201).json({
         message:
@@ -6586,8 +6590,10 @@ async function notifySupervisorAssignment(
 
 /**
  * Why a student cannot be given this supervisor, or null when they can.
- * A deactivated supervisor is refused, except when they are already the
- * student's supervisor (so an unrelated edit does not fail).
+ * A supervisor outside the acting coordinator's scope is refused as one
+ * that does not exist (Plan B final review I4). A deactivated supervisor is
+ * refused. Either is allowed when they are already the student's supervisor
+ * (so an unrelated edit does not fail).
  */
 async function supervisorProblem(
   supervisorId: unknown,
@@ -6595,12 +6601,6 @@ async function supervisorProblem(
 ): Promise<string | null> {
   const id = cleanId(supervisorId);
   if (!id) return null;
-  const result = await pool.query<{ is_active: boolean }>(
-    `SELECT is_active FROM supervisors WHERE supervisor_id = $1`,
-    [id]
-  );
-  if (result.rows.length === 0) return "Selected supervisor does not exist.";
-  if (result.rows[0].is_active) return null;
   if (currentStudentId) {
     const current = await pool.query(
       `SELECT 1 FROM students WHERE student_id = $1 AND supervisor_id = $2`,
@@ -6608,7 +6608,29 @@ async function supervisorProblem(
     );
     if (current.rows.length > 0) return null;
   }
+  const result = await pool.query<{ is_active: boolean }>(
+    `SELECT is_active FROM supervisors WHERE supervisor_id = $1`,
+    [id]
+  );
+  if (result.rows.length === 0 || !(await supervisorInScope(pool, currentScope(), id))) {
+    return "Selected supervisor does not exist.";
+  }
+  if (result.rows[0].is_active) return null;
   return "That supervisor's account is deactivated. Choose an active supervisor.";
+}
+
+/**
+ * Why a coordinator may not place a trainee here, or null: the trainee must
+ * land inside their grant (auth/scope.ts placementInScope), checked before
+ * anything is written. A program outside is answered as one that does not
+ * exist, the words resolvePlacement uses (Plan B final review I4).
+ */
+async function placementProblem(
+  campusId: number | null | undefined,
+  placement: { program_id: number | null; block_id: number | null }
+): Promise<string | null> {
+  if (await placementInScope(pool, currentScope(), { campusId, programId: placement.program_id, blockId: placement.block_id })) return null;
+  return placement.program_id === null ? "Choose one of your programs." : "That program does not exist.";
 }
 
 app.post(
@@ -6660,6 +6682,8 @@ app.post(
       if ("problem" in placement) {
         return res.status(400).json({ message: placement.problem });
       }
+      const outsideGrant = (await placementProblem(campusId, placement)) ?? (await typedCompanyProblem(pool, currentScope(), company));
+      if (outsideGrant) return res.status(400).json({ message: outsideGrant });
 
       const hashed = await hashPassword(password);
 
@@ -6694,6 +6718,7 @@ app.post(
           studentId: student_id,
           company: typeof company === "string" ? company : null,
           supervisorId: supervisor_id || null,
+          visibleTo: currentScope(),
           actor,
         });
         return (
@@ -6796,6 +6821,14 @@ app.put(
       if (placement && "problem" in placement) {
         return res.status(400).json({ message: placement.problem });
       }
+      if (placement) {
+        const outsideGrant = await placementProblem(studentCampus, placement);
+        if (outsideGrant) return res.status(400).json({ message: outsideGrant });
+      }
+      if (sent("company")) {
+        const companyIssue = await typedCompanyProblem(pool, currentScope(), company);
+        if (companyIssue) return res.status(400).json({ message: companyIssue });
+      }
 
       // Plan B Task 8: the department where the trainee is placed (PR-042), one of the company's.
       const departmentSent = sent("department_id");
@@ -6844,6 +6877,7 @@ app.put(
           // Only reassign (or unassign) when the request names a supervisor field.
           supervisorId: sent("supervisor_id") ? cleanId(supervisor_id) || null : undefined,
           departmentId,
+          visibleTo: currentScope(),
           actor,
         });
         return (
@@ -7026,7 +7060,7 @@ app.get(
       const pattern = `%${query}%`;
       // Phase 1.6: a scoped coordinator finds only their students and their concerns.
       const studentsInScope = scopeCondition("student_id", 1);
-      const concernsInScope = scopeCondition("concerning.student_id", 1);
+      const concernsInScope = concernScopeCondition("c", 1);
       const supervisorsInScope = supervisorScopeSql(currentScope(), "sup", 1);
       const [students, supervisors, complaints] = await Promise.all([
         pool.query(
@@ -7065,7 +7099,7 @@ app.get(
              OR company_name ILIKE $1
              OR supervisor_name ILIKE $1
              OR created_at::text ILIKE $1)
-             AND (${concernsInScope.sql ? `EXISTS (SELECT 1 FROM (SELECT COALESCE(c.student_id, c.reported_student_id) AS student_id) concerning WHERE TRUE${concernsInScope.sql})` : "TRUE"})
+             ${concernsInScope.sql}
            ORDER BY created_at DESC
            LIMIT 5`,
           [pattern, ...concernsInScope.values]
@@ -7745,8 +7779,8 @@ app.get(
     try {
       const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
       if (query.length > 100) return res.status(400).json({ message: "Search query must be 100 characters or fewer." });
-      // Phase 1.6: a scoped coordinator counts only their students' concerns.
-      const inScope = scopeCondition("concerning.student_id", 1);
+      // Phase 1.6: a scoped coordinator counts only their concerns (auth/scope.ts concernScopeSql: about their students, or naming none, filed by a supervisor they see).
+      const inScope = concernScopeCondition("c", 1);
       const result = await pool.query<{ status: string; count: number }>(
         `
         SELECT c.status, COUNT(*)::int AS count
@@ -7763,7 +7797,7 @@ app.get(
             OR COALESCE(c.supervisor_name, '') ILIKE $1
             OR COALESCE(s.name, sup.name, '') ILIKE $1
             OR c.created_at::text ILIKE $1)
-          AND (${inScope.sql ? `EXISTS (SELECT 1 FROM (SELECT COALESCE(c.student_id, c.reported_student_id) AS student_id) concerning WHERE TRUE${inScope.sql})` : "TRUE"})
+          ${inScope.sql}
         GROUP BY c.status
         `,
         [query ? `%${query}%` : null, ...inScope.values]
@@ -7795,8 +7829,8 @@ app.get(
         });
       }
 
-      // Phase 1.6: a scoped coordinator sees only their students' concerns.
-      const inScope = scopeCondition("concerning.student_id", 2);
+      // Phase 1.6: a scoped coordinator sees only their concerns (auth/scope.ts concernScopeSql: about their students, or naming none, filed by a supervisor they see).
+      const inScope = concernScopeCondition("c", 2);
       const result = await listQuery(req, { order: "created_at DESC, id DESC", date: "created_at" },
         `
         SELECT
@@ -7821,7 +7855,7 @@ app.get(
             OR COALESCE(c.supervisor_name, '') ILIKE $2
             OR COALESCE(s.name, sup.name, '') ILIKE $2
             OR c.created_at::text ILIKE $2)
-          AND (${inScope.sql ? `EXISTS (SELECT 1 FROM (SELECT COALESCE(c.student_id, c.reported_student_id) AS student_id) concerning WHERE TRUE${inScope.sql})` : "TRUE"})
+          ${inScope.sql}
         ORDER BY c.created_at DESC
         `,
         [status || null, query ? `%${query}%` : null, ...inScope.values]
@@ -8727,7 +8761,7 @@ app.post(
         type: "evaluation",
       });
     } else {
-      await notifyCoordinators({
+      await notifyCoordinators({ studentId: String(student_id) }, {
         title: "New company feedback",
         message: `${evaluator.rows[0]?.name || "A student"} rated their training experience ${rating} out of 5.`,
         type: "evaluation",
@@ -8927,15 +8961,17 @@ app.get(
       return res.status(404).json({ message: "Student not found." });
     }
 
-    // Who runs the programme for this student: the coordinator they are
-    // assigned to or, for the many students assigned to none, the active
-    // coordinator who has been one longest.
+    // Who runs the programme for this student: of the active coordinators
+    // whose grant covers them, the one they are assigned to or, for the many
+    // students assigned to none, the one who has been a coordinator longest.
+    // Never a coordinator of another campus or program (Plan B final review C1):
+    // with none covering them, no card.
     const coordinator = await pool.query(
       `
       SELECT c.coordinator_id, c.name, c.email, c.department, c.position, c.office_hours,
              CASE WHEN c.show_mobile THEN c.mobile_number END AS mobile
       FROM coordinators c
-      WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}
+      WHERE c.is_active = TRUE AND ${coordinatorCoversStudentSql("c.coordinator_id", "$1")}
       ORDER BY (c.coordinator_id::text = (
                  SELECT coordinator_id::text FROM students WHERE student_id = $1
                )) DESC NULLS LAST,
@@ -9238,16 +9274,19 @@ app.get(
 
     // Who to write to about the programme. A supervisor is not assigned to
     // a coordinator, so it is the active coordinator who has been one
-    // longest: the same person a student with no coordinator is shown.
+    // longest, of those whose grant sees this supervisor (their company's
+    // campus, or an intern inside the grant); never one of another campus
+    // (Plan B final review C1). With none, no card.
     const coordinator = await pool.query(
       `
       SELECT c.coordinator_id, c.name, c.email, c.department, c.position, c.office_hours,
              CASE WHEN c.show_mobile THEN c.mobile_number END AS mobile
       FROM coordinators c
-      WHERE c.is_active = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}
+      WHERE c.is_active = TRUE AND ${coordinatorCoversSupervisorSql("c.coordinator_id", "$1")}
       ORDER BY c.created_at ASC NULLS LAST, c.coordinator_id ASC
       LIMIT 1
-      `
+      `,
+      [supervisorId]
     );
 
     // Plan B Task 7: the departments of their own company, for the choice on the profile.
@@ -9900,22 +9939,14 @@ app.post(
       ]
     );
     complaintSaved = true;
-    // Plan B Task 10: the coordinators who see it on their Concerns page: those whose
-    // grant covers the intern it is about; with no intern named, a system grant only.
-    const coordinators = await pool.query(
-      `SELECT coordinator_id FROM coordinators c WHERE c.is_active = TRUE AND ${coordinatorCoversStudentSql("c.coordinator_id", "$1")}`,
-      [reportedStudentId]
-    );
-    await Promise.all(
-      coordinators.rows.map((coordinator) =>
-        createNotification({
-          coordinatorId: String(coordinator.coordinator_id),
-          title: "New concern filed",
-          message: `A supervisor reported a ${String(category).trim()} concern for coordinator review.`,
-          type: "warning",
-        })
-      )
-    );
+    // The coordinators who see it on their Concerns page: those whose grant covers
+    // the intern it is about; with no intern named, those who see the supervisor
+    // (Plan B final review I1: before, a system grant only).
+    await notifyCoordinators(reportedStudentId ? { studentId: reportedStudentId } : { supervisorId: String(auth.id) }, {
+      title: "New concern filed",
+      message: `A supervisor reported a ${String(category).trim()} concern for coordinator review.`,
+      type: "warning",
+    });
 
     return res.status(201).json({
       message: "Concern sent.",
@@ -10129,7 +10160,10 @@ app.put(
   "/api/coordinator/requirements/:id",
   requireCoordinator,
   async (req, res) => {
-    const access = await requirementAccess(pool, currentScope(), req.params.id).catch(() => null);
+    // An office coordinator may change one asked of every program while no system-scope account is active (final review I2).
+    const access = await sharedRecordsScope(pool, currentScope())
+      .then((scope) => requirementAccess(pool, scope, req.params.id))
+      .catch(() => null);
     if (!access) return res.status(500).json({ message: "Failed to update requirement." });
     if (!access.ok) return res.status(access.status).json({ message: access.message });
     const { name, description, sortOrder, isActive } = readRequirementInput(
@@ -10438,7 +10472,7 @@ app.post(
       }
 
       if (coordinatorReviewsIt) {
-        await notifyCoordinators({
+        await notifyCoordinators({ studentId: String(auth.id) }, {
           title: "Document submitted for review",
           message: `A student uploaded ${docType} (${path.basename(req.file.originalname)}), which the coordinator reviews.`,
           type: "document",
@@ -10880,6 +10914,8 @@ app.get(
         scopeForUploads.sql
           ? ` AND EXISTS (SELECT 1 FROM (SELECT ${studentColumn} AS student_id) concerning WHERE TRUE${scopeForUploads.sql})`
           : "";
+      // A concern's evidence: the concern inside the scope (concernScopeSql), the same values.
+      const concernUploadScope = concernScopeCondition("c", 3).sql;
       const result = await pool.query(
         `
         SELECT
@@ -10925,7 +10961,7 @@ app.get(
               FROM complaints c
               WHERE c.evidence_url = $2
                 AND (
-                  ($1 = 'coordinator'${uploadScope("COALESCE(c.student_id, c.reported_student_id)")})
+                  ($1 = 'coordinator'${concernUploadScope})
                   OR
                   ($1 = 'student' AND c.student_id = $3)
                   OR ($1 = 'supervisor' AND c.filed_by_supervisor_id = $3)

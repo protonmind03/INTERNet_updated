@@ -19,7 +19,8 @@ import { ROUTE_PERMISSIONS } from "../auth/permissions";
 //       overtime_requests; matched after FROM/JOIN/UPDATE/INTO, with the
 //       attendance_* / *_appeals style tables included), it must be scoped:
 //         - it calls traineeScopeSql( assertTraineeInScope( companyScopeSql(
-//           supervisorScopeSql( blockScopeSql( scopeCondition( or one of the
+//           supervisorScopeSql( blockScopeSql( scopeCondition( concernScopeSql(
+//           concernScopeCondition( or one of the
 //           studentScope filters (filterConditions( filterOfStudent(
 //           bindFilters( readStudentFilters( scopeForFilters( currentScope(),
 //         - or the route has a "// scope: <reason>" comment (on the three
@@ -78,7 +79,7 @@ const GUARDED = [
 ];
 const readsGuarded = new RegExp(String.raw`\b(?:FROM|JOIN|UPDATE|INTO)\s+(?:public\.)?(?:${GUARDED.join("|")})\b`, "i");
 const HELPERS =
-  /\b(?:traineeScopeSql|assertTraineeInScope|companyScopeSql|supervisorScopeSql|blockScopeSql|scopeCondition|filterConditions|filterOfStudent|bindFilters|readStudentFilters|scopeForFilters|currentScope)\(/;
+  /\b(?:traineeScopeSql|assertTraineeInScope|companyScopeSql|supervisorScopeSql|blockScopeSql|scopeCondition|concernScopeSql|concernScopeCondition|filterConditions|filterOfStudent|bindFilters|readStudentFilters|scopeForFilters|currentScope)\(/;
 const SCOPE_COMMENT = /\/\/\s*scope:\s*\S/;
 
 export type Route = { method: string; path: string; where: string; handler: string; before: string; head: string };

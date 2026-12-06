@@ -6,6 +6,7 @@ import { readReleaseDay, scheduledLater } from "../services/taskRelease";
 import { deleteKeeping } from "../services/removedRecords";
 import { sqlSameId } from "../services/ids";
 import { coordinatorReviews } from "../services/deliverables";
+import type { CoordinatorAudience } from "../auth/grants";
 
 /*
 |--------------------------------------------------------------------------
@@ -46,7 +47,7 @@ type Dependencies = {
     link?: string;
     entity?: { type: string; id: string | number | null | undefined };
   }) => Promise<void>;
-  notifyCoordinators: (notification: {
+  notifyCoordinators: (about: CoordinatorAudience, notification: {
     title: string;
     message: string;
     type?: string;
@@ -570,7 +571,7 @@ export function registerSupervisorDeskRoutes(app: express.Express, deps: Depende
       const id = encodeURIComponent(student.student_id);
       await quietly("STUDENT NOTE NOTIFICATION ERROR", async () => {
         if (auth.role === "supervisor") {
-          await notifyCoordinators({
+          await notifyCoordinators({ studentId: String(student.student_id) }, {
             title: "Note from a supervisor",
             message: `${authorName} wrote about ${student.name}: ${preview}`,
             type: "info",
