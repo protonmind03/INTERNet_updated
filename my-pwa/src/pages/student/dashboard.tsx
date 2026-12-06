@@ -10,6 +10,7 @@ import { daysUntil, formatDate, formatHours, greetingFor, firstNameOf } from "..
 import { useHolidays } from "../../lib/useHolidays";
 import { useLaunchReady } from "../../lib/launch";
 import { savedFetch } from "../../lib/offlineStore";
+import { placementStatusWords } from "../../lib/placement";
 import { formatPhDay, phToday } from "../../lib/phTime";
 import { useAccount } from "../../lib/session";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -274,18 +275,8 @@ function DashboardPage() {
 
 /* ---------- Where they are placed (Plan B Task 10) ---------- */
 
-/** The deployment's status, in the trainee's words. */
-const PLACEMENT_STATUS: Record<string, string> = {
-  seeking: "Not deployed yet",
-  deployed: "Deployed",
-  on_leave: "On leave",
-  completed: "Completed",
-  dropped: "Dropped",
-  terminated: "Ended by the company",
-};
-
 function PlacementStrip({ placement }: { placement: Placement }) {
-  const status = PLACEMENT_STATUS[placement.status] ?? placement.status;
+  const status = placementStatusWords(placement.status);
   return (
     <Card className="px-4 py-3">
       <section aria-labelledby="placement-title" className="flex items-start gap-3">

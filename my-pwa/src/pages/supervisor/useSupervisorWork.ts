@@ -42,6 +42,9 @@ export type Intern = {
   major?: string | null;
   org_mark_key?: string | null;
   org_name?: string | null;
+  /** Plan B Task 10: the open deployment's status, and its department (null while "Unassigned" or with no deployment). */
+  deployment_status?: string | null;
+  department?: string | null;
 };
 
 import type { StepVerifications } from "../../components/StepMarks";

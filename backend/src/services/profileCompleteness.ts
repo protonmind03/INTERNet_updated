@@ -41,30 +41,34 @@ export type SupervisorFacts = {
 export const FACT_COLUMNS =
   "name, email, company, company_id, privacy_consent_version, can_sign, authority_ref, valid_id_checked_on, orientation_on, moa_reference, verification_status, job_title, esignature_path";
 
-export type Missing = { field: string; label: string; blocks: string[] };
+/** Who fills a field: the supervisor on their own profile, or the coordinator (Plan B Task 10, fix round 1). */
+export type FilledBy = "you" | "coordinator";
+export type Missing = { field: string; label: string; blocks: string[]; by: FilledBy };
 
 const filled = (value: unknown) => (typeof value === "string" ? value.trim() !== "" : value !== null && value !== undefined);
 
-const CHECKS: Array<{ field: string; label: string; blocks: string[]; ok: (s: SupervisorFacts) => boolean }> = [
-  { field: "name", label: "Full name", blocks: ["registration"], ok: (s) => filled(s.name) },
-  { field: "email", label: "Official email", blocks: ["registration"], ok: (s) => filled(s.email) },
-  { field: "company", label: "Company", blocks: ["registration"], ok: (s) => filled(s.company) || filled(s.company_id) },
+const CHECKS: Array<{ field: string; label: string; blocks: string[]; by: FilledBy; ok: (s: SupervisorFacts) => boolean }> = [
+  { field: "name", by: "you", label: "Full name", blocks: ["registration"], ok: (s) => filled(s.name) },
+  { field: "email", by: "you", label: "Official email", blocks: ["registration"], ok: (s) => filled(s.email) },
+  { field: "company", by: "coordinator", label: "Company", blocks: ["registration"], ok: (s) => filled(s.company) || filled(s.company_id) },
   {
     field: "privacy_consent",
+    by: "you",
     label: "Privacy consent",
     blocks: ["everything"],
     ok: (s) => s.privacy_consent_version === PRIVACY_NOTICE.version,
   },
   {
     field: "signing_authority",
+    by: "coordinator",
     label: "Signing authority",
     blocks: ["dtr_certification", "fm13"],
     ok: (s) => s.can_sign === true && filled(s.authority_ref),
   },
-  { field: "valid_id", label: "Valid ID seen", blocks: ["verification"], ok: (s) => filled(s.valid_id_checked_on) },
-  { field: "orientation", label: "Orientation date", blocks: [], ok: (s) => filled(s.orientation_on) },
-  { field: "moa_reference", label: "MOA reference", blocks: [], ok: (s) => filled(s.moa_reference) },
-  { field: "verification", label: "Verified by the coordinator", blocks: [], ok: (s) => s.verification_status === "verified" },
+  { field: "valid_id", by: "coordinator", label: "Valid ID seen", blocks: ["verification"], ok: (s) => filled(s.valid_id_checked_on) },
+  { field: "orientation", by: "coordinator", label: "Orientation date", blocks: [], ok: (s) => filled(s.orientation_on) },
+  { field: "moa_reference", by: "coordinator", label: "MOA reference", blocks: [], ok: (s) => filled(s.moa_reference) },
+  { field: "verification", by: "coordinator", label: "Verified by the coordinator", blocks: [], ok: (s) => s.verification_status === "verified" },
 ];
 
 /**
@@ -77,7 +81,7 @@ export function completeness(supervisor: SupervisorFacts): { percent: number; mi
   for (const check of CHECKS) {
     if (check.ok(supervisor)) continue;
     const blocks = check.field === "verification" && supervisor.verification_status === "suspended" ? ["approvals"] : check.blocks;
-    missing.push({ field: check.field, label: check.label, blocks: [...blocks] });
+    missing.push({ field: check.field, label: check.label, blocks: [...blocks], by: check.by });
   }
   return { percent: Math.round(((CHECKS.length - missing.length) / CHECKS.length) * 100), missing };
 }

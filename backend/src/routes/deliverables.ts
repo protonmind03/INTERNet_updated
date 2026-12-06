@@ -2,6 +2,8 @@ import type express from "express";
 import type { Pool } from "pg";
 import { appliesTo, dueOn, dueText, oneOff, readDeliverable } from "../services/deliverables";
 import { sameId } from "../services/ids";
+import { currentScope } from "../auth/scope";
+import { defaultTargets, requirementAccess, targetsInScope } from "../services/requirementScope";
 
 /*
 |--------------------------------------------------------------------------
@@ -31,9 +33,12 @@ type Dependencies = {
 export function registerDeliverableRoutes(app: express.Express, deps: Dependencies): void {
   const { pool, requireRole, requireCoordinator } = deps;
 
+  // scope: requirementAccess (services/requirementScope.ts) before the body: aimed only outside the grant 404, every program or beyond it 403 unless a system grant; the targets named must be inside the grant.
   app.put("/api/coordinator/requirements/:id/deliverable", requireCoordinator, async (req, res) => {
     try {
-      if (!/^[0-9]{1,9}$/.test(String(req.params.id))) return res.status(404).json({ message: "Requirement not found." });
+      const scope = currentScope();
+      const access = await requirementAccess(pool, scope, req.params.id);
+      if (!access.ok) return res.status(access.status).json({ message: access.message });
       const found = await pool.query<{ name: string; restricted: boolean }>(
         `SELECT name, restricted FROM ojt_requirements WHERE id = $1`,
         [req.params.id]
@@ -58,6 +63,18 @@ export function registerDeliverableRoutes(app: express.Express, deps: Dependenci
         known.rows[0].programs !== settings.applies_to.program_ids.length ||
         known.rows[0].blocks !== settings.applies_to.block_ids.length
       ) {
+        return res.status(400).json({ message: "One of those programs or blocks does not exist." });
+      }
+      // Plan B Task 10 fix round 1: staff who do not cover every campus name
+      // only programs and blocks inside their grant (one outside answers as one
+      // that does not exist), and "every program" means every one of theirs.
+      if (settings.applies_to.program_ids.length + settings.applies_to.block_ids.length === 0) {
+        const own = await defaultTargets(pool, scope);
+        if (own && own.program_ids.length + own.block_ids.length === 0) {
+          return res.status(403).json({ message: "You have no programs to set a requirement for." });
+        }
+        if (own) settings.applies_to = { ...settings.applies_to, ...own };
+      } else if (!(await targetsInScope(pool, scope, settings.applies_to))) {
         return res.status(400).json({ message: "One of those programs or blocks does not exist." });
       }
 

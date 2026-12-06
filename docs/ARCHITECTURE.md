@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-379 routes in 34 files; 77 services in use.
+379 routes in 34 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -120,6 +120,7 @@ flowchart LR
     services_projection["projection.ts"]
     services_psuMarks["psuMarks.ts"]
     services_removedRecords["removedRecords.ts"]
+    services_requirementScope["requirementScope.ts"]
     services_schedulePattern["schedulePattern.ts"]
     services_schedules["schedules.ts"]
     services_semesters["semesters.ts"]
@@ -195,6 +196,7 @@ flowchart LR
   routes_console --> services_uploadQuota
   routes_deliverables --> services_deliverables
   routes_deliverables --> services_ids
+  routes_deliverables --> services_requirementScope
   routes_departments --> services_departments
   routes_extensions --> services_academics
   routes_extensions --> services_auditScope
@@ -339,6 +341,7 @@ flowchart LR
   server --> services_problems
   server --> services_profileCompleteness
   server --> services_projection
+  server --> services_requirementScope
   server --> services_schedules
   server --> services_studentScope
   server --> services_supervisorDigest
@@ -418,6 +421,7 @@ flowchart LR
   services_projection --> services_insights
   services_projection --> services_phTime
   services_projection --> services_studentScope
+  services_requirementScope --> services_deliverables
   services_staffAccounts --> services_passwordHash
   services_staffAccounts --> services_staffIds
   services_supervisorDigest --> services_loopLock
@@ -507,6 +511,7 @@ flowchart LR
   services_privateFileStore -.-> ext_bucket
   services_problems -.-> ext_postgres
   services_projection -.-> ext_postgres
+  services_requirementScope -.-> ext_postgres
   services_staffAccounts -.-> ext_postgres
   services_staffIds -.-> ext_postgres
   services_supervisorDigest -.-> ext_postgres
@@ -594,7 +599,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `dayRules.ts` | `routes/offlineTimeIn.ts`, `server.ts` |
 | `db.ts` | `server.ts` |
 | `deadlineReminders.ts` | `server.ts` |
-| `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts` |
+| `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts`, `services/requirementScope.ts` |
 | `departments.ts` | `routes/accountDetails.ts`, `routes/departments.ts`, `routes/extensions.ts`, `server.ts` |
 | `deploymentClearance.ts` | `routes/clearance.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
 | `digests.ts` | `server.ts`, `services/insights.ts` |
@@ -637,6 +642,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `projection.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/projections.ts`, `server.ts`, `services/coordinatorHome.ts`, `services/deadlineReminders.ts` |
 | `psuMarks.ts` | `routes/academics.ts`, `routes/institution.ts` |
 | `removedRecords.ts` | `routes/extensions.ts`, `routes/supervisorDesk.ts` |
+| `requirementScope.ts` | `routes/deliverables.ts`, `server.ts` |
 | `schedulePattern.ts` | `services/insights.ts`, `services/kpis.ts`, `services/performance.ts` |
 | `schedules.ts` | `routes/programme.ts`, `server.ts` |
 | `semesters.ts` | `routes/extensions.ts`, `routes/semesters.ts` |

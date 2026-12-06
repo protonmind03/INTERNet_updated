@@ -52,6 +52,7 @@ async function removeOwnRows() {
   await sql(`DELETE FROM students WHERE student_id LIKE $1`, [like]);
   await sql(`DELETE FROM supervisors WHERE supervisor_id LIKE $1`, [like]);
   await sql(`DELETE FROM companies WHERE name LIKE $1`, [like]);
+  await sql(`DELETE FROM ojt_requirements WHERE name LIKE $1`, [like]);
   await sql(`DELETE FROM role_grants WHERE account_id LIKE $1`, [like]);
   await sql(`DELETE FROM coordinators WHERE coordinator_id LIKE $1`, [like]);
   await sql(`DELETE FROM directors WHERE director_id LIKE $1`, [like]);
@@ -112,9 +113,9 @@ async function world() {
     const id = `${P}T-${key}`;
     const email = `${id.toLowerCase()}@internet.test`;
     await sql(
-      `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, campus_id, program_id, required_hours)
-       VALUES ($1, $2, $3, $4, TRUE, FALSE, $5, $6, 486)`,
-      [id, email, hash, `${P}Trainee ${key}`, sc, programs.sc]
+      `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, campus_id, program_id, required_hours, supervisor_id)
+       VALUES ($1, $2, $3, $4, TRUE, FALSE, $5, $6, 486, $7)`,
+      [id, email, hash, `${P}Trainee ${key}`, sc, programs.sc, supervisors.sc.id]
     );
     await sql(
       `INSERT INTO deployments (student_id, company_id, department_id, supervisor_id, required_hours, status, created_by)
@@ -129,7 +130,7 @@ async function world() {
     deployed: await trainee("DEP", "deployed", String(frontOffice)),
   };
 
-  built = { sc, inn, programs, coordinators, company, supervisors, trainees };
+  built = { sc, inn, programs, coordinators, company, supervisors, trainees, hash };
   return built;
 }
 
@@ -398,4 +399,151 @@ test("the routes cleared from the scope allowlist answer inside the scope only",
   const requirements = await call(waiting.token, "GET", "/api/ojt-requirements");
   assert.equal(requirements.response.status, 200);
   assert.ok(requirements.body.requirements.every((item) => !("student_id" in item)), "requirements, never another trainee's row");
+});
+
+/*
+| Fix round 1 (review I1): the supervisor's home has their interns' placement,
+| and the profile nudge tells the supervisor's own gaps from the coordinator's.
+*/
+
+test("a supervisor's interns come with their department and deployment, Unassigned shown as no department", async () => {
+  const w = await world();
+  const own = await login("supervisor", w.supervisors.sc.email, PASSWORD);
+  const answer = await call(own.token, "GET", `/api/supervisor/${enc(w.supervisors.sc.id)}/interns`);
+  assert.equal(answer.response.status, 200, JSON.stringify(answer.body));
+  const intern = (id) => answer.body.interns.find((item) => item.student_id === id);
+  assert.equal(intern(w.trainees.waiting.id)?.department, null, "Unassigned is not a department");
+  assert.equal(intern(w.trainees.waiting.id)?.deployment_status, "seeking");
+  assert.equal(intern(w.trainees.deployed.id)?.department, `${P}Front Office`);
+  assert.equal(intern(w.trainees.deployed.id)?.deployment_status, "deployed");
+
+  const other = await login("supervisor", `${P.toLowerCase()}sup-scv@internet.test`, PASSWORD);
+  const theirs = await call(other.token, "GET", `/api/supervisor/${enc(w.supervisors.other.id)}/interns`);
+  assert.deepEqual(theirs.body.interns, [], "another supervisor's interns are never listed");
+});
+
+test("the profile's missing fields say who fills them: the supervisor or the coordinator", async () => {
+  const w = await world();
+  const own = await login("supervisor", w.supervisors.sc.email, PASSWORD);
+  const answer = await call(own.token, "GET", `/api/supervisors/${enc(w.supervisors.sc.id)}/profile`);
+  assert.equal(answer.response.status, 200, JSON.stringify(answer.body));
+  const by = Object.fromEntries(answer.body.completeness.missing.map((item) => [item.field, item.by]));
+  assert.equal(by.privacy_consent, "you");
+  for (const field of ["signing_authority", "valid_id", "moa_reference", "verification"]) {
+    assert.equal(by[field], "coordinator", `${field} is the coordinator's to record`);
+  }
+});
+
+/*
+| Fix round 1 (review I2): requirements inside the coordinator's grant.
+|   (a) a campus coordinator's new requirement is asked of their programs only
+|   (b) one aimed only outside the grant is not found (404), before the body is read
+|   (c) one asked of every program (or of programs outside the grant too) is
+|       changed only by staff who cover every campus (403)
+|   (d) a campus coordinator aims a requirement only at their own programs
+|       (an id outside the grant is refused as one that does not exist, 400)
+|   (e) only the trainees it is asked of are told, and their supervisors
+*/
+
+/** A trainee of this file on the IN campus, for the requirement tests only (removed after each). */
+async function infantaTrainee(w) {
+  const id = `${P}T-IN`;
+  await sql(
+    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, campus_id, program_id, required_hours)
+     VALUES ($1, $2, $3, $4, TRUE, FALSE, $5, $6, 486) ON CONFLICT (student_id) DO NOTHING`,
+    [id, `${id.toLowerCase()}@internet.test`, w.hash, `${P}Trainee IN`, w.inn, w.programs.in]
+  );
+  return id;
+}
+async function removeInfantaTrainee() {
+  await sql(`DELETE FROM notifications WHERE student_id = $1`, [`${P}T-IN`]);
+  await sql(`DELETE FROM students WHERE student_id = $1`, [`${P}T-IN`]);
+}
+async function requirement(name, programIds, active = true) {
+  return (
+    await one(
+      `INSERT INTO ojt_requirements (name, description, sort_order, is_active, applies_to)
+       VALUES ($1, 'B-FX', 950, $2, $3::jsonb) RETURNING id`,
+      [`${P}${name}`, active, JSON.stringify({ program_ids: programIds, block_ids: [] })]
+    )
+  ).id;
+}
+const toldAbout = async (name) =>
+  (await sql(`SELECT student_id, supervisor_id FROM notifications WHERE message LIKE $1`, [`%${name}%`])).map((row) => row.student_id || row.supervisor_id);
+
+test("(a)+(e) a campus coordinator's new requirement is asked of their programs only, and only those trainees are told", async () => {
+  const w = await world();
+  const infanta = await infantaTrainee(w);
+  try {
+    const name = `${P}Req made on SC`;
+    const made = await call(w.coordinators.sc.token, "POST", "/api/coordinator/requirements", { name, sort_order: 950 });
+    assert.equal(made.response.status, 201, JSON.stringify(made.body));
+    const saved = await one(`SELECT applies_to FROM ojt_requirements WHERE id = $1`, [made.body.requirement.id]);
+    const programs = saved.applies_to.program_ids ?? [];
+    assert.ok(programs.includes(w.programs.sc), "asked of the SC program");
+    assert.ok(!programs.includes(w.programs.in), "never of the IN program");
+    const campuses = await sql(`SELECT DISTINCT campus_id FROM programs WHERE id = ANY($1::int[])`, [programs]);
+    assert.deepEqual(campuses.map((row) => row.campus_id), [w.sc], "only programs on the coordinator's campus");
+
+    const told = await toldAbout(name);
+    assert.ok(told.includes(w.trainees.waiting.id) && told.includes(w.trainees.deployed.id), "the SC trainees are told");
+    assert.ok(told.includes(w.supervisors.sc.id), "their supervisor is told");
+    assert.ok(!told.includes(infanta), "the IN trainee is not told");
+    assert.ok(!told.includes(w.supervisors.other.id), "a supervisor with none of those trainees is not told");
+    assert.ok(told.every((id) => id.startsWith(P)), "no trainee of any other campus is told");
+  } finally {
+    await removeInfantaTrainee();
+  }
+});
+
+test("(b)+(e) a requirement aimed only at another campus is not found, before its body is read; its own coordinator tells only its trainees", async () => {
+  const w = await world();
+  const infanta = await infantaTrainee(w);
+  try {
+    const id = await requirement("Req of IN", [w.programs.in]);
+    const sc = w.coordinators.sc.token;
+    assert.equal((await call(sc, "PUT", `/api/coordinator/requirements/${id}`, {})).response.status, 404, "404 even with no name");
+    assert.equal((await call(sc, "PUT", `/api/coordinator/requirements/${id}`, { name: `${P}Taken`, is_active: false })).response.status, 404);
+    assert.equal((await call(sc, "PUT", `/api/coordinator/requirements/${id}/deliverable`, { reviewer_role: "nobody" })).response.status, 404);
+    const kept = await one(`SELECT name, is_active FROM ojt_requirements WHERE id = $1`, [id]);
+    assert.deepEqual(kept, { name: `${P}Req of IN`, is_active: true }, "nothing changed");
+
+    const renamed = `${P}Req of IN renamed`;
+    const own = await call(w.coordinators.in.token, "PUT", `/api/coordinator/requirements/${id}`, { name: renamed, sort_order: 950 });
+    assert.equal(own.response.status, 200, JSON.stringify(own.body));
+    const told = await toldAbout(renamed);
+    assert.deepEqual(told, [infanta], "only the IN trainee it is asked of is told");
+  } finally {
+    await removeInfantaTrainee();
+  }
+});
+
+test("(c) a requirement for every program, or for programs outside the grant too, is changed only by staff covering every campus", async () => {
+  const w = await world();
+  const sc = w.coordinators.sc.token;
+  const everyone = await requirement("Req for everyone", [], false);
+  const both = await requirement("Req for both campuses", [w.programs.sc, w.programs.in], false);
+  for (const id of [everyone, both]) {
+    const put = await call(sc, "PUT", `/api/coordinator/requirements/${id}`, {});
+    assert.equal(put.response.status, 403, `PUT ${id}: ${JSON.stringify(put.body)}`);
+    assert.ok(put.body.message, "with a reason");
+    assert.equal((await call(sc, "PUT", `/api/coordinator/requirements/${id}/deliverable`, {})).response.status, 403);
+  }
+  assert.equal((await one(`SELECT name FROM ojt_requirements WHERE id = $1`, [everyone])).name, `${P}Req for everyone`);
+});
+
+test("(d) a campus coordinator aims a requirement only at programs inside the grant", async () => {
+  const w = await world();
+  const sc = w.coordinators.sc.token;
+  const id = await requirement("Req of SC", [w.programs.sc], false);
+  const aim = (applies_to) => call(sc, "PUT", `/api/coordinator/requirements/${id}/deliverable`, { applies_to });
+  const outside = await aim({ program_ids: [w.programs.in] });
+  assert.equal(outside.response.status, 400, "an IN program is refused as one that does not exist");
+  assert.equal(outside.body.message, "One of those programs or blocks does not exist.");
+  assert.equal((await aim({ program_ids: [w.programs.sc, w.programs.in] })).response.status, 400);
+  assert.equal((await aim({ program_ids: [w.programs.sc] })).response.status, 200);
+  const all = await aim({});
+  assert.equal(all.response.status, 200, "no programs named: every program the coordinator covers");
+  const saved = (await one(`SELECT applies_to FROM ojt_requirements WHERE id = $1`, [id])).applies_to.program_ids;
+  assert.ok(saved.includes(w.programs.sc) && !saved.includes(w.programs.in));
 });

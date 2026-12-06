@@ -6,7 +6,8 @@
 | quiet on purpose: a thin bar, the brass colour for progress, the words of
 | what to do. No motion beyond the bar growing once when it first shows.
 */
-export type MissingField = { field: string; label: string; blocks: string[] };
+/** `by`: who fills the field, the supervisor ("you") or the coordinator (Plan B Task 10, fix round 1). */
+export type MissingField = { field: string; label: string; blocks: string[]; by?: "you" | "coordinator" };
 export type Completeness = { percent: number; missing: MissingField[] };
 
 const BLOCKS: Record<string, string> = {

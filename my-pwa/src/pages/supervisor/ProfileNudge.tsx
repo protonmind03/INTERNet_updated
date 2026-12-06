@@ -5,10 +5,13 @@ import { API_URL, withSupervisorAuth } from "../../lib/api";
 
 /*
 | The supervisor's own profile on Review (Plan B Task 10, design B section 8):
-| shown only while it is incomplete. The brass meter, and one line saying what
-| the missing fields hold up, so the supervisor knows why it matters before
-| they meet a refused signature. Nothing shows while it loads or when the
-| profile is full; a failed load shows nothing too (Profile has the details).
+| shown below the review queue, only while it is incomplete. What the
+| supervisor can fill themselves gets the brass meter, what it holds up and
+| "Complete your profile". What only the coordinator records (signing
+| authority, valid ID, MOA, verification) is one quiet line: the supervisor
+| cannot clear it, so it never asks them to (fix round 1). Nothing shows
+| while it loads or when the profile is full; a failed load shows nothing
+| (Profile has the details).
 */
 
 const HOLDS_UP: Record<string, string> = {
@@ -20,8 +23,8 @@ const HOLDS_UP: Record<string, string> = {
 };
 
 /** "certifying time records and signing the final evaluation": what the missing fields hold up, once each. */
-function holdsUpWords(completeness: Completeness): string {
-  const words = [...new Set(completeness.missing.flatMap((item) => item.blocks).map((block) => HOLDS_UP[block]).filter(Boolean))];
+function holdsUpWords(missing: Completeness["missing"]): string {
+  const words = [...new Set(missing.flatMap((item) => item.blocks).map((block) => HOLDS_UP[block]).filter(Boolean))];
   if (words.includes("everything")) return "everything";
   if (words.length <= 1) return words[0] ?? "";
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
@@ -45,7 +48,15 @@ export default function ProfileNudge({ supervisorId }: { supervisorId: string | 
   }, [supervisorId]);
 
   if (!completeness || completeness.missing.length === 0) return null;
-  const holdsUp = holdsUpWords(completeness);
+  // Fields without `by` (an older API) are the supervisor's, as Profile asks of them.
+  const mine = completeness.missing.filter((item) => item.by !== "coordinator");
+  const theirs = completeness.missing.filter((item) => item.by === "coordinator");
+  const waiting = theirs.length > 0 && (
+    <p className="text-[13px] text-slate-600">Waiting on your coordinator to check: {theirs.map((item) => item.label).join(", ")}.</p>
+  );
+  if (mine.length === 0) return <div className="px-1">{waiting}</div>;
+  const holdsUp = holdsUpWords(mine);
+  const labels = mine.map((item) => item.label).join(", ");
   return (
     <section aria-labelledby="profile-nudge-title" className="rounded-xl border border-gold-200 bg-gold-50 px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -59,9 +70,8 @@ export default function ProfileNudge({ supervisorId }: { supervisorId: string | 
           Complete your profile
         </Link>
       </div>
-      <p className="mt-1 text-sm text-slate-700">
-        {holdsUp ? `Missing: ${completeness.missing.map((item) => item.label).join(", ")}. It holds up ${holdsUp}.` : `Missing: ${completeness.missing.map((item) => item.label).join(", ")}.`}
-      </p>
+      <p className="mt-1 text-sm text-slate-700">{holdsUp ? `Missing: ${labels}. It holds up ${holdsUp}.` : `Missing: ${labels}.`}</p>
+      {waiting && <div className="mt-1">{waiting}</div>}
     </section>
   );
 }

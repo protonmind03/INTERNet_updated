@@ -95,6 +95,7 @@ import { projectionsChanged } from "./services/projection";
 import { staleDecision } from "./services/versions";
 import { readRange } from "./services/analyticsRange";
 import { registerDeliverableRoutes } from "./routes/deliverables";
+import { defaultTargets, requirementAccess, requirementAudience } from "./services/requirementScope";
 import { registerTraineeRecordRoutes } from "./routes/traineeRecord";
 import {
   appliesTo,
@@ -6610,28 +6611,6 @@ async function supervisorProblem(
   return "That supervisor's account is deactivated. Choose an active supervisor.";
 }
 
-/** Sends the same notification to every active student and supervisor. */
-async function notifyEveryone(notification: {
-  title: string;
-  message: string;
-  type?: string;
-}): Promise<void> {
-  const [students, supervisors] = await Promise.all([
-    pool.query<{ student_id: string }>(`SELECT student_id FROM students WHERE is_active = TRUE`),
-    pool.query<{ supervisor_id: string }>(
-      `SELECT supervisor_id FROM supervisors WHERE is_active = TRUE`
-    ),
-  ]);
-  await Promise.all([
-    ...students.rows.map((row) =>
-      createNotification({ studentId: String(row.student_id), ...notification })
-    ),
-    ...supervisors.rows.map((row) =>
-      createNotification({ supervisorId: String(row.supervisor_id), ...notification })
-    ),
-  ]);
-}
-
 app.post(
   "/api/coordinator/students",
   requireCoordinator,
@@ -9777,6 +9756,11 @@ app.get(
         (SELECT bp.short_code || ' ' || b.year_level || UPPER(TRIM(b.section))
            FROM blocks b JOIN programs bp ON bp.id = b.program_id
           WHERE b.id = s.block_id) AS block_name,
+        -- Plan B Task 10 fix round 1: the intern's open deployment, for the
+        -- supervisor's home: its status, and its department (none while it
+        -- is the company's "Unassigned").
+        placed.status AS deployment_status,
+        placed.department,
         (
           SELECT COALESCE(SUM(a.hours), 0) FROM attendance a
           WHERE ${sqlSameId("a.student_id", "s.student_id")}
@@ -9794,6 +9778,12 @@ app.get(
             AND t.status = 'Submitted'
         ) AS tasks_awaiting_review
       FROM students s
+      LEFT JOIN LATERAL (
+        SELECT d.status, CASE WHEN dep.is_unassigned THEN NULL ELSE dep.name END AS department
+        FROM deployments d JOIN departments dep ON dep.id = d.department_id
+        WHERE d.student_id = s.student_id AND d.end_date IS NULL
+        ORDER BY d.id DESC LIMIT 1
+      ) placed ON TRUE
       WHERE ${sqlSameId("s.supervisor_id", "$1")}
       AND s.is_active = TRUE
       ORDER BY s.name ASC
@@ -10065,7 +10055,7 @@ function readRequirementInput(body: Record<string, unknown>) {
   return { name, description, sortOrder, isActive };
 }
 
-// scope: a requirement applies programme-wide (ojt_requirements has no campus); the student read only picks who is told, and returns no trainee (checked Plan B Task 10).
+// scope: a requirement is asked of the programs inside the reader's grant (services/requirementScope.ts defaultTargets; a system grant: every program); only the trainees it is asked of are told, and no trainee is returned.
 app.post(
   "/api/coordinator/requirements",
   requireCoordinator,
@@ -10079,34 +10069,36 @@ app.post(
         .json({ message: "Requirement name is required (max 100 characters)." });
     }
     try {
+      // Plan B Task 10 fix round 1: staff who do not cover every campus ask
+      // a new requirement of their own programs only, never of everyone.
+      const targets = await defaultTargets(pool, currentScope());
+      if (targets && targets.program_ids.length + targets.block_ids.length === 0) {
+        return res.status(403).json({ message: "You have no programs to set a requirement for." });
+      }
       const result = await pool.query(
         `
-        INSERT INTO ojt_requirements (name, description, sort_order, is_active)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO ojt_requirements (name, description, sort_order, is_active, applies_to)
+        VALUES ($1, $2, $3, $4, COALESCE($5::jsonb, '{}'::jsonb))
         RETURNING id, name, description, is_active, sort_order
         `,
-        [name, description, sortOrder, isActive]
+        [name, description, sortOrder, isActive, targets ? JSON.stringify(targets) : null]
       );
       if (isActive) {
         try {
-          const students = await pool.query<{ student_id: string }>(
-            `SELECT student_id FROM students WHERE is_active = TRUE`
-          );
-          const supervisors = await pool.query<{ supervisor_id: string }>(
-            `SELECT supervisor_id FROM supervisors WHERE is_active = TRUE`
-          );
+          // Only the trainees it is asked of, and their supervisors.
+          const audience = await requirementAudience(pool, result.rows[0].id);
           await Promise.all([
-            ...students.rows.map((row) =>
+            ...audience.students.map((studentId) =>
               createNotification({
-                studentId: String(row.student_id),
+                studentId,
                 title: "New document required",
                 message: `"${name}" was added to your OJT requirements. Upload it from your Documents page.`,
                 type: "document",
               })
             ),
-            ...supervisors.rows.map((row) =>
+            ...audience.supervisors.map((supervisorId) =>
               createNotification({
-                supervisorId: String(row.supervisor_id),
+                supervisorId,
                 title: "New document required",
                 message: `"${name}" was added to the OJT requirements. Your interns will upload it for you to review.`,
                 type: "document",
@@ -10132,11 +10124,14 @@ app.post(
   }
 );
 
-// scope: a requirement applies programme-wide (ojt_requirements has no campus); the student read only picks who is told, and returns no trainee (checked Plan B Task 10).
+// scope: requirementAccess: a requirement aimed only outside the reader's grant is 404, one asked of every program or beyond the grant 403 unless a system grant, checked before the body; only the trainees it is asked of are told.
 app.put(
   "/api/coordinator/requirements/:id",
   requireCoordinator,
   async (req, res) => {
+    const access = await requirementAccess(pool, currentScope(), req.params.id).catch(() => null);
+    if (!access) return res.status(500).json({ message: "Failed to update requirement." });
+    if (!access.ok) return res.status(access.status).json({ message: access.message });
     const { name, description, sortOrder, isActive } = readRequirementInput(
       req.body || {}
     );
@@ -10196,9 +10191,15 @@ app.put(
                 }
               : null;
       if (change) {
-        await notifyEveryone({ ...change, type: "document" }).catch((error) =>
-          console.error("REQUIREMENT CHANGE NOTIFICATION ERROR:", error)
-        );
+        // Only the trainees it is asked of, and their supervisors.
+        await requirementAudience(pool, req.params.id)
+          .then((audience) =>
+            Promise.all([
+              ...audience.students.map((studentId) => createNotification({ studentId, ...change, type: "document" })),
+              ...audience.supervisors.map((supervisorId) => createNotification({ supervisorId, ...change, type: "document" })),
+            ])
+          )
+          .catch((error) => console.error("REQUIREMENT CHANGE NOTIFICATION ERROR:", error));
       }
 
       return res.json({

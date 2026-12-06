@@ -7711,7 +7711,8 @@ test("a deliverable applies to who it names, is reviewed by who it says, comes d
   const ids = {};
   const before = (await pool.query(`SELECT term_id, program_id, block_id FROM students WHERE student_id = $1`, [sid])).rows[0];
   let termId;
-  const as = (method, path, body) => jsonRequest(path, jsonBody(coordinatorToken, method, body));
+  // Requirements for every program are set by staff who cover every campus (Plan B Task 10 fix round 1).
+  const as = async (method, path, body) => jsonRequest(path, jsonBody(await systemCoordinatorToken(), method, body));
   const requirementsOf = async () => (await jsonRequest("/api/ojt-requirements", { headers: authHeaders(studentToken) })).body.requirements;
   const due = async () => (await jsonRequest(`/api/students/${encodeURIComponent(sid)}/deliverables`, { headers: authHeaders(studentToken) })).body;
   const checklist = async () => (await jsonRequest(`/api/students/${encodeURIComponent(sid)}/completion`, { headers: authHeaders(studentToken) })).body;
@@ -13571,7 +13572,9 @@ test("requirements pack: seeded and targeted by program and by sex; restricted f
     assert.ok(!album.body.documents.some((row) => row.id === xray), "not in the album, even the student's own");
     // A supervisor cannot be made its reviewer.
     const xrayId = (await pool.query(`SELECT id FROM ojt_requirements WHERE name = 'Chest X-ray'`)).rows[0].id;
-    assert.equal((await jsonRequest(`/api/coordinator/requirements/${xrayId}/deliverable`, jsonBody(coordinatorToken, "PUT", { reviewer_role: "supervisor" }))).response.status, 400);
+    // (Chest X-ray is asked of every program: only staff who cover every campus change it, Plan B Task 10 fix round 1.)
+    assert.equal((await jsonRequest(`/api/coordinator/requirements/${xrayId}/deliverable`, jsonBody(coordinatorToken, "PUT", { reviewer_role: "supervisor" }))).response.status, 403);
+    assert.equal((await jsonRequest(`/api/coordinator/requirements/${xrayId}/deliverable`, jsonBody(await systemCoordinatorToken(), "PUT", { reviewer_role: "supervisor" }))).response.status, 400);
 
     // Every opening is audited, by the student and the coordinator, each time.
     const opened = async () => Number((await pool.query(`SELECT COUNT(*) FROM audit_log WHERE action = 'document.view_restricted' AND entity_id = $1`, [String(xray)])).rows[0].count);

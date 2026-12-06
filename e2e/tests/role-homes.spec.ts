@@ -13,7 +13,9 @@ import { ACCOUNTS, api, apiSession, expectAccessible, signIn } from "./helpers";
 |
 |   trainee      their placement: company, department (or that it is not
 |                recorded yet), status
-|   supervisor   their own profile while it is incomplete, and what it holds up
+|   supervisor   below the queue: where their interns are placed (the one
+|                still in "Unassigned" called out), then their own profile:
+|                what they can fill, and one line for what the coordinator checks
 |   coordinator  "Needs you" asks for the trainees waiting for a department
 |                and the supervisors to verify
 |   instructor   their sections (Task 6)
@@ -66,14 +68,6 @@ test.beforeAll(async () => {
   const made = await api<{ company: { id: number } }>(coordinator.token, "POST", "/api/coordinator/company-records", { name: companyName, hte_type: "government", slots: 3 });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   companyId = made.body.company.id;
-  const placed = await api(coordinator.token, "POST", "/api/coordinator/students", {
-    student_id: trainee.id,
-    email: email(trainee.id),
-    password: trainee.password,
-    name: trainee.name,
-    company: companyName,
-  });
-  expect(placed.status, JSON.stringify(placed.body)).toBe(201);
   const hired = await api(coordinator.token, "POST", "/api/coordinator/supervisors", {
     supervisor_id: supervisor.id,
     email: email(supervisor.id),
@@ -82,6 +76,15 @@ test.beforeAll(async () => {
     company: companyName,
   });
   expect(hired.status, JSON.stringify(hired.body)).toBe(201);
+  const placed = await api(coordinator.token, "POST", "/api/coordinator/students", {
+    student_id: trainee.id,
+    email: email(trainee.id),
+    password: trainee.password,
+    name: trainee.name,
+    company: companyName,
+    supervisor_id: supervisor.id,
+  });
+  expect(placed.status, JSON.stringify(placed.body)).toBe(201);
 });
 
 test.afterAll(async () => {
@@ -100,12 +103,31 @@ test("each role lands on its home: the trainee sees their placement", async ({ p
   await expectAccessible(page, "the trainee's home");
 });
 
-test("each role lands on its home: the supervisor sees what their profile still needs", async ({ page }) => {
+test("each role lands on its home: the supervisor sees where their interns are placed, then their profile", async ({ page }) => {
   await signIn(page, "supervisor", { ...ACCOUNTS.supervisor, email: email(supervisor.id), password: supervisor.password });
+  const placement = page.getByRole("region", { name: "Placement" });
+  await expect(placement).toContainText(trainee.name);
+  await expect(placement).toContainText("1 intern has no department yet");
+  await expect(placement).toContainText("No department yet");
+  await expect(placement).toContainText("Not deployed yet");
+
+  // What only the coordinator records is one quiet line, never something to complete.
+  await expect(page.getByText(/Waiting on your coordinator to check: .*Signing authority/)).toBeVisible();
   const nudge = page.getByRole("region", { name: /Your profile is \d+% complete/ });
-  await expect(nudge).toBeVisible();
-  await expect(nudge).toContainText("Signing authority");
-  await expect(nudge.getByRole("link", { name: "Complete your profile" })).toHaveAttribute("href", "/supervisor/profile");
+  if (await nudge.count()) {
+    await expect(nudge.locator("p").first()).not.toContainText("Signing authority");
+    await expect(nudge.getByRole("link", { name: "Complete your profile" })).toHaveAttribute("href", "/supervisor/profile");
+  }
+
+  // Below the review queue: the queue comes first in the page.
+  const after = (first: string, second: string) =>
+    page.evaluate(([a, b]) => {
+      const one = document.getElementById(a);
+      const two = document.getElementById(b);
+      return Boolean(one && two && one.compareDocumentPosition(two) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }, [first, second]);
+  expect(await after("to-verify-title", "placement-title"), "Placement is below the review queue").toBe(true);
+  if (await nudge.count()) expect(await after("to-verify-title", "profile-nudge-title"), "the profile is below the review queue").toBe(true);
   await expectAccessible(page, "the supervisor's home");
 });
 
