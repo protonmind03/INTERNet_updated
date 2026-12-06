@@ -22,10 +22,17 @@ type Given = { block_id: number; term_id: number; term: string; label: string; s
 type Instructor = { coordinator_id: string; name: string; email: string; is_active: boolean; sections: Given[] };
 type Picked = Record<string, string>; // "block:term" -> subject code ("" for none)
 
+type Page = { instructors: Instructor[]; total: number };
+
 const keyOf = (blockId: number, termId: number) => `${blockId}:${termId}`;
+// The list comes a page at a time (at most 100 a page, the server's limit).
+const PAGE = 50;
+const readPage = (offset: number) => coordinatorRequest<Page>(`/api/coordinator/instructors?limit=${PAGE}&offset=${offset}`);
 
 export default function Instructors() {
   const [instructors, setInstructors] = useState<Instructor[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [more, setMore] = useState(false);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -34,10 +41,11 @@ export default function Instructors() {
   const load = useCallback(async () => {
     try {
       const [list, offered] = await Promise.all([
-        coordinatorRequest<{ instructors: Instructor[] }>("/api/coordinator/instructors"),
+        readPage(0),
         coordinatorRequest<{ sections: Choice[] }>("/api/coordinator/instructors/choices"),
       ]);
       setInstructors(list.instructors);
+      setTotal(list.total);
       setChoices(offered.sections);
       setError("");
     } catch (loadError) {
@@ -48,6 +56,20 @@ export default function Instructors() {
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
+
+  const showMore = async () => {
+    if (!instructors) return;
+    setMore(true);
+    try {
+      const page = await readPage(instructors.length);
+      setInstructors([...instructors, ...page.instructors.filter((item) => !instructors.some((shown) => shown.coordinator_id === item.coordinator_id))]);
+      setTotal(page.total);
+    } catch (loadError) {
+      toast.error(errorText(loadError, "The next ones could not be loaded."));
+    } finally {
+      setMore(false);
+    }
+  };
 
   return (
     <CoordinatorLayout
@@ -89,6 +111,13 @@ export default function Instructors() {
                 </li>
               ))}
             </ul>
+          )}
+          {instructors && instructors.length < total && (
+            <div className="border-t border-slate-100 px-4 py-2 sm:px-5">
+              <Button variant="ghost" size="sm" busy={more} busyProcess="students" onClick={() => void showMore()}>
+                Show more ({total - instructors.length} left)
+              </Button>
+            </div>
           )}
         </Card>
       </div>
