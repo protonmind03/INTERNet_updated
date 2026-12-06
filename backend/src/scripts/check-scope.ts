@@ -43,6 +43,16 @@ import { ROUTE_PERMISSIONS } from "../auth/permissions";
 // receiver with a path that is not a plain string) and fails if the main
 // pass did not register it, so a new registration style cannot hide.
 //
+// (c) Placement (Plan B Task 8): in every .ts file under the directory,
+//     scripts included, a write of students.company, company_id or
+//     supervisor_id fails unless the file is services/placementService.ts,
+//     which writes the deployment those columns are copied from:
+//       - UPDATE students [alias] SET ... with one of them in the SET list,
+//       - INSERT INTO students (...) naming one of them,
+//       - an UPDATE of a table named by a template expression that sets one
+//         of the three (the table the lint cannot read might be students).
+//     (company is included: a write of the name sets company_id, migration 020.)
+//
 // The heuristic is textual and imperfect. A helper that holds the SQL outside
 // the handler is not seen (a false negative); a scoped read in a handler that
 // also touches a guarded table for another reason is flagged (a false
@@ -187,6 +197,37 @@ export function unparsedRegistrations(file: string, text: string, root: string):
   return out;
 }
 
+const PLACEMENT_SERVICE = "placementService.ts";
+const PLACEMENT_COLUMN = /\b(company_id|supervisor_id|company)\s*=/i;
+
+/** Rule (c): writes of the placement columns outside services/placementService.ts. */
+export function placementWrites(file: string, text: string, root: string): string[] {
+  if (path.basename(file) === PLACEMENT_SERVICE) return [];
+  const out: string[] = [];
+  const where = (index: number) => `${path.relative(root, file).replace(/\\/g, "/")}:${text.slice(0, index).split("\n").length}`;
+  const said = (column: string) => `writes students.${column.toLowerCase()} outside services/${PLACEMENT_SERVICE} (place through placementService)`;
+  // The SET list runs to WHERE, FROM, RETURNING or the end of the template.
+  const setList = String.raw`\s+SET\b([\s\S]*?)(?=\bWHERE\b|\bFROM\b|\bRETURNING\b|` + "`" + String.raw`|$)`;
+  const updates = new RegExp(String.raw`\bUPDATE\s+(?:ONLY\s+)?(?:public\.)?students\b(?:\s+(?:AS\s+)?(?!SET\b)\w+)?` + setList, "gi");
+  for (const m of text.matchAll(updates)) {
+    const start = (m.index ?? 0) + m[0].length - m[1].length;
+    for (const column of m[1].matchAll(new RegExp(PLACEMENT_COLUMN.source, "gi"))) {
+      out.push(`${where(start + (column.index ?? 0))}  ${said(column[1])}`);
+    }
+  }
+  for (const m of text.matchAll(/\bINSERT\s+INTO\s+(?:public\.)?students\s*\(([^)]*)\)/gi)) {
+    const named = /\b(company_id|supervisor_id|company)\b/i.exec(m[1]);
+    if (named) out.push(`${where(m.index ?? 0)}  ${said(named[1])}`);
+  }
+  const dynamic = new RegExp(String.raw`\bUPDATE\s+\$\{[^}]*\}(?:\s+(?!SET\b)\w+)?` + setList, "gi");
+  for (const m of text.matchAll(dynamic)) {
+    if (PLACEMENT_COLUMN.test(m[1])) {
+      out.push(`${where(m.index ?? 0)}  writes company_id, supervisor_id or company of a table name the lint cannot read (name the table; students go through placementService)`);
+    }
+  }
+  return out;
+}
+
 export type Allowlist = { unscoped: Record<string, string>; unmapped: Record<string, string> };
 
 export function check(
@@ -195,9 +236,11 @@ export function check(
   covered: Set<string>,
   permissions: Set<string> | null
 ) {
-  const files = filesUnder(directory).filter((file) => !file.includes(`${path.sep}scripts${path.sep}`));
+  const everyFile = filesUnder(directory);
+  const files = everyFile.filter((file) => !file.includes(`${path.sep}scripts${path.sep}`));
   const routes = routesIn(files, backendRoot);
   const problems: string[] = [];
+  for (const file of everyFile) problems.push(...placementWrites(file, fs.readFileSync(file, "utf8"), backendRoot));
   for (const file of files) problems.push(...unparsedRegistrations(file, fs.readFileSync(file, "utf8"), backendRoot));
   const keys = new Set(routes.map((r) => `${r.method} ${r.path}`));
   for (const [section, entries] of Object.entries(allowlist)) {

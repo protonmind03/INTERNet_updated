@@ -508,7 +508,7 @@ DEPLOY.md, "Scheduled backups", has the setup on Railway and Cloudflare.
   company's page; none means any) with a free slot in their term. They
   rank up to three on their schedule page; a choice already made stays
   listed once its company fills.
-- **Assigning** goes through `withPlacement`, so the slots and approval are
+- **Assigning** goes through `placementService` (a deployment), so the slots and approval are
   checked as for every placement, and the student is notified. A scoped
   coordinator sees and assigns only their own students.
 
@@ -578,12 +578,25 @@ DEPLOY.md, "Scheduled backups", has the setup on Railway and Cloudflare.
   companies stayed approved. The office changes the status
   (`routes/htes.ts`, from `expected_version`); a private company needs a
   screening that passed (or passed with conditions) first.
-- **Placing a student goes through `withPlacement`**
-  (`services/placement.ts`): it locks the company's row, writes, and
-  refuses `409 NO_SLOTS` or `COMPANY_NOT_APPROVED` when the student is
-  newly at a full, unapproved or inactive company. Slots are counted per
-  term; NULL is no limit. **Any new route that writes a student's company
-  must use it.** A name with no company record is still accepted.
+- **Placing a student is a deployment** (`services/placementService.ts`,
+  migration 098, Plan B Task 8). A deployment is the record of where a
+  trainee is: company, branch, department (the company's "Unassigned" until
+  one is recorded), supervisor, term, dates, hours, status. One open
+  deployment per trainee (a partial unique index); a transfer closes the old
+  one and opens the next in one transaction, and supervisor changes are rows
+  of `deployment_supervisors`. The service locks the trainee's row, then the
+  company's (and the department's), and refuses `409 NO_SLOTS`,
+  `COMPANY_NOT_APPROVED` or `NO_DEPARTMENT_SLOTS` when the trainee is newly
+  at a full, unapproved or inactive company, or a full department. Slots are
+  counted per term; NULL is no limit. Status: seeking -> deployed ->
+  (on_leave <-> deployed) -> completed | dropped | terminated; "deployed"
+  needs a real department (PR-042). The clearance and completion routes
+  write their facts and move the status in the same transaction.
+  `students.company`, `company_id` and `supervisor_id` are copies of the
+  open deployment (a trigger); **only `placementService.ts` may write them:
+  `npm run check:scope` fails anything else.** A name with no company record
+  is still accepted (kept as typed, no deployment) and is linked when the
+  company is recorded.
 - The MOA's signed copy is in the private file store (coordinators only);
   screenings and agency requests are in `company_screenings` and
   `company_requests`. The UI is `pages/coordinator/Hte.tsx` (company

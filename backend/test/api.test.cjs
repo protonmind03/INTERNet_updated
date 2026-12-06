@@ -3621,8 +3621,8 @@ test("a student whose checklist is complete asks for a review once, and the coor
   await clear();
   try {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, program, company, supervisor_id, is_active, required_hours)
-       SELECT $1, 'complete.test@internet.test', password, 'Complete Test', program, company, supervisor_id, TRUE, 8
+      `INSERT INTO students (student_id, email, password, name, program, company, supervisor_id, is_active, required_hours, campus_id)
+       SELECT $1, 'complete.test@internet.test', password, 'Complete Test', program, company, supervisor_id, TRUE, 8, campus_id
        FROM students WHERE student_id = $2`,
       [sid, student.student_id]
     );
@@ -6222,7 +6222,7 @@ test("tasks worked on are chosen at time-out, must be the student's own, and are
       made.tasks.push(id);
       return id;
     };
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, 'tasklink@other.test', 'x', 'Someone Else', FALSE) ON CONFLICT DO NOTHING`, [made.other]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, 'tasklink@other.test', 'x', 'Someone Else', FALSE, (SELECT id FROM campuses WHERE code = 'LN')) ON CONFLICT DO NOTHING`, [made.other]);
     const ledger = await task(sid, "Balance the petty cash ledger");
     const filing = await task(sid, "File the delivery receipts");
     const theirs = await task(made.other, "Somebody else's task");
@@ -6618,8 +6618,8 @@ test("a team task is one task for each member; a change or a cancel leaves alone
   const mine = async () => (await jsonRequest(`/api/tasks/student/${encodeURIComponent(sid)}`, { headers: authHeaders(studentToken) })).body.filter((task) => String(task.title).includes(String(stamp)));
   const due = (await pool.query(`SELECT TO_CHAR(CURRENT_DATE + 7, 'YYYY-MM-DD') AS due, TO_CHAR(CURRENT_DATE + 1, 'YYYY-MM-DD') AS tomorrow`)).rows[0];
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, supervisor_id, is_active) VALUES ($1, $2, 'x', 'Team Mate', $3, TRUE)`, [mate, `mate${stamp}@p4.test`, supervisorId]);
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Someone Elsewhere', TRUE)`, [outsider, `out${stamp}@p4.test`]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, supervisor_id, is_active, campus_id) VALUES ($1, $2, 'x', 'Team Mate', $3, TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [mate, `mate${stamp}@p4.test`, supervisorId]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Someone Elsewhere', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [outsider, `out${stamp}@p4.test`]);
 
     // Somebody else's intern cannot be put in a team.
     assert.equal((await as("POST", teams, { name, student_ids: [sid, outsider] })).response.status, 400);
@@ -6741,7 +6741,7 @@ test("notes about a student are for their supervisor and the coordinators, and n
   const second = `I will call the company on Friday. ${stamp}`;
   try {
     // A student who is not this supervisor's: as if not there.
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Not Theirs', TRUE)`, [outsider, `note${stamp}@p4.test`]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Not Theirs', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [outsider, `note${stamp}@p4.test`]);
     assert.equal((await jsonRequest(`/api/student-notes/${outsider}`, { headers: authHeaders(supervisor.token) })).response.status, 404);
     assert.equal((await jsonRequest(`/api/student-notes/${outsider}`, jsonBody(supervisor.token, "POST", { message: "Hello." }))).response.status, 404);
     assert.equal((await jsonRequest(`/api/student-notes/${outsider}`, { headers: authHeaders(coordinatorToken) })).response.status, 200, "a coordinator reads any student's");
@@ -7100,8 +7100,8 @@ test("the performance table is the coordinator's, takes the filters, and its hou
     blockId = (await pool.query(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 4, $2) RETURNING id`, [program, `P${String(stamp).slice(-6)}`])).rows[0].id;
     for (const [index, id] of ids.entries()) {
       await pool.query(
-        `INSERT INTO students (student_id, email, password, name, program, required_hours, supervisor_id, is_active, program_id, block_id)
-         VALUES ($1, $2, 'x', $3, 'BS Information Technology', 100, $4, TRUE, $5, $6)`,
+        `INSERT INTO students (student_id, email, password, name, program, required_hours, supervisor_id, is_active, program_id, block_id, campus_id)
+         VALUES ($1, $2, 'x', $3, 'BS Information Technology', 100, $4, TRUE, $5, $6, (SELECT id FROM campuses WHERE code = 'LN'))`,
         [id, `${id.toLowerCase()}@p5.test`, `Seeded ${index === 0 ? "One" : "Two"}`, supervisor.supervisor.supervisor_id, program, blockId]
       );
       // Every day of the week, so the test reads the same whatever day it is run on.
@@ -7269,7 +7269,7 @@ test("a term's setup checklist is seven lines, each counted, none done by saying
     assert.equal(empty.done, empty.lines.filter((item) => item.done).length);
 
     // A student with no block and no schedule; then a schedule; the line follows the record.
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, term_id, supervisor_id) VALUES ($1, $2, 'x', 'Setup Student', TRUE, $3, $4)`, [sid, `${sid.toLowerCase()}@p5.test`, termId, supervisor.supervisor.supervisor_id]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, term_id, supervisor_id, campus_id) VALUES ($1, $2, 'x', 'Setup Student', TRUE, $3, $4, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@p5.test`, termId, supervisor.supervisor.supervisor_id]);
     await pool.query(`UPDATE students SET term_id = $2 WHERE student_id = $1`, [sid, termId]);
     const one = await get();
     assert.equal(one.lines.find((item) => item.key === "students").detail, "1 student of 1 is not in a block.");
@@ -7327,7 +7327,7 @@ test("one schedule is set for a block: a preview first, then those with a differ
     const program = (await pool.query(`SELECT p.id FROM programs p JOIN campuses c ON c.id = p.campus_id WHERE p.short_code = 'BSIT' AND c.code = 'LN'`)).rows[0].id;
     blockId = (await pool.query(`INSERT INTO blocks (program_id, year_level, section) VALUES ($1, 4, $2) RETURNING id`, [program, `S${String(stamp).slice(-6)}`])).rows[0].id;
     for (const [kind, id] of Object.entries(ids)) {
-      await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, program_id, block_id) VALUES ($1, $2, 'x', $3, $4, $5, $6)`, [id, `${id.toLowerCase()}@p5.test`, `Sched ${kind}`, kind !== "inactive", program, blockId]);
+      await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, program_id, block_id, campus_id) VALUES ($1, $2, 'x', $3, $4, $5, $6, (SELECT id FROM campuses WHERE code = 'LN'))`, [id, `${id.toLowerCase()}@p5.test`, `Sched ${kind}`, kind !== "inactive", program, blockId]);
     }
     await pool.query(`INSERT INTO ojt_schedule (student_id, day, start_time, end_time, hours, is_active) VALUES ($1, 'Monday', '08:00', '17:00', 9, TRUE), ($1, 'Wednesday', '08:00', '12:30', 4.5, TRUE)`, [ids.same]);
     await pool.query(`INSERT INTO ojt_schedule (student_id, day, start_time, end_time, hours, is_active) VALUES ($1, 'Friday', '13:00', '17:00', 4, TRUE)`, [ids.different]);
@@ -8279,7 +8279,7 @@ test("a time-in recorded with no connection: checked like the other offline step
   const email = `${sid.toLowerCase()}@offline.test`;
   try {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Offline Timein', TRUE, $4)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Offline Timein', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, email, await bcrypt.hash("OfflineTest123!", 4), supervisor.supervisor.supervisor_id]
     );
     const mine = await login("student", email, "OfflineTest123!");
@@ -8392,7 +8392,7 @@ test("pictures on an entry: added by whoever wrote it, seen by whoever may see i
   const list = async (token, type, id) => (await jsonRequest(`/api/attachments?owner_type=${type}&owner_id=${id}`, { headers: authHeaders(token) })).body;
   try {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Picture Student', TRUE, $4)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Picture Student', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, email, await bcrypt.hash("PictureTest123!", 4), supervisor.supervisor.supervisor_id]
     );
     const mine = await login("student", email, "PictureTest123!");
@@ -8519,7 +8519,7 @@ test("the phone's clock gap: worked out from the clock it sends, kept per offlin
   const slow = (minutesAgo) => new Date(Date.now() - (minutesAgo + 7) * 60_000).toISOString();
   try {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Clock Gap', TRUE, $4)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Clock Gap', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, email, await bcrypt.hash("SkewTest123!", 4), supervisor.supervisor.supervisor_id]
     );
     const mine = await login("student", email, "SkewTest123!");
@@ -8583,7 +8583,7 @@ test("old time-in photos are removed each night at 02:30 when retention is set: 
   const removed = [];
   const removeFile = async (name) => { removed.push(name); };
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Purge Check', TRUE)`, [sid, `${sid.toLowerCase()}@purge.test`]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Purge Check', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@purge.test`]);
     const log = async (daysAgo, status, file) => (await pool.query(
       `INSERT INTO attendance (student_id, date, time_in, time_out, hours, status, image_url)
        VALUES ($1, CURRENT_DATE - $2::int, NOW() - make_interval(days => $2), NOW() - make_interval(days => $2) + INTERVAL '8 hours', 8, $3, $4) RETURNING id`,
@@ -8750,7 +8750,7 @@ test("uploads are counted per account: refused with a plain sentence past the ro
   try {
     const supervisor = await supervisorSession();
     // A document needs a supervisor to go to.
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Quota Check', TRUE, $4)`, [sid, email, await bcrypt.hash("QuotaTest123!", 4), supervisor.supervisor.supervisor_id]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Quota Check', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("QuotaTest123!", 4), supervisor.supervisor.supervisor_id]);
     const mine = await login("student", email, "QuotaTest123!");
     const upload = async () => {
       const form = new FormData();
@@ -9017,7 +9017,7 @@ test("student routes not named elsewhere: company, documents, unread count and r
   const sid = `UNREAD-${Date.now()}`;
   const email = `${sid.toLowerCase()}@unread.test`;
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, $3, 'Unread Check', TRUE)`, [sid, email, await bcrypt.hash("UnreadTest123!", 4)]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, $3, 'Unread Check', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("UnreadTest123!", 4)]);
     await pool.query(`INSERT INTO notifications (student_id, title, message, type) VALUES ($1, 'One', 'First', 'info'), ($1, 'Two', 'Second', 'info')`, [sid]);
     const mine = await login("student", email, "UnreadTest123!");
     const count = async () => (await jsonRequest(`/api/notifications/student/${sid}/unread-count`, { headers: authHeaders(mine.token) })).body.count;
@@ -9048,7 +9048,7 @@ test("absences: the supervisor's list holds their interns' requests, and a stude
   const sid = `ABSENT-${Date.now()}`;
   const email = `${sid.toLowerCase()}@absence.test`;
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Absence Check', TRUE, $4)`, [sid, email, await bcrypt.hash("AbsenceTest123!", 4), supervisor.supervisor.supervisor_id]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Absence Check', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("AbsenceTest123!", 4), supervisor.supervisor.supervisor_id]);
     const mine = await login("student", email, "AbsenceTest123!");
     const filed = await jsonRequest("/api/absences", jsonBody(mine.token, "POST", { date: shiftDay(phToday(), 10), reason: "A medical appointment." }));
     assert.equal(filed.response.status, 201, JSON.stringify(filed.body));
@@ -9126,7 +9126,7 @@ test("coordinator edits not named elsewhere: college, major, company, term, site
     assert.equal((await send("PUT", `/api/coordinator/terms/${made.term}`, { name: `Edited Term ${stamp}`, start_date: "2032-06-01", end_date: "2032-05-28" })).response.status, 400, "a term ends after it starts");
 
     made.student = `TERM-${stamp}`;
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, $3, 'Term Check', TRUE)`, [made.student, `${made.student.toLowerCase()}@term.test`, await bcrypt.hash("TermTest123!", 4)]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, $3, 'Term Check', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [made.student, `${made.student.toLowerCase()}@term.test`, await bcrypt.hash("TermTest123!", 4)]);
     assert.equal((await send("POST", `/api/coordinator/terms/${made.term}/students`, { student_ids: [] })).response.status, 400);
     const added = await send("POST", `/api/coordinator/terms/${made.term}/students`, { student_ids: [` ${made.student} `] });
     assert.equal(added.response.status, 200, JSON.stringify(added.body));
@@ -9189,7 +9189,7 @@ test("a rejected time-in photo puts the student on the strict check until a log 
   const sid = `STRICT-${Date.now()}`;
   const email = `${sid.toLowerCase()}@strict.test`;
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Strict Check', TRUE, $4)`, [sid, email, await bcrypt.hash("StrictTest123!", 4), supervisor.supervisor.supervisor_id]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Strict Check', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("StrictTest123!", 4), supervisor.supervisor.supervisor_id]);
     const mine = await login("student", email, "StrictTest123!");
     const challenge = async () => (await jsonRequest("/api/attendance/liveness-challenge", { method: "POST", headers: authHeaders(mine.token) })).body;
     const strictNow = async () => (await pool.query(`SELECT liveness_strict FROM students WHERE student_id = $1`, [sid])).rows[0].liveness_strict;
@@ -9247,7 +9247,7 @@ test("a concern's new coordinator replies are counted for its student until they
   const sid = `REPLY-${Date.now()}`;
   const email = `${sid.toLowerCase()}@reply.test`;
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, $3, 'Reply Check', TRUE)`, [sid, email, await bcrypt.hash("ReplyTest123!", 4)]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, $3, 'Reply Check', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("ReplyTest123!", 4)]);
     const mine = await login("student", email, "ReplyTest123!");
     const concernId = (await pool.query(
       `INSERT INTO complaints (student_id, report_type, category, description) VALUES ($1, 'supervisor', 'Workplace safety', 'The fire exit is locked.') RETURNING id`,
@@ -9427,7 +9427,7 @@ test("the phone's key and its vouchers: students only, a public key only, vouche
   const pool = localTestPool();
   const sid = `KEY-${Date.now()}`;
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, $3, 'Key Check', TRUE)`, [sid, `${sid.toLowerCase()}@key.test`, await bcrypt.hash("KeyCheck123!", 4)]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, $3, 'Key Check', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@key.test`, await bcrypt.hash("KeyCheck123!", 4)]);
     const mine = (await login("student", `${sid.toLowerCase()}@key.test`, "KeyCheck123!")).token;
     const registered = await jsonRequest("/api/attendance/device-key", jsonBody(mine, "POST", { public_key_jwk: key.jwk }));
     assert.equal(registered.response.status, 200);
@@ -9484,7 +9484,7 @@ test("an offline time-in with a photo: every refusal, then accepted once, a repl
   const sid = `ATTEST-${Date.now()}`;
   const email = `${sid.toLowerCase()}@attest.test`;
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, 'Attest Check', TRUE, $4)`, [sid, email, await bcrypt.hash("AttestCheck123!", 4), supervisor.supervisor.supervisor_id]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Attest Check', TRUE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("AttestCheck123!", 4), supervisor.supervisor.supervisor_id]);
     await pool.query(
       // Every day, open all day (Iteration 18: a time-in opens 30 minutes before the shift),
       // so the test reads the same whatever hour it runs; the lunch is at the day's very end.
@@ -9649,7 +9649,7 @@ async function rejectionFixture(label) {
   const supervisor = await supervisorSession();
   const sid = `${label}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const email = `${sid.toLowerCase()}@rejection.test`;
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, $4, TRUE, $5)`, [sid, email, await bcrypt.hash("Rejection123!", 4), `Check ${label}`, supervisor.supervisor.supervisor_id]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, $4, TRUE, $5, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, email, await bcrypt.hash("Rejection123!", 4), `Check ${label}`, supervisor.supervisor.supervisor_id]);
   const mine = await login("student", email, "Rejection123!");
   /** A log `daysAgo` days back (0: today), open or closed, with lunch as given. */
   const log = async ({ daysAgo = 0, open = true, lunch = "none", photo = true } = {}) =>
@@ -10032,7 +10032,7 @@ test("messages: who may write to whom, the To line, a thread opened from its not
   const bcrypt = require("bcryptjs");
   const stranger = `MSG-STRANGER-${Date.now()}`;
   const strangerEmail = `${stranger.toLowerCase()}@rejection.test`;
-  await f.pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, $3, 'Stranger Intern', TRUE)`, [stranger, strangerEmail, await bcrypt.hash("Rejection123!", 4)]);
+  await f.pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, $3, 'Stranger Intern', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [stranger, strangerEmail, await bcrypt.hash("Rejection123!", 4)]);
   const strangerLogin = await login("student", strangerEmail, "Rejection123!");
   const supervisorId = String(f.supervisor.supervisor.supervisor_id);
   const send = (token, payload) => jsonRequest("/api/messages", jsonBody(token, "POST", payload));
@@ -10788,7 +10788,7 @@ test("a stale version on another supervisor's record says nothing about it: the 
   const other = `${f.sid}-X`;
   try {
     // An intern who is not this supervisor's.
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, 'x', 'Not yours', TRUE, NULL)`, [other, `${other.toLowerCase()}@rejection.test`]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, 'x', 'Not yours', TRUE, NULL, (SELECT id FROM campuses WHERE code = 'LN'))`, [other, `${other.toLowerCase()}@rejection.test`]);
     const log = (await pool.query(
       `INSERT INTO attendance (student_id, date, time_in, time_out, hours, status) VALUES ($1, CURRENT_DATE - 1, NOW() - INTERVAL '5 hours', NOW() - INTERVAL '1 hour', 4, 'Pending') RETURNING id`,
       [other]
@@ -11651,7 +11651,7 @@ async function dayRulesFixture(label) {
   const sid = `${label}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const email = `${sid.toLowerCase()}@dayrules.test`;
   await pool.query(
-    `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id) VALUES ($1, $2, $3, $4, TRUE, $5)`,
+    `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, campus_id) VALUES ($1, $2, $3, $4, TRUE, $5, (SELECT id FROM campuses WHERE code = 'LN'))`,
     [sid, email, await bcrypt.hash("DayRules123!", 4), `Rules ${label}`, supervisor.supervisor.supervisor_id]
   );
   const mine = await login("student", email, "DayRules123!");
@@ -11871,7 +11871,7 @@ test("a two-week pattern's day is read by its week", async (t) => {
   try {
     const anchor = mondayOf("2026-10-19");
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, schedule_weeks, schedule_anchor) VALUES ($1, $2, 'x', 'Pattern Rules', TRUE, 2, $3::date)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, schedule_weeks, schedule_anchor, campus_id) VALUES ($1, $2, 'x', 'Pattern Rules', TRUE, 2, $3::date, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, `${sid.toLowerCase()}@dayrules.test`, anchor]
     );
     await pool.query(
@@ -13227,7 +13227,7 @@ test("a plain-text password can no longer sign in; db:hash-legacy-passwords hash
   };
   for (const account of accounts) {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, $3, 'Legacy Trainee', TRUE)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, $3, 'Legacy Trainee', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [account.id, account.email, account.plain]
     );
   }
@@ -13449,7 +13449,7 @@ test("requirements pack: seeded and targeted by program and by sex; restricted f
   const pdf = Buffer.from("%PDF-1.4\n%%EOF\n");
   const made = { documents: [] };
   await pool.query(
-    `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, program_id) VALUES ($1, $2, $3, 'Pack Trainee', TRUE, $4, $5)`,
+    `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, program_id, campus_id) VALUES ($1, $2, $3, 'Pack Trainee', TRUE, $4, $5, (SELECT id FROM campuses WHERE code = 'LN'))`,
     [sid, email, await bcrypt.hash("PackTrainee123!", 4), supervisorId, bsit]
   );
   try {
@@ -13575,7 +13575,7 @@ test("deployment gate: off changes nothing; on, an uncleared student is refused 
   const gate = (value) => jsonRequest("/api/coordinator/ojt-settings/deployment_gate_enabled", jsonBody(coordinatorToken, "PUT", { value }));
   for (const [index, sid] of sids.entries()) {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, company) VALUES ($1, $2, $3, $4, TRUE, $5, $6)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, company, campus_id) VALUES ($1, $2, $3, $4, TRUE, $5, $6, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, `${sid.toLowerCase()}@demo.invalid`, await bcrypt.hash("GateTrainee123!", 4), `Gate Trainee ${index}`, supervisorId, index === 2 ? null : "Demo Agency"]
     );
   }
@@ -13909,7 +13909,7 @@ test("coordinator scopes: a scoped coordinator cannot list, open or decide a stu
   );
   for (const [sid, program] of [[inside, bsit.id], [outside, bpa]]) {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, program_id) VALUES ($1, $2, 'x', $3, TRUE, $4, $5)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, supervisor_id, program_id, campus_id) VALUES ($1, $2, 'x', $3, TRUE, $4, $5, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, `${sid.toLowerCase()}@demo.invalid`, sid === inside ? "Scope Inside" : "Scope Outside", supervisorId, program]
     );
   }
@@ -14454,7 +14454,7 @@ test("the instructor's evaluation, the grade sheet, and a grade the student sees
   const email = `grade.${stamp}@demo.invalid`;
   const bcrypt = require("bcryptjs");
   await pool.query(
-    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password) VALUES ($1, $2, $3, 'Made Up Grade Trainee', TRUE, FALSE)`,
+    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, campus_id) VALUES ($1, $2, $3, 'Made Up Grade Trainee', TRUE, FALSE, (SELECT id FROM campuses WHERE code = 'LN'))`,
     [id, email, await bcrypt.hash("GradePass12345", 4)]
   );
   const coordinator = jsonBody.bind(null, coordinatorToken);
@@ -14575,7 +14575,7 @@ test("the instructor's suggestions count what was due and what was handed in, on
   const { punctualitySuggestion, logsSuggestion } = require("../src/services/finalGrade.ts");
   const pool = localTestPool();
   const id = `SUGGEST-${Date.now().toString(36)}`.toUpperCase();
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Made Up Suggest Trainee', TRUE)`, [id, `${id.toLowerCase()}@demo.invalid`]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Made Up Suggest Trainee', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [id, `${id.toLowerCase()}@demo.invalid`]);
   try {
     // Two weeks ago: a Monday and Tuesday at work; a daily report for the Monday (on time) and none for the Tuesday;
     // that week's weekly report handed in a day late.
@@ -14884,7 +14884,7 @@ test("credited hours stop at the scheduled end, run to an approved overtime end,
   const { storedLogHoursSql } = require("../src/services/creditedHours.ts");
   const pool = localTestPool();
   const id = `OT-${Date.now().toString(36)}`.toUpperCase();
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Made Up Overtime Trainee', TRUE)`, [id, `${id.toLowerCase()}@demo.invalid`]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Made Up Overtime Trainee', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [id, `${id.toLowerCase()}@demo.invalid`]);
   const day = "2026-10-14";
   // 08:00 to 19:00 with lunch 12:00 to 13:00: 10 hours on the clock.
   const log = async (date, creditedUntil, status = "Pending") =>
@@ -14929,7 +14929,7 @@ test("approving overtime works out a finished day again, but never a verified on
   const id = `OTA-${Date.now().toString(36)}`.toUpperCase();
   const email = `${id.toLowerCase()}@demo.invalid`;
   await pool.query(
-    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, supervisor_id) VALUES ($1, $2, $3, 'Made Up Overtime Intern', TRUE, FALSE, $4)`,
+    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, supervisor_id, campus_id) VALUES ($1, $2, $3, 'Made Up Overtime Intern', TRUE, FALSE, $4, (SELECT id FROM campuses WHERE code = 'LN'))`,
     [id, email, await bcrypt.hash("OvertimePass123", 4), supervisor.supervisor.supervisor_id]
   );
   try {
@@ -15017,7 +15017,7 @@ test("a break after the scheduled end takes nothing off the credited hours; one 
   const { storedLogHoursSql } = require("../src/services/creditedHours.ts");
   const pool = localTestPool();
   const id = `BRK-${Date.now().toString(36)}`.toUpperCase();
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Made Up Break Trainee', TRUE)`, [id, `${id.toLowerCase()}@demo.invalid`]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Made Up Break Trainee', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [id, `${id.toLowerCase()}@demo.invalid`]);
   const log = async (date, breakStart, breakEnd, creditedUntil) =>
     (await pool.query(
       `INSERT INTO attendance (student_id, date, time_in, break_time, break_end_time, time_out, status, credited_from, credited_until)
@@ -15154,7 +15154,7 @@ test("the geofence: distance only, inside, outside, denied, no point, and off", 
   const sid = `GEO-${stamp}`.toUpperCase();
   const companyName = `Made Up Capitol ${stamp}`;
   const company = await jsonRequest("/api/coordinator/company-records", jsonBody(coordinatorToken, "POST", { name: companyName }));
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, company) VALUES ($1, $2, 'x', 'Made Up Geo Trainee', TRUE, $3)`, [sid, `${sid.toLowerCase()}@demo.invalid`, companyName]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, company, campus_id) VALUES ($1, $2, 'x', 'Made Up Geo Trainee', TRUE, $3, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@demo.invalid`, companyName]);
   const setMode = (value) => pool.query(`INSERT INTO ojt_settings (key, value, updated_by) VALUES ('geofence_mode', $1, 'test') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [value]);
   try {
     // Off: nothing asked, nothing kept.
@@ -15248,8 +15248,8 @@ test("agency choices: the window, what may be chosen, ranking, a full company, a
   };
   const supervisor = await supervisorSession();
   try {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, must_change_password, term_id, program_id) VALUES ($1, $2, $3, 'Made Up Chooser', TRUE, FALSE, $4, $5)`, [sid, `${sid.toLowerCase()}@demo.invalid`, await bcrypt.hash("ChoosePass12345", 4), termId, mine]);
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, term_id, program_id, company) VALUES ($1, $2, 'x', 'Made Up Placed', TRUE, $3, $4, $5)`, [otherId, `${otherId.toLowerCase()}@demo.invalid`, termId, mine, names.full]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, must_change_password, term_id, program_id, campus_id) VALUES ($1, $2, $3, 'Made Up Chooser', TRUE, FALSE, $4, $5, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@demo.invalid`, await bcrypt.hash("ChoosePass12345", 4), termId, mine]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, term_id, program_id, company, campus_id) VALUES ($1, $2, 'x', 'Made Up Placed', TRUE, $3, $4, $5, (SELECT id FROM campuses WHERE code = 'LN'))`, [otherId, `${otherId.toLowerCase()}@demo.invalid`, termId, mine, names.full]);
     const trainee = await login("student", `${sid.toLowerCase()}@demo.invalid`, "ChoosePass12345");
     const choices = () => jsonRequest(`/api/students/${sid}/company-choices`, { headers: authHeaders(trainee.token) });
     const choose = (company_ids) => jsonRequest(`/api/students/${sid}/company-choices`, jsonBody(trainee.token, "PUT", { company_ids }));
@@ -15362,7 +15362,7 @@ test("the monitoring plan: planning, overdue and this week, the reminder, moving
   const today = phToday();
   const day = (offset) => new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
   const companyId = (await pool.query(`INSERT INTO companies (name, status, slots) VALUES ($1, 'approved', 5) RETURNING id`, [companyName])).rows[0].id;
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, company) VALUES ($1, $2, 'x', 'Made Up Monitored', TRUE, $3)`, [sid, `${sid.toLowerCase()}@demo.invalid`, companyName]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, company, campus_id) VALUES ($1, $2, 'x', 'Made Up Monitored', TRUE, $3, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@demo.invalid`, companyName]);
   const supervisor = await supervisorSession();
   const plan = (body, token = coordinatorToken) => jsonRequest("/api/coordinator/monitoring-plan", jsonBody(token, "POST", { company_id: companyId, ...body }));
   try {
@@ -15449,7 +15449,7 @@ test("hard copies: recorded for a document and a final evaluation, with a scan, 
   const stamp = Date.now().toString(36);
   const sid = `HCP-${stamp}`.toUpperCase();
   const other = `HCQ-${stamp}`.toUpperCase();
-  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active) VALUES ($1, $2, 'x', 'Made Up Paper Trainee', TRUE), ($3, $4, 'x', 'Made Up Other', TRUE)`, [sid, `${sid.toLowerCase()}@demo.invalid`, other, `${other.toLowerCase()}@demo.invalid`]);
+  await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, campus_id) VALUES ($1, $2, 'x', 'Made Up Paper Trainee', TRUE, (SELECT id FROM campuses WHERE code = 'LN')), ($3, $4, 'x', 'Made Up Other', TRUE, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@demo.invalid`, other, `${other.toLowerCase()}@demo.invalid`]);
   const doc = (await pool.query(`INSERT INTO documents (student_id, doc_type, original_filename, file_path, mime_type, size_bytes, status) VALUES ($1::text, 'Made Up Letter', 'letter.pdf', $1::text || '-made-up.pdf', 'application/pdf', 10, 'Approved') RETURNING id`, [sid])).rows[0].id;
   const otherDoc = (await pool.query(`INSERT INTO documents (student_id, doc_type, original_filename, file_path, mime_type, size_bytes, status) VALUES ($1::text, 'Made Up Letter', 'letter.pdf', $1::text || '-made-up.pdf', 'application/pdf', 10, 'Approved') RETURNING id`, [other])).rows[0].id;
   const evaluation = (await pool.query(`INSERT INTO final_evaluations (student_id, form_id, form_snapshot, supervisor_id, supervisor_name, ratings, average, remarks) VALUES ($1, 1, '{}'::jsonb, 'SUP', 'Made Up Supervisor', '{}'::jsonb, 4.5, 'Made up remarks.') RETURNING id`, [sid])).rows[0].id;
@@ -15525,7 +15525,7 @@ test("completion: approved once, or returned with a note so the student can ask 
   const sid = `CMP-${stamp}`.toUpperCase();
   const email = `${sid.toLowerCase()}@demo.invalid`;
   await pool.query(
-    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, completion_requested_at) VALUES ($1, $2, $3, 'Made Up Finisher', TRUE, FALSE, NULL)`,
+    `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, completion_requested_at, campus_id) VALUES ($1, $2, $3, 'Made Up Finisher', TRUE, FALSE, NULL, (SELECT id FROM campuses WHERE code = 'LN'))`,
     [sid, email, await bcrypt.hash("FinishPass12345", 4)]
   );
   const supervisor = await supervisorSession();
@@ -15622,8 +15622,8 @@ test("semesters: a term's semester and year, a program's OJT semesters, the warn
 
     // Two students in the first-semester term: one continues, one is in the wrong semester.
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, program_id, term_id) VALUES
-         ($1, $2, 'x', 'Made Up Continuer', TRUE, $3, $5), ($4, $6, 'x', 'Made Up Misplaced', TRUE, $7, $5)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, program_id, term_id, campus_id) VALUES
+         ($1, $2, 'x', 'Made Up Continuer', TRUE, $3, $5, (SELECT id FROM campuses WHERE code = 'LN')), ($4, $6, 'x', 'Made Up Misplaced', TRUE, $7, $5, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [ids.a, `${ids.a.toLowerCase()}@demo.invalid`, twoTerm, ids.b, firstId, `${ids.b.toLowerCase()}@demo.invalid`, secondOnly]
     );
     await pool.query(`INSERT INTO attendance (student_id, date, time_in, time_out, hours, status) VALUES ($1, '2099-09-01', '2099-09-01 08:00', '2099-09-01 17:00', 8, 'Verified')`, [ids.a]);
@@ -15670,7 +15670,7 @@ test("a time-in without a photo keeps why: no connection, a camera problem, or a
     const sid = `NPH-${suffix}-${stamp}`.toUpperCase();
     made.push(sid);
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, must_change_password) VALUES ($1, $2, $3, 'Made Up No Photo', TRUE, FALSE)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, must_change_password, campus_id) VALUES ($1, $2, $3, 'Made Up No Photo', TRUE, FALSE, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [sid, `${sid.toLowerCase()}@demo.invalid`, await bcrypt.hash("NoPhotoPass123", 4)]
     );
     const session = await login("student", `${sid.toLowerCase()}@demo.invalid`, "NoPhotoPass123");
@@ -15755,8 +15755,8 @@ test("phase 2 review: carrying over refuses to overfill a company and leaves the
   const supervisorId = (await pool.query(`SELECT supervisor_id FROM supervisors WHERE is_active = TRUE AND company_id IS NOT NULL ORDER BY supervisor_id LIMIT 1`)).rows[0]?.supervisor_id;
   try {
     await pool.query(
-      `INSERT INTO students (student_id, email, password, name, is_active, program_id, term_id, block_id, company) VALUES
-         ($1, $2, 'x', 'Made Up Mover', TRUE, $5, $6, $7, $8), ($3, $4, 'x', 'Made Up Already There', TRUE, $5, $9, NULL, $8)`,
+      `INSERT INTO students (student_id, email, password, name, is_active, program_id, term_id, block_id, company, campus_id) VALUES
+         ($1, $2, 'x', 'Made Up Mover', TRUE, $5, $6, $7, $8, (SELECT id FROM campuses WHERE code = 'LN')), ($3, $4, 'x', 'Made Up Already There', TRUE, $5, $9, NULL, $8, (SELECT id FROM campuses WHERE code = 'LN'))`,
       [ids[0], `${ids[0].toLowerCase()}@demo.invalid`, ids[1], `${ids[1].toLowerCase()}@demo.invalid`, programId, first, blockId, companyName, second]
     );
     const carry = () => jsonRequest(`/api/coordinator/terms/${first}/carry-over`, jsonBody(coordinatorToken, "POST", { to_term_id: second }));
@@ -15805,7 +15805,7 @@ test("phase 2 review: the visit log shows a visit about one student only within 
   // Plan B Task 2: the scope is a role grant, written by whoever sets it (here: the test).
   await pool.query(`INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by) VALUES ('faculty', $1, 'coordinator', 'program', $2, 'api.test')`, [coordinatorId, bsit]);
   for (const [sid, program] of [[inside, bsit], [outside, bpa]]) {
-    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, program_id) VALUES ($1, $2, 'x', 'Made Up Visited', TRUE, $3)`, [sid, `${sid.toLowerCase()}@demo.invalid`, program]);
+    await pool.query(`INSERT INTO students (student_id, email, password, name, is_active, program_id, campus_id) VALUES ($1, $2, 'x', 'Made Up Visited', TRUE, $3, (SELECT id FROM campuses WHERE code = 'LN'))`, [sid, `${sid.toLowerCase()}@demo.invalid`, program]);
   }
   const visit = async (studentId, findings) =>
     (await pool.query(

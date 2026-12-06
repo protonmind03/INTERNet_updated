@@ -1,3 +1,4 @@
+import { linkTypedStudents } from "../services/placementService";
 import { confirmed as writeConfirmed, connect } from "./fk-shared";
 
 // Turns the company names already typed on students, supervisors and
@@ -126,18 +127,19 @@ async function backfill() {
           id = saved.rows[0].id;
           created += 1;
         }
-        for (const [table, column] of [
-          ["students", "company"],
-          ["supervisors", "company"],
-          ["complaints", "company_name"],
-        ]) {
-          const result = await client.query(
-            `UPDATE ${table} SET company_id = $1
-             WHERE company_id IS DISTINCT FROM $1 AND LOWER(TRIM(${column})) = $2`,
-            [id, entry.key]
-          );
-          linked += result.rowCount ?? 0;
-        }
+        // A trainee's company is a deployment (Plan B Task 8, services/placementService.ts).
+        linked += await linkTypedStudents(client, id, entry.key, { id: "backfill-companies" });
+        const supervisors = await client.query(
+          `UPDATE supervisors SET company_id = $1
+           WHERE company_id IS DISTINCT FROM $1 AND LOWER(TRIM(company)) = $2`,
+          [id, entry.key]
+        );
+        const complaints = await client.query(
+          `UPDATE complaints SET company_id = $1
+           WHERE company_id IS DISTINCT FROM $1 AND LOWER(TRIM(company_name)) = $2`,
+          [id, entry.key]
+        );
+        linked += (supervisors.rowCount ?? 0) + (complaints.rowCount ?? 0);
       }
       await client.query("COMMIT");
       console.log(`Done: ${created} company record(s) created, ${linked} row(s) linked.`);

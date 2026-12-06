@@ -8,6 +8,7 @@ import {
 } from "../services/deploymentClearance";
 import { currentScope, studentInScope } from "../services/coordinatorScope";
 import { sameId } from "../services/ids";
+import { inTransaction, syncStatusWithFacts } from "../services/placementService";
 import { changeOjtSetting, isOjtSettingKey, ojtSetting, readOjtSettings } from "../services/ojtSettings";
 import { bindFilters, filterConditions, readStudentFilters } from "../services/studentScope";
 
@@ -52,15 +53,23 @@ const cleanText = (value: unknown, max: number): string | null =>
 export function registerClearanceRoutes(app: express.Express, deps: Dependencies): void {
   const { pool, requireRole, requireCoordinator, requireStaff, requireOffice, createNotification } = deps;
 
-  /** Clears one student; the caller has checked they exist and the reason, if any. */
+  /**
+   * Clears one student; the caller has checked they exist and the reason, if any.
+   * Plan B Task 8: the fact is written beside the status it moves: deployed,
+   * once the trainee's department is recorded (services/placementService.ts).
+   */
   async function clear(studentId: string, coordinatorId: string, overrideReason: string | null) {
-    const saved = await pool.query(
-      `UPDATE students
-       SET cleared_for_deployment_at = NOW(), cleared_by = $2, clearance_override_reason = $3
-       WHERE student_id = $1 AND is_active = TRUE
-       RETURNING student_id`,
-      [studentId, coordinatorId, overrideReason]
-    );
+    const saved = await inTransaction(pool, async (db) => {
+      const written = await db.query(
+        `UPDATE students
+         SET cleared_for_deployment_at = NOW(), cleared_by = $2, clearance_override_reason = $3
+         WHERE student_id = $1 AND is_active = TRUE
+         RETURNING student_id`,
+        [studentId, coordinatorId, overrideReason]
+      );
+      if (written.rows.length > 0) await syncStatusWithFacts(db, studentId, { id: coordinatorId });
+      return written;
+    });
     if (saved.rows.length === 0) return false;
     await createNotification({
       studentId,
@@ -172,12 +181,17 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
   // Take a clearance back (cleared by mistake).
   app.delete("/api/coordinator/students/:studentId/clearance", requireCoordinator, async (req, res) => {
     try {
-      const saved = await pool.query(
-        `UPDATE students SET cleared_for_deployment_at = NULL, cleared_by = NULL, clearance_override_reason = NULL
-         WHERE student_id = $1 AND cleared_for_deployment_at IS NOT NULL
-         RETURNING student_id`,
-        [req.params.studentId]
-      );
+      // The deployment steps back to seeking with it (Plan B Task 8).
+      const saved = await inTransaction(pool, async (db) => {
+        const written = await db.query<{ student_id: string }>(
+          `UPDATE students SET cleared_for_deployment_at = NULL, cleared_by = NULL, clearance_override_reason = NULL
+           WHERE student_id = $1 AND cleared_for_deployment_at IS NOT NULL
+           RETURNING student_id`,
+          [req.params.studentId]
+        );
+        if (written.rows.length > 0) await syncStatusWithFacts(db, written.rows[0].student_id, { id: (req as Authed).auth!.id });
+        return written;
+      });
       if (saved.rows.length === 0) return res.status(404).json({ message: "No clearance to take back for that student." });
       return res.json({ message: "Clearance taken back.", student_id: saved.rows[0].student_id });
     } catch (error) {

@@ -157,9 +157,9 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
     const before = await details(role, id);
     if (!before) throw Object.assign(new Error("missing"), { status: 404, reply: "That account was not found." });
     if (role === "supervisor" && ("department" in changes || "department_id" in changes)) {
-      const mine = await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [id]);
+      const mine = await pool.query<{ company_id: number | null; department_id: number | null }>(`SELECT company_id, department_id FROM supervisors WHERE supervisor_id = $1`, [id]);
       const company = mine.rows[0]?.company_id ?? null;
-      const placed = await placeSupervisor(pool, company, { id: changes.department_id, name: changes.department });
+      const placed = await placeSupervisor(pool, company, { id: changes.department_id, name: changes.department, currentId: mine.rows[0]?.department_id ?? null });
       // No company on file: the typed text is kept as holding text.
       if (company === null) {
         await pool.query(`UPDATE supervisors SET legacy_department = $2 WHERE supervisor_id = $1`, [id, holdingText(company, changes.department)]);

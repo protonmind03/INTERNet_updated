@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { Client } from "pg";
 import { grantRole } from "../auth/grants";
 import { PH_PG_OPTIONS } from "../services/phTime";
+import { applyPlacement } from "../services/placementService";
 import { currentRemoteStore, deletePrivateFile, newStoredFileName, savePrivateFile } from "../services/privateFileStore";
 
 const demoSupervisor = {
@@ -165,18 +166,22 @@ async function seedAgencyDemo(
     const supervisor = demoAgencySupervisors[each.supervisor];
     // The program's name and hours, then 180, as requiredHoursFor gives
     // (services/academics.ts; its catalogue needs a pool, not this transaction).
-    await client.query(
+    const inserted = await client.query(
       `INSERT INTO students
-         (student_id, email, password, name, program, program_id, company, company_id, supervisor_id, required_hours, is_active, campus_id)
-       SELECT $1, $2, $3, $4, COALESCE(p.name, $5), p.id, $6, $7, $8, COALESCE(p.required_hours, 180), TRUE,
+         (student_id, email, password, name, program, program_id, required_hours, is_active, campus_id)
+       SELECT $1, $2, $3, $4, COALESCE(p.name, $5), p.id, COALESCE(p.required_hours, 180), TRUE,
               (SELECT id FROM campuses WHERE code = 'LN')
        FROM (SELECT 1) AS one
        LEFT JOIN programs p ON LOWER(p.short_code) = LOWER($5)
          AND p.campus_id = (SELECT id FROM campuses WHERE code = 'LN')
-       ON CONFLICT DO NOTHING`,
-      [each.id, each.email, passwords.student, each.name, each.program,
-        demoAgencies[supervisor.agency].name, agencyIds[supervisor.agency], supervisor.id]
+       ON CONFLICT DO NOTHING
+       RETURNING student_id`,
+      [each.id, each.email, passwords.student, each.name, each.program]
     );
+    // Placed through the deployments (Plan B Task 8), only when made now, as before.
+    if (inserted.rows.length > 0) {
+      await applyPlacement(client, { studentId: each.id, companyId: agencyIds[supervisor.agency], supervisorId: supervisor.id, actor: { id: "seed-demo" } });
+    }
     for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]) {
       await client.query(
         `INSERT INTO ojt_schedule (student_id, day, start_time, end_time, focus, hours, is_active)
@@ -341,15 +346,13 @@ async function seedDemoData() {
     const studentResult = await client.query(
       `
       INSERT INTO students
-        (student_id, email, password, name, program, company, supervisor_id, campus_id)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT id FROM campuses WHERE code = 'LN'))
+        (student_id, email, password, name, program, campus_id)
+      VALUES ($1, $2, $3, $4, $5, (SELECT id FROM campuses WHERE code = 'LN'))
       ON CONFLICT (student_id) DO UPDATE SET
         email = EXCLUDED.email,
         password = EXCLUDED.password,
         name = EXCLUDED.name,
-        program = EXCLUDED.program,
-        company = EXCLUDED.company,
-        supervisor_id = EXCLUDED.supervisor_id
+        program = EXCLUDED.program
       WHERE students.email = EXCLUDED.email
       RETURNING student_id
       `,
@@ -359,8 +362,6 @@ async function seedDemoData() {
         studentPassword,
         each.name,
         each.program,
-        each.company,
-        demoSupervisor.id,
       ]
     );
     if (studentResult.rows.length !== 1) {
@@ -368,6 +369,8 @@ async function seedDemoData() {
         `The demo student ID ${each.id} is already used by a different account.`
       );
     }
+    // The company and supervisor, every run, through the deployments (Plan B Task 8).
+    await applyPlacement(client, { studentId: each.id, company: each.company, supervisorId: demoSupervisor.id, actor: { id: "seed-demo" } });
 
     for (const [day, hours] of [
       ["Monday", 8],

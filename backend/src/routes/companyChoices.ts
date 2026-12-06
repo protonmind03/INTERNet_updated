@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { companyScopeSql, currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
 import { sameId } from "../services/ids";
-import { PlacementError, withPlacement } from "../services/placement";
+import { applyPlacement, inTransaction, PlacementError } from "../services/placementService";
 
 /*
 |--------------------------------------------------------------------------
@@ -273,19 +273,11 @@ export function registerCompanyChoiceRoutes(app: express.Express, deps: Dependen
       const company = await pool.query<{ name: string }>(`SELECT c.name FROM companies c WHERE c.id = $1 AND ${inScope.sql}`, [companyId, ...inScope.values]);
       if (company.rows.length === 0) return res.status(404).json({ message: "Company not found." });
       const name = company.rows[0].name;
-      const done = await withPlacement(pool, name, studentId, async (db) =>
-        // A supervisor of another company is not this student's any more: the coordinator assigns one there.
-        (
-          await db.query<{ student_id: string }>(
-            `UPDATE students SET company = $2,
-                    supervisor_id = CASE
-                      WHEN supervisor_id IS NOT NULL
-                       AND (SELECT company_id FROM supervisors WHERE supervisor_id = students.supervisor_id) IS DISTINCT FROM $3::int
-                      THEN NULL ELSE supervisor_id END
-             WHERE student_id = $1 RETURNING student_id`,
-            [studentId, name, companyId]
-          )
-        ).rows[0] ?? null
+      // Plan B Task 8: a deployment at the company (services/placementService.ts).
+      // A supervisor of another company is not this student's any more: the coordinator assigns one there.
+      const actor = { id: String((req as Authed).auth?.id ?? "") };
+      const done = await inTransaction(pool, async (db) =>
+        (await applyPlacement(db, { studentId, companyId, dropOtherCompanySupervisor: true, actor })) === undefined ? null : { student_id: studentId }
       );
       if (!done) return res.status(404).json({ message: "Student not found." });
       await createNotification({
@@ -297,7 +289,7 @@ export function registerCompanyChoiceRoutes(app: express.Express, deps: Dependen
       }).catch((error) => console.error("ASSIGN COMPANY NOTIFICATION ERROR:", error));
       return res.json({ message: `Assigned to ${name}. The student has been told.`, company: name });
     } catch (error) {
-      if (error instanceof PlacementError) return res.status(409).json({ code: error.code, message: error.message });
+      if (error instanceof PlacementError) return res.status(error.status).json({ code: error.code, message: error.message });
       console.error("ASSIGN COMPANY ERROR:", error);
       return res.status(500).json({ message: "Failed to assign the company." });
     }

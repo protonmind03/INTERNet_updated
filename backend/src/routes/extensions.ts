@@ -19,7 +19,7 @@ import { keptProjectionsFor, projectionsChanged } from "../services/projection";
 import { staleDecision } from "../services/versions";
 import { uploadQuota } from "../services/uploadQuota";
 import { sameId, sqlSameId } from "../services/ids";
-import { PlacementError, withPlacement } from "../services/placement";
+import { applyPlacement, companyRenamed, inTransaction, linkTypedStudents, moveSupervisorsTrainees, PlacementError } from "../services/placementService";
 import { markActed } from "../services/notificationKinds";
 import { currentScope, scopeCondition } from "../services/coordinatorScope";
 import { blockScopeSql, companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
@@ -1009,34 +1009,38 @@ export function registerExtensionRoutes(
       }
 
       try {
-        // Phase 1.3: each row is placed only at an approved company with a free slot.
+        // Phase 1.3: each row is placed only at an approved company with a free slot;
+        // Plan B Task 8: the placement is a deployment (services/placementService.ts).
         const hashed = await hashPassword(password);
-        await withPlacement(pool, text(entry.company) || null, null, async (db) => {
-        await db.query(
-          `
-          INSERT INTO students
-            (student_id, email, password, name, program, company, supervisor_id,
-             required_hours, is_active, coordinator_id, must_change_password,
-             program_id, major_id, block_id, campus_id)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, TRUE, $10, $11, $12, $13)
-          `,
-          [
+        await inTransaction(pool, async (db) => {
+          await db.query(
+            `
+            INSERT INTO students
+              (student_id, email, password, name, program,
+               required_hours, is_active, coordinator_id, must_change_password,
+               program_id, major_id, block_id, campus_id)
+            VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, TRUE, $8, $9, $10, $11)
+            `,
+            [
+              studentId,
+              email,
+              hashed,
+              name,
+              placement.program_text,
+              requiredHoursFor(catalogue, entry.required_hours, placement.program_id),
+              coordinatorId,
+              placement.program_id,
+              placement.major_id,
+              placement.block_id,
+              campusId,
+            ]
+          );
+          await applyPlacement(db, {
             studentId,
-            email,
-            hashed,
-            name,
-            placement.program_text,
-            text(entry.company) || null,
-            supervisorId || null,
-            requiredHoursFor(catalogue, entry.required_hours, placement.program_id),
-            coordinatorId,
-            placement.program_id,
-            placement.major_id,
-            placement.block_id,
-            campusId,
-          ]
-        );
-        return { student_id: studentId };
+            company: text(entry.company) || null,
+            supervisorId: supervisorId || null,
+            actor: { id: String(coordinatorId ?? "") },
+          });
         });
         results.push({
           row: index + 1,
@@ -1474,13 +1478,26 @@ export function registerExtensionRoutes(
         // Only the interns inside the scope move. None (a supervisor missing,
         // outside the scope, or with no active intern in it): one 404, so
         // which of these it was is not told.
-        const internsInScope = traineeScopeSql(scope, "s", 2);
-        const moved = await pool.query<{ student_id: string; name: string }>(
-          `UPDATE students s SET supervisor_id = $1
-           WHERE s.supervisor_id = $2 AND s.is_active = TRUE AND ${internsInScope.sql}
-           RETURNING s.student_id, s.name`,
-          [to, from, ...internsInScope.values]
-        );
+        // Plan B Task 8: each one's deployment gets the new supervisor, with a
+        // history row (services/placementService.ts).
+        const internsInScope = traineeScopeSql(scope, "s", 1);
+        const moved = await inTransaction(pool, async (db) => {
+          const interns = await db.query<{ student_id: string; name: string }>(
+            `SELECT s.student_id, s.name FROM students s
+             WHERE s.supervisor_id = $1 AND s.is_active = TRUE AND ${internsInScope.sql}
+             ORDER BY s.student_id`,
+            [from, ...internsInScope.values]
+          );
+          const done = new Set(
+            await moveSupervisorsTrainees(db, {
+              studentIds: interns.rows.map((row) => row.student_id),
+              from,
+              to,
+              actor: { id: String((req as AuthedRequest).auth?.id ?? "") },
+            })
+          );
+          return { rows: interns.rows.filter((row) => done.has(row.student_id)) };
+        });
         if (moved.rows.length === 0) {
           return res.status(404).json({ message: "That supervisor has no active interns of yours to move." });
         }
@@ -1931,18 +1948,20 @@ export function registerExtensionRoutes(
   });
 
   /** Links accounts and complaints whose typed company matches this record's name. */
-  async function linkTypedNames(client: { query: typeof pool.query }, companyId: number, name: string) {
-    for (const [table, column] of [
-      ["students", "company"],
-      ["supervisors", "company"],
-      ["complaints", "company_name"],
-    ]) {
-      await client.query(
-        `UPDATE ${table} SET company_id = $1
-         WHERE company_id IS DISTINCT FROM $1 AND LOWER(TRIM(${column})) = LOWER(TRIM($2))`,
-        [companyId, name]
-      );
-    }
+  // Accounts that already carry this name become its people. A trainee's is a
+  // deployment (Plan B Task 8, services/placementService.ts).
+  async function linkTypedNames(client: PoolClient, companyId: number, name: string, actor: { id: string }) {
+    await linkTypedStudents(client, companyId, name, actor);
+    await client.query(
+      `UPDATE supervisors SET company_id = $1
+       WHERE company_id IS DISTINCT FROM $1 AND LOWER(TRIM(company)) = LOWER(TRIM($2))`,
+      [companyId, name]
+    );
+    await client.query(
+      `UPDATE complaints SET company_id = $1
+       WHERE company_id IS DISTINCT FROM $1 AND LOWER(TRIM(company_name)) = LOWER(TRIM($2))`,
+      [companyId, name]
+    );
   }
 
   app.post("/api/coordinator/company-records", requireCoordinator, async (req, res) => {
@@ -1990,7 +2009,7 @@ export function registerExtensionRoutes(
         await client.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2)`, [saved.rows[0].id, campusId]);
       }
       // Accounts that already carry this name become its people.
-      await linkTypedNames(client, saved.rows[0].id, company.name);
+      await linkTypedNames(client, saved.rows[0].id, company.name, { id: String((req as AuthedRequest).auth?.id ?? "") });
       const result = await client.query(
         `SELECT ${COMPANY_COLUMNS} FROM companies c WHERE c.id = $1`,
         [saved.rows[0].id]
@@ -2065,11 +2084,11 @@ export function registerExtensionRoutes(
       // A renamed company takes its people with it: the name typed on each of
       // them is rewritten, which is what every other screen shows.
       if (current.rows[0].name.trim() !== company.name) {
-        await client.query(`UPDATE students SET company = $2 WHERE company_id = $1`, [id, company.name]);
+        await companyRenamed(client, id, company.name);
         await client.query(`UPDATE supervisors SET company = $2 WHERE company_id = $1`, [id, company.name]);
         await client.query(`UPDATE complaints SET company_name = $2 WHERE company_id = $1`, [id, company.name]);
       }
-      await linkTypedNames(client, id, company.name);
+      await linkTypedNames(client, id, company.name, { id: String((req as AuthedRequest).auth?.id ?? "") });
       const result = await client.query(
         `SELECT ${COMPANY_COLUMNS} FROM companies c WHERE c.id = $1`,
         [id]

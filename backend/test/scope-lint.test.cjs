@@ -83,3 +83,15 @@ test("a parenthesised or unmounted sub-router fails, real middleware does not", 
   assert.match(result.stderr, /routes\.ts:9 {2}app\.use\(/);
   assert.doesNotMatch(result.stderr, /routes\.ts:[3-7] /);
 });
+
+test("a write of students.company, company_id or supervisor_id outside placementService fails", () => {
+  const result = run(fx("scope-lint-placement"));
+  fails(result, /5 scope problem\(s\)/);
+  assert.match(result.stderr, /routes\.ts:8 .*writes students\.company_id/);
+  assert.match(result.stderr, /routes\.ts:12 .*writes students\.supervisor_id/);
+  assert.match(result.stderr, /routes\.ts:16 .*writes students\.company/);
+  assert.match(result.stderr, /routes\.ts:19 .*table name the lint cannot read/);
+  assert.match(result.stderr, /scripts\/seed\.ts:3 .*writes students\.company/);
+  // Reads, WHERE clauses and the service itself are fine.
+  assert.doesNotMatch(result.stderr, /routes\.ts:17 |placementService\.ts:\d/);
+});

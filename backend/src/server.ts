@@ -50,7 +50,7 @@ import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
-import { PlacementError, withPlacement } from "./services/placement";
+import { applyPlacement, inTransaction, PlacementError } from "./services/placementService";
 import { registerHteRoutes } from "./routes/htes";
 import { hoursSql } from "./services/creditedHours";
 import { registerOvertimeRoutes } from "./routes/overtime";
@@ -6657,33 +6657,47 @@ app.post(
       const hashed = await hashPassword(password);
 
       // The coordinator chose this password, so the student must replace it.
-      // Phase 1.3: placed only at an approved company with a free slot (services/placement.ts).
-      const created = await withPlacement(pool, typeof company === "string" ? company : null, null, async (db) => (await db.query(
-        `
-        INSERT INTO students
-          (student_id, email, password, name, program, company, supervisor_id, required_hours, is_active, coordinator_id, must_change_password,
-           program_id, major_id, block_id, campus_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, TRUE, $10, $11, $12, $13)
-        RETURNING id, student_id, email, name, program, company, supervisor_id, required_hours, is_active,
-                  program_id, major_id, block_id
-        `,
-        [
-          student_id,
-          email,
-          hashed,
-          name,
-          placement.program_text,
-          company || null,
-          supervisor_id || null,
-          // Given hours win, then the program's (migration 077), then 180.
-          requiredHoursFor(catalogue, required_hours, placement.program_id),
-          (req as AuthedRequest).auth?.id || null,
-          placement.program_id,
-          placement.major_id,
-          placement.block_id,
-          campusId,
-        ]
-      )).rows[0]);
+      // Plan B Task 8: the placement is a deployment (services/placementService.ts):
+      // only at an approved company with a free slot, as in Phase 1.3.
+      const actor = { id: String((req as AuthedRequest).auth?.id ?? "") };
+      const created = await inTransaction(pool, async (db) => {
+        await db.query(
+          `
+          INSERT INTO students
+            (student_id, email, password, name, program, required_hours, is_active, coordinator_id, must_change_password,
+             program_id, major_id, block_id, campus_id)
+          VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, TRUE, $8, $9, $10, $11)
+          `,
+          [
+            student_id,
+            email,
+            hashed,
+            name,
+            placement.program_text,
+            // Given hours win, then the program's (migration 077), then 180.
+            requiredHoursFor(catalogue, required_hours, placement.program_id),
+            (req as AuthedRequest).auth?.id || null,
+            placement.program_id,
+            placement.major_id,
+            placement.block_id,
+            campusId,
+          ]
+        );
+        await applyPlacement(db, {
+          studentId: student_id,
+          company: typeof company === "string" ? company : null,
+          supervisorId: supervisor_id || null,
+          actor,
+        });
+        return (
+          await db.query(
+            `SELECT id, student_id, email, name, program, company, supervisor_id, required_hours, is_active,
+                    program_id, major_id, block_id
+             FROM students WHERE student_id = $1`,
+            [student_id]
+          )
+        ).rows[0];
+      });
 
       await createNotification({
         studentId: String(student_id),
@@ -6701,7 +6715,7 @@ app.post(
         student: created,
       });
     } catch (error: any) {
-      if (error instanceof PlacementError) return res.status(409).json({ code: error.code, message: error.message });
+      if (error instanceof PlacementError) return res.status(error.status).json({ code: error.code, message: error.message });
       // A campus the request may not use (campusForCreate): the global handler answers it.
       if (error?.expose === true) throw error;
       console.error("CREATE STUDENT ERROR:", error);
@@ -6776,42 +6790,64 @@ app.put(
         return res.status(400).json({ message: placement.problem });
       }
 
-      const updated = await withPlacement(pool, sent("company") ? (typeof company === "string" ? company : null) : undefined, String(studentId), async (db) => (await db.query(
-        `
-        UPDATE students SET
-          name = COALESCE($1, name),
-          email = COALESCE($2, email),
-          program = CASE WHEN $9::boolean THEN $3::text ELSE program END,
-          company = CASE WHEN $10::boolean THEN $4::text ELSE company END,
-          supervisor_id = CASE WHEN $8::boolean THEN $5 ELSE supervisor_id END,
-          required_hours = COALESCE($6, required_hours),
-          program_id = CASE WHEN $11::boolean THEN $12::int ELSE program_id END,
-          major_id = CASE WHEN $11::boolean THEN $13::int ELSE major_id END,
-          block_id = CASE WHEN $11::boolean THEN $14::int ELSE block_id END
-        WHERE student_id = $7
-        RETURNING id, student_id, email, name, program, company, supervisor_id, required_hours, is_active,
-                  program_id, major_id, block_id
-        `,
-        [
-          name || null,
-          email || null,
-          // A chosen program's name is the text that is displayed.
-          placement ? placement.program_text : program || null,
-          company || null,
-          cleanId(supervisor_id) || null,
-          wholeHours(required_hours),
-          studentId,
-          // Only reassign (or unassign) when the request names a supervisor
-          // field; an edit that omits it keeps the current supervisor.
-          sent("supervisor_id"),
-          sent("program") || placing,
-          sent("company"),
-          placing,
-          placement?.program_id ?? null,
-          placement?.major_id ?? null,
-          placement?.block_id ?? null,
-        ]
-      )).rows[0] ?? null);
+      // Plan B Task 8: the department where the trainee is placed (PR-042), one of the company's.
+      const departmentSent = sent("department_id");
+      const departmentRaw = req.body?.department_id;
+      if (departmentSent && departmentRaw !== null && departmentRaw !== "" && !/^\d{1,9}$/.test(String(departmentRaw))) {
+        return res.status(400).json({ message: "Choose a department from the list." });
+      }
+      const departmentId = !departmentSent ? undefined : departmentRaw === null || departmentRaw === "" ? null : Number(departmentRaw);
+
+      // The placement (company, supervisor, department) is the deployment's
+      // (services/placementService.ts); everything else is written here.
+      const actor = { id: String((req as AuthedRequest).auth?.id ?? "") };
+      const updated = await inTransaction(pool, async (db) => {
+        const saved = await db.query(
+          `
+          UPDATE students SET
+            name = COALESCE($1, name),
+            email = COALESCE($2, email),
+            program = CASE WHEN $5::boolean THEN $3::text ELSE program END,
+            required_hours = COALESCE($4, required_hours),
+            program_id = CASE WHEN $7::boolean THEN $8::int ELSE program_id END,
+            major_id = CASE WHEN $7::boolean THEN $9::int ELSE major_id END,
+            block_id = CASE WHEN $7::boolean THEN $10::int ELSE block_id END
+          WHERE student_id = $6
+          RETURNING student_id
+          `,
+          [
+            name || null,
+            email || null,
+            // A chosen program's name is the text that is displayed.
+            placement ? placement.program_text : program || null,
+            wholeHours(required_hours),
+            sent("program") || placing,
+            studentId,
+            placing,
+            placement?.program_id ?? null,
+            placement?.major_id ?? null,
+            placement?.block_id ?? null,
+          ]
+        );
+        if (saved.rows.length === 0) return null;
+        await applyPlacement(db, {
+          studentId: String(studentId),
+          // A field left out of the request keeps its value.
+          company: sent("company") ? (typeof company === "string" ? company : null) : undefined,
+          // Only reassign (or unassign) when the request names a supervisor field.
+          supervisorId: sent("supervisor_id") ? cleanId(supervisor_id) || null : undefined,
+          departmentId,
+          actor,
+        });
+        return (
+          await db.query(
+            `SELECT id, student_id, email, name, program, company, supervisor_id, required_hours, is_active,
+                    program_id, major_id, block_id
+             FROM students WHERE student_id = $1`,
+            [studentId]
+          )
+        ).rows[0];
+      });
 
       if (!updated) {
         return res.status(404).json({ message: "Student not found." });
@@ -6847,7 +6883,7 @@ app.put(
         student: updated,
       });
     } catch (error) {
-      if (error instanceof PlacementError) return res.status(409).json({ code: error.code, message: error.message });
+      if (error instanceof PlacementError) return res.status(error.status).json({ code: error.code, message: error.message });
       if ((error as { code?: string }).code === "23505") {
         return res.status(409).json({
           message: "That email address is already used by another student.",
@@ -7152,10 +7188,9 @@ app.put(
       let held: string | null = null;
       let holding = false;
       if (placing) {
-        const companyId = sent("company")
-          ? await companyIdByName(pool, company)
-          : (await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId])).rows[0]?.company_id ?? null;
-        departmentId = await placeSupervisor(pool, companyId, { id: req.body?.department_id, name: department });
+        const current = (await pool.query<{ company_id: number | null; department_id: number | null }>(`SELECT company_id, department_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId])).rows[0];
+        const companyId = sent("company") ? await companyIdByName(pool, company) : current?.company_id ?? null;
+        departmentId = await placeSupervisor(pool, companyId, { id: req.body?.department_id, name: department, currentId: current?.department_id ?? null });
         // No company on file: the typed text is kept as holding text.
         holding = companyId === null;
         held = holdingText(companyId, department);
@@ -9232,11 +9267,11 @@ app.put(
 
     // Plan B Task 7: the department is one of the company's own (a name from an
     // old client is matched, else "Unassigned"). Nothing sent keeps the one they have.
-    const mine = await pool.query<{ company_id: number | null }>(`SELECT company_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId]);
+    const mine = await pool.query<{ company_id: number | null; department_id: number | null }>(`SELECT company_id, department_id FROM supervisors WHERE supervisor_id = $1`, [supervisorId]);
     const departmentSent = (req.body?.department_id ?? "") !== "" || (department ?? "") !== "";
     const myCompany = mine.rows[0]?.company_id ?? null;
     const departmentId = departmentSent
-      ? await placeSupervisor(pool, myCompany, { id: req.body?.department_id, name: department })
+      ? await placeSupervisor(pool, myCompany, { id: req.body?.department_id, name: department, currentId: mine.rows[0]?.department_id ?? null })
       : null;
     const held = departmentSent ? holdingText(myCompany, department) : null;
     const holding = departmentSent && myCompany === null;

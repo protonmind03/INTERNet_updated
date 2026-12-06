@@ -110,7 +110,7 @@ flowchart LR
     services_phTime["phTime.ts"]
     services_photoPurge["photoPurge.ts"]
     services_photoRedo["photoRedo.ts"]
-    services_placement["placement.ts"]
+    services_placementService["placementService.ts"]
     services_privacy["privacy.ts"]
     services_privateFileStore["privateFileStore.ts"]
     services_problems["problems.ts"]
@@ -172,11 +172,13 @@ flowchart LR
   routes_clearance --> services_deploymentClearance
   routes_clearance --> services_ids
   routes_clearance --> services_ojtSettings
+  routes_clearance --> services_placementService
   routes_clearance --> services_studentScope
   routes_companyChoices --> services_coordinatorScope
   routes_companyChoices --> services_ids
-  routes_companyChoices --> services_placement
+  routes_companyChoices --> services_placementService
   routes_completionDecision --> services_coordinatorName
+  routes_completionDecision --> services_placementService
   routes_console --> services_coordinatorActions
   routes_console --> services_coordinatorHome
   routes_console --> services_emailBudget
@@ -202,7 +204,7 @@ flowchart LR
   routes_extensions --> services_notificationKinds
   routes_extensions --> services_notificationPreferences
   routes_extensions --> services_phTime
-  routes_extensions --> services_placement
+  routes_extensions --> services_placementService
   routes_extensions --> services_privacy
   routes_extensions --> services_projection
   routes_extensions --> services_removedRecords
@@ -323,7 +325,7 @@ flowchart LR
   server --> services_phTime
   server --> services_photoPurge
   server --> services_photoRedo
-  server --> services_placement
+  server --> services_placementService
   server --> services_privacy
   server --> services_privateFileStore
   server --> services_problems
@@ -489,7 +491,7 @@ flowchart LR
   services_passkeys -.-> ext_webauthn
   services_performance -.-> ext_postgres
   services_photoPurge -.-> ext_postgres
-  services_placement -.-> ext_postgres
+  services_placementService -.-> ext_postgres
   services_privateFileStore -.-> ext_azure
   services_privateFileStore -.-> ext_bucket
   services_problems -.-> ext_postgres
@@ -614,7 +616,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `phTime.ts` | `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/monitoringPlan.ts`, `routes/offlineTimeIn.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/autoCount.ts`, `services/backups.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/dayRules.ts`, `services/db.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/finalGrade.ts`, `services/insights.ts`, `services/kpis.ts`, `services/monitoringPlan.ts`, `services/photoPurge.ts`, `services/projection.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts`, `services/uploadQuota.ts` |
 | `photoPurge.ts` | `server.ts`, `services/systemStatus.ts` |
 | `photoRedo.ts` | `routes/appeals.ts`, `server.ts`, `services/deadlineReminders.ts` |
-| `placement.ts` | `routes/companyChoices.ts`, `routes/extensions.ts`, `server.ts` |
+| `placementService.ts` | `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/completionDecision.ts`, `routes/extensions.ts`, `server.ts` |
 | `privacy.ts` | `routes/extensions.ts`, `routes/offlineTimeIn.ts`, `server.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
 | `privateFileStore.ts` | `routes/admin.ts`, `routes/attachments.ts`, `routes/console.ts`, `routes/programme.ts`, `server.ts`, `services/backups.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
 | `problems.ts` | `routes/console.ts`, `server.ts`, `services/systemStatus.ts` |

@@ -53,7 +53,7 @@ export async function companyIdByName(db: Db, name: unknown): Promise<number | n
 export async function placeSupervisor(
   db: Db,
   companyId: number | null,
-  want: { id?: unknown; name?: unknown }
+  want: { id?: unknown; name?: unknown; currentId?: number | null }
 ): Promise<number | null> {
   if (companyId === null) return null;
   const given = want.id === undefined || want.id === null || want.id === "" ? null : want.id;
@@ -65,6 +65,16 @@ export async function placeSupervisor(
   }
   const typed = tidyName(want.name);
   if (typed) {
+    // Plan B Task 8: the supervisor's own department, when it already has the
+    // name, is kept: two of a company's sites can share a department name, and
+    // the lookup below would move a branch supervisor to the main office's.
+    if (want.currentId !== undefined && want.currentId !== null) {
+      const same = await db.query<{ id: number }>(
+        `SELECT id FROM departments WHERE id = $1 AND company_id = $2 AND LOWER(name) = LOWER($3)`,
+        [want.currentId, companyId, typed]
+      );
+      if (same.rows[0]) return same.rows[0].id;
+    }
     const byName = await db.query<{ id: number }>(
       `SELECT id FROM departments WHERE company_id = $1 AND LOWER(name) = LOWER($2) ORDER BY branch_id NULLS FIRST, id LIMIT 1`,
       [companyId, typed]
