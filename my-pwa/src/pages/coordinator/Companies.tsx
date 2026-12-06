@@ -50,6 +50,14 @@ type Company = {
   industry?: string | null;
   website?: string | null;
   hr_contact?: string | null;
+  accreditation_status?: string | null;
+  accredited_on?: string | null;
+  accreditation_expires?: string | null;
+  municipality?: string | null;
+  province?: string | null;
+  allowances?: string | null;
+  safety_notes?: string | null;
+  working_hours?: string | null;
   is_active: boolean;
   active_students: number;
   students: number;
@@ -409,6 +417,14 @@ function CompanyDialog({
     website: existing?.website || "",
     hr_contact: existing?.hr_contact || "",
     hte_type: existing?.hte_type || "government",
+    accreditation_status: existing?.accreditation_status || "not_accredited",
+    accredited_on: existing?.accredited_on || "",
+    accreditation_expires: existing?.accreditation_expires || "",
+    municipality: existing?.municipality || "",
+    province: existing?.province || "",
+    allowances: existing?.allowances || "",
+    safety_notes: existing?.safety_notes || "",
+    working_hours: existing?.working_hours || "",
   });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -592,6 +608,44 @@ function CompanyDialog({
             />
           </FormField>
         </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <FormField label="Accreditation" htmlFor="company-accreditation" optional>
+            <select
+              id="company-accreditation"
+              value={form.accreditation_status}
+              onChange={(event) => set("accreditation_status")(event.target.value)}
+              className="field"
+            >
+              <option value="not_accredited">Not accredited</option>
+              <option value="pending">Pending</option>
+              <option value="accredited">Accredited</option>
+              <option value="lapsed">Lapsed</option>
+            </select>
+          </FormField>
+          <FormField label="Accredited on" htmlFor="company-accredited-on" optional>
+            <input id="company-accredited-on" type="date" value={form.accredited_on} onChange={(event) => set("accredited_on")(event.target.value)} className="field" />
+          </FormField>
+          <FormField label="Accreditation ends" htmlFor="company-accreditation-ends" optional>
+            <input id="company-accreditation-ends" type="date" value={form.accreditation_expires} onChange={(event) => set("accreditation_expires")(event.target.value)} className="field" />
+          </FormField>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Municipality" htmlFor="company-municipality" optional>
+            <input id="company-municipality" value={form.municipality} maxLength={120} onChange={(event) => set("municipality")(event.target.value)} className="field" />
+          </FormField>
+          <FormField label="Province" htmlFor="company-province" optional>
+            <input id="company-province" value={form.province} maxLength={120} onChange={(event) => set("province")(event.target.value)} className="field" />
+          </FormField>
+        </div>
+        <FormField label="Working hours" htmlFor="company-hours" optional>
+          <input id="company-hours" value={form.working_hours} maxLength={200} onChange={(event) => set("working_hours")(event.target.value)} className="field" />
+        </FormField>
+        <FormField label="Allowances" htmlFor="company-allowances" optional>
+          <textarea id="company-allowances" value={form.allowances} maxLength={1000} rows={2} onChange={(event) => set("allowances")(event.target.value)} className="field" />
+        </FormField>
+        <FormField label="Safety notes" htmlFor="company-safety" optional>
+          <textarea id="company-safety" value={form.safety_notes} maxLength={1000} rows={2} onChange={(event) => set("safety_notes")(event.target.value)} className="field" />
+        </FormField>
         <FormError message={error} />
       </form>
     </Modal>

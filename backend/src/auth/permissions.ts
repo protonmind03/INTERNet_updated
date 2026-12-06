@@ -102,11 +102,14 @@ export const RULES: readonly Rule[] = Object.freeze([
 
   // evaluation (FM-13)
   { role: "student", resource: "evaluation", action: "read", scope: "own" },
+  { role: "student", resource: "evaluation", action: "create", scope: "own", note: "addition: a trainee's feedback on their own placement (POST /api/evaluations), one a day" },
   { role: "supervisor", resource: "evaluation", action: "create", scope: "supervised" },
   { role: "supervisor", resource: "evaluation", action: "sign", scope: "supervised", note: "needs can_sign and position" },
   { role: "supervisor", resource: "evaluation", action: "read", scope: "supervised", note: WRITES_IMPLY_READ },
   { role: "instructor", resource: "evaluation", action: "read", scope: "section" },
   { role: "coordinator", resource: "evaluation", action: "read", scope: "grant" },
+  { role: "coordinator", resource: "evaluation", action: "create", scope: "grant", note: "addition: a teacher's rating of a trainee in the grant (POST /api/evaluations)" },
+  { role: "coordinator", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every supervisor fills in (PUT /api/coordinator/evaluation-form); it is programme-wide, not a trainee record, until form templates move to the Director's approval (Plan A)" },
   { role: "director", resource: "evaluation", action: "read", scope: "system" },
 
   // deployment
@@ -240,7 +243,10 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
 
   // evaluation (FM-13)
   "GET /api/final-evaluations/:studentId": { resource: "evaluation", action: "read" },
-  "PUT /api/final-evaluations/:studentId": { resource: "evaluation", action: "create" },
+  // Signing FM-13 needs the supervisor's can_sign, position and e-signature, and a supervisor not suspended (Task 9).
+  "PUT /api/final-evaluations/:studentId": { resource: "evaluation", action: "sign" },
+  "POST /api/evaluations": { resource: "evaluation", action: "create" },
+  "PUT /api/coordinator/evaluation-form": { resource: "evaluation", action: "update" },
 
   // deployment
   "GET /api/company/:studentId": { resource: "deployment", action: "read" },
@@ -282,6 +288,10 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/supervisors/:supervisorId/page": { resource: "supervisorProfile", action: "read" },
   // Suspending or restoring a supervisor (verification status, design B §8).
   "PATCH /api/coordinator/supervisors/:supervisorId/status": { resource: "supervisorProfile", action: "verify" },
+  // The coordinator's side of the profile (Task 9): signing authority, valid ID seen, orientation, MOA reference; verify, suspend, restore.
+  "PATCH /api/coordinator/supervisors/:supervisorId/verification": { resource: "supervisorProfile", action: "verify" },
+  // The supervisor's own e-signature specimen.
+  "PUT /api/supervisors/:supervisorId/signature": { resource: "supervisorProfile", action: "update" },
   // A supervisor's (or a trainee's) contact details; editing them is part of
   // verifying the profile. Scoped by the person named (auth/scope.ts PERSON_ROUTES).
   "GET /api/coordinator/people/:role/:id/details": { resource: "supervisorProfile", action: "read" },

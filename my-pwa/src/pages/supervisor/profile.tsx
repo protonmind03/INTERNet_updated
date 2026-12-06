@@ -13,6 +13,8 @@ import { getInitials } from "../../lib/format";
 import { updateStoredAccount, useAccount } from "../../lib/session";
 import { errorText, toast } from "../../lib/toast";
 import { CoordinatorCard, type Coordinator } from "../student/ContactDetails";
+import ProfileCompleteness, { type Completeness } from "../../components/ProfileCompleteness";
+import ProfileDetailsCard, { type ProfileDetails } from "./ProfileDetails";
 
 type SupervisorProfile = {
   supervisor_id: string;
@@ -21,7 +23,7 @@ type SupervisorProfile = {
   company: string | null;
   department: string | null;
   department_id?: number | null;
-};
+} & Partial<ProfileDetails>;
 
 type DepartmentChoice = { id: number; name: string; is_unassigned: boolean; branch_name: string | null };
 
@@ -30,6 +32,7 @@ export default function SupervisorProfilePage() {
   const supervisorId = account?.supervisor_id;
 
   const [profile, setProfile] = useState<SupervisorProfile | null>(null);
+  const [completeness, setCompleteness] = useState<Completeness | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -51,6 +54,7 @@ export default function SupervisorProfilePage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Could not load your profile.");
       setProfile(data.supervisor);
+      setCompleteness(data.completeness ?? null);
       setCoordinator(data.coordinator && data.coordinator.email ? data.coordinator : null);
       setName(data.supervisor.name);
       setEmail(data.supervisor.email);
@@ -103,6 +107,7 @@ export default function SupervisorProfilePage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Your profile could not be saved.");
       setProfile(data.supervisor);
+      setCompleteness(data.completeness ?? null);
       setDepartmentId(data.supervisor.department_id ? String(data.supervisor.department_id) : "");
       // The header reads the stored account; keep it in step.
       updateStoredAccount("supervisor", {
@@ -125,6 +130,10 @@ export default function SupervisorProfilePage() {
           <ErrorNotice message={error} onRetry={() => void load()} />
         </div>
       )}
+
+      <div className="mb-5">
+        <ProfileCompleteness completeness={completeness} audience="supervisor" />
+      </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
         <Card className="p-5">
@@ -241,6 +250,23 @@ export default function SupervisorProfilePage() {
               </Button>
             </form>
           </Card>
+
+          {profile && supervisorId && profile.privacy_notice_version && (
+            <ProfileDetailsCard
+              // Remounts with what was saved, so the form shows it.
+              key={JSON.stringify([profile.position, profile.has_esignature, profile.privacy_consent_current])}
+              supervisorId={supervisorId}
+              name={profile.name}
+              email={profile.email}
+              details={profile as ProfileDetails}
+              onSaved={(data) => {
+                // A saved signature does not change the meter; a saved profile answers with it.
+                setProfile((current) => (current ? { ...current, ...data.supervisor } : current));
+                if (data.completeness) setCompleteness(data.completeness as Completeness);
+                else void load();
+              }}
+            />
+          )}
 
           <AccountDetailsForm
             role="supervisor"

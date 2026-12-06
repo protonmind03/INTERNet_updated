@@ -186,7 +186,11 @@ async function buildOrgFixture() {
     const supervisor = async (key, placed) => {
       const made = await account("supervisors", "supervisor_id", `${PREFIX}SUP-${key}`);
       await db.query(
-        `UPDATE supervisors SET company_id = $2, company = $3, is_active = TRUE, password = $4, must_change_password = FALSE WHERE supervisor_id = $1`,
+        // A verified supervisor who may sign (Plan B Task 9); a test that suspends or strips one calls the fixture again to undo it.
+        `UPDATE supervisors SET company_id = $2, company = $3, is_active = TRUE, password = $4, must_change_password = FALSE,
+                can_sign = TRUE, authority_ref = 'B-FX letter', job_title = COALESCE(NULLIF(job_title, ''), 'B-FX Supervisor'),
+                esignature_path = COALESCE(esignature_path, 'seed:b-fx-specimen'), verification_status = 'verified'
+         WHERE supervisor_id = $1`,
         [made.id, placed.id, placed.name, hash]
       );
       return made;

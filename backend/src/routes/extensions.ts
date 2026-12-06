@@ -24,6 +24,8 @@ import { markActed } from "../services/notificationKinds";
 import { currentScope, scopeCondition } from "../services/coordinatorScope";
 import { blockScopeSql, companyScopeSql, seesEveryone, supervisorScopeSql, traineeScopeSql } from "../auth/scope";
 import { isSemester } from "../services/semesters";
+import { companyProfileColumns, companyProfileSet, readCompanyProfile } from "../services/companyProfile";
+import { FACT_COLUMNS, signingBlockers, signingRefusal, type SupervisorFacts } from "../services/profileCompleteness";
 import { StaffIdError, campusOf, lockStaffIds, nextStaffId } from "../services/staffIds";
 
 /*
@@ -1894,7 +1896,8 @@ export function registerExtensionRoutes(
     c.slots, c.industry, c.website, c.hr_contact, c.is_active, c.created_at, c.updated_at,
     c.hte_type, c.status, c.version, c.moa_notarized, TO_CHAR(c.moa_notarized_on, 'YYYY-MM-DD') AS moa_notarized_on,
     c.moa_document_name AS moa_file,
-    c.latitude::float AS latitude, c.longitude::float AS longitude, c.radius_m
+    c.latitude::float AS latitude, c.longitude::float AS longitude, c.radius_m,
+    ${companyProfileColumns("c")}
   `;
 
   app.get("/api/coordinator/company-records", requireCoordinator, async (_req, res) => {
@@ -1968,6 +1971,8 @@ export function registerExtensionRoutes(
     const read = readCompany(req.body);
     if ("problem" in read) return res.status(400).json({ message: read.problem });
     const company = read.company;
+    const profile = readCompanyProfile(req.body);
+    if ("problem" in profile) return res.status(400).json({ message: profile.problem });
     // Plan B Task 4: on a campus of the coordinator who adds it, so it is
     // inside their scope (services/campuses.ts; a refusal is answered by the
     // global handler). A new company is otherwise linked to Lingayen by a
@@ -2006,6 +2011,10 @@ export function registerExtensionRoutes(
           company.hte_type === "private" ? "applied" : "approved",
         ]
       );
+      const extra = companyProfileSet(profile.profile, 2);
+      if (extra.sets.length > 0) {
+        await client.query(`UPDATE companies SET ${extra.sets.join(", ")} WHERE id = $1`, [saved.rows[0].id, ...extra.values]);
+      }
       if (campusId !== null) {
         await client.query(`DELETE FROM company_campuses WHERE company_id = $1`, [saved.rows[0].id]);
         await client.query(`INSERT INTO company_campuses (company_id, campus_id) VALUES ($1, $2)`, [saved.rows[0].id, campusId]);
@@ -2034,6 +2043,8 @@ export function registerExtensionRoutes(
     const read = readCompany(req.body);
     if ("problem" in read) return res.status(400).json({ message: read.problem });
     const company = read.company;
+    const profile = readCompanyProfile(req.body);
+    if ("problem" in profile) return res.status(400).json({ message: profile.problem });
     const id = Number(req.params.id);
 
     const client = await pool.connect();
@@ -2080,6 +2091,10 @@ export function registerExtensionRoutes(
           company.hte_type ?? null,
         ]
       );
+      const extra = companyProfileSet(profile.profile, 2);
+      if (extra.sets.length > 0) {
+        await client.query(`UPDATE companies SET ${extra.sets.join(", ")} WHERE id = $1`, [id, ...extra.values]);
+      }
       // Phase 1.3: made private without a screening that passed, it is no longer approved.
       await client.query(
         `UPDATE companies SET status = 'screening', version = version + 1
@@ -3734,6 +3749,8 @@ export function registerExtensionRoutes(
       if (owner.rows.length === 0) {
         return res.status(403).json({ message: "You can only certify your own interns' records." });
       }
+      const refusal = await signingRefusalFor(auth.id, "dtr", "certify this time record");
+      if (refusal) return res.status(403).json({ code: "SIGNING_BLOCKED", message: refusal });
 
       const logs = await pool.query<{ total: number; unsettled: number; verified_hours: number }>(
         `SELECT COUNT(*)::int AS total,
@@ -3840,6 +3857,14 @@ export function registerExtensionRoutes(
     e.id, e.student_id, e.form_snapshot, e.supervisor_name, e.ratings,
     e.average::float AS average, e.grade::float AS grade, e.outcome, e.remarks, e.submitted_at, e.updated_at
   `;
+
+  /** Why this supervisor may not sign, in words for them, or null (Plan B Task 9: services/profileCompleteness.ts). */
+  async function signingRefusalFor(supervisorId: string, signing: "dtr" | "fm13", what: string): Promise<string | null> {
+    const row = await pool.query<SupervisorFacts>(`SELECT ${FACT_COLUMNS} FROM supervisors WHERE supervisor_id = $1`, [supervisorId]);
+    if (row.rows.length === 0) return "Your account was not found.";
+    const blockers = signingBlockers(row.rows[0], signing);
+    return blockers.length === 0 ? null : signingRefusal(blockers, what);
+  }
 
   const activeForm = () =>
     pool
@@ -3988,6 +4013,8 @@ export function registerExtensionRoutes(
       if (owner.rows.length === 0) {
         return res.status(403).json({ message: "You can only evaluate your own interns." });
       }
+      const refusal = await signingRefusalFor(auth.id, "fm13", "sign the final evaluation");
+      if (refusal) return res.status(403).json({ code: "SIGNING_BLOCKED", message: refusal });
       const form = await activeForm();
       if (!form) {
         return res.status(409).json({ message: "The OJT coordinator has not set up the evaluation form yet." });

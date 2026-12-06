@@ -940,6 +940,16 @@ export const AUDIT_RULES: Rule[] = [
     entityId: param("supervisorId"),
   },
   {
+    // Verifying, suspending or restoring a supervisor, and recording what was checked (Task 9): which, not the references.
+    method: "PATCH",
+    path: "/api/coordinator/supervisors/:supervisorId/verification",
+    action: (source) =>
+      ({ verify: "account.verify", suspend: "account.suspend", restore: "account.restore" })[String(source.body.action)] ?? "account.verification_edit",
+    entityType: "supervisor",
+    entityId: param("supervisorId"),
+    keep: ["can_sign"],
+  },
+  {
     method: "POST",
     path: "/api/coordinator/:kind/:id/reset-password",
     action: "account.password_reset",

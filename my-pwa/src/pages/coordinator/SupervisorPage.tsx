@@ -8,6 +8,8 @@ import { Button, Card, CardHeader, EmptyState, ErrorNotice, SkeletonRows, Status
 import CoordinatorLayout from "../../layouts/CoordinatorLayout";
 import { errorText } from "../../lib/toast";
 import { coordinatorRequest } from "./request";
+import SupervisorVerification, { type Verification } from "./SupervisorVerification";
+import type { Completeness } from "../../components/ProfileCompleteness";
 
 /*
 |--------------------------------------------------------------------------
@@ -35,7 +37,7 @@ type Supervisor = {
   preferred_contact: string | null;
   mobile_number: string | null;
   show_mobile: boolean;
-};
+} & Verification;
 type Intern = { student_id: string; name: string; email: string; program: string | null; is_active: boolean };
 
 const CONTACT: Record<string, string> = { email: "Email", mobile: "Mobile", message: "A message in INTERNet", office: "In person" };
@@ -51,7 +53,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 export default function SupervisorPage() {
   const { supervisorId = "" } = useParams();
-  const [data, setData] = useState<{ supervisor: Supervisor; interns: Intern[] } | null>(null);
+  const [data, setData] = useState<{ supervisor: Supervisor; completeness: Completeness; interns: Intern[] } | null>(null);
   const [error, setError] = useState("");
   const [writing, setWriting] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -131,6 +133,14 @@ export default function SupervisorPage() {
                 </Fact>
               </dl>
             </Card>
+
+            <SupervisorVerification
+              key={[supervisor.verification_status, supervisor.can_sign, supervisor.authority_ref, supervisor.valid_id_checked_on, supervisor.orientation_on, supervisor.moa_reference].join("|")}
+              supervisorId={supervisor.supervisor_id}
+              verification={supervisor}
+              completeness={data.completeness}
+              onChanged={() => void load()}
+            />
 
             {editing && (
               <AccountDetailsForm

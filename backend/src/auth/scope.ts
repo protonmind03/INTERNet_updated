@@ -578,6 +578,7 @@ const BLOCK_ROUTES = new Set([
 const SUPERVISOR_ROUTES = new Set([
   "/api/coordinator/supervisors/:supervisorId",
   "/api/coordinator/supervisors/:supervisorId/status",
+  "/api/coordinator/supervisors/:supervisorId/verification",
   "/api/coordinator/supervisors/:supervisorId/page",
   "/api/coordinator/supervisors/:supervisorId/remind",
 ]);

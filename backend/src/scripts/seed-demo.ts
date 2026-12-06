@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { Client } from "pg";
 import { grantRole } from "../auth/grants";
 import { PH_PG_OPTIONS } from "../services/phTime";
+import { PRIVACY_NOTICE } from "../services/privacy";
 import { applyPlacement } from "../services/placementService";
 import { currentRemoteStore, deletePrivateFile, newStoredFileName, savePrivateFile } from "../services/privateFileStore";
 
@@ -127,6 +128,17 @@ async function placeDemoSupervisor(client: Client, supervisorId: string, departm
     `UPDATE supervisors p SET department_id = d.id FROM departments d
      WHERE p.supervisor_id = $1 AND d.company_id = p.company_id AND d.branch_id IS NULL AND LOWER(d.name) = LOWER($2)`,
     [supervisorId, department]
+  );
+  // A demo supervisor is a complete, verified profile that may sign (Plan B Task 9):
+  // the specimen is a placeholder, nothing reads it back.
+  await client.query(
+    `UPDATE supervisors SET can_sign = TRUE, authority_ref = 'Demo designation letter', valid_id_checked_on = CURRENT_DATE,
+            orientation_on = CURRENT_DATE, moa_reference = 'Demo MOA', verification_status = 'verified',
+            verified_by = 'seed-demo', verified_at = NOW(), privacy_consent_at = NOW(), privacy_consent_version = $2,
+            esignature_path = COALESCE(esignature_path, 'seed:demo-specimen'),
+            job_title = COALESCE(job_title, 'Training Supervisor')
+     WHERE supervisor_id = $1`,
+    [supervisorId, PRIVACY_NOTICE.version]
   );
 }
 

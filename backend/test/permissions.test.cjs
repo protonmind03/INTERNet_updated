@@ -68,7 +68,6 @@ const NO_ROUTE_YET = {
   "coordinator template.read": "form templates arrive with Plan A (/api/templates)",
   "coordinator template.acknowledge": "form templates arrive with Plan A (/api/templates/:code/versions/:v/acknowledge)",
   "instructor template.read": "form templates arrive with Plan A (/api/templates)",
-  "supervisor evaluation.sign": "signing FM-13 needs can_sign and position (supervisor profile, migration 099)",
   "supervisor company.read": "the supervisor's own company profile arrives with migration 099 (B2)",
   "supervisor company.update": "the supervisor's own company profile arrives with migration 099 (B2)",
 };
@@ -245,6 +244,23 @@ const PROBES = {
       check: (w, token) =>
         byId({ token, route: (id) => `/api/final-evaluations/${enc(id)}`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
     },
+    "evaluation.create": {
+      routes: ["POST /api/evaluations"],
+      request: (w) => ({ method: "POST", path: "/api/evaluations", body: ratingBody(w.fx.trainees.it) }),
+      check: async (w, token) => {
+        const problems = await byId({
+          token,
+          method: "POST",
+          route: () => "/api/evaluations",
+          inside: w.fx.trainees.it,
+          outside: w.fx.trainees.cs,
+          missing: MISSING_STUDENT,
+          body: ratingBody,
+        });
+        await sql(`DELETE FROM evaluations WHERE comments = 'B-FX matrix rating'`);
+        return problems;
+      },
+    },
     "deployment.read": {
       routes: ["GET /api/company/:studentId"],
       request: (w) => ({ method: "GET", path: `/api/company/${enc(w.fx.trainees.it)}` }),
@@ -354,6 +370,23 @@ const PROBES = {
         byId({ token, route: (id) => `/api/final-evaluations/${enc(id)}`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
     },
     "evaluation.create": {
+      routes: ["POST /api/evaluations"],
+      request: (w) => ({ method: "POST", path: "/api/evaluations", body: ratingBody(w.fx.trainees.it) }),
+      check: async (w, token) => {
+        const problems = await byId({
+          token,
+          method: "POST",
+          route: () => "/api/evaluations",
+          inside: w.fx.trainees.it,
+          outside: w.fx.trainees.cs,
+          missing: MISSING_STUDENT,
+          body: ratingBody,
+        });
+        await sql(`DELETE FROM evaluations WHERE comments = 'B-FX matrix rating'`);
+        return problems;
+      },
+    },
+    "evaluation.sign": {
       routes: ["PUT /api/final-evaluations/:studentId"],
       request: (w) => ({ method: "PUT", path: `/api/final-evaluations/${enc(w.fx.trainees.it)}`, body: {} }),
       check: async (w, token) => {
@@ -622,6 +655,33 @@ const PROBES = {
       check: (w, token) =>
         byId({ token, route: (id) => `/api/final-evaluations/${enc(id)}`, inside: w.fx.trainees.it, outside: w.fx.trainees.cs, missing: MISSING_STUDENT }),
     },
+    "evaluation.create": {
+      routes: ["POST /api/evaluations"],
+      request: (w) => ({ method: "POST", path: "/api/evaluations", body: ratingBody(w.fx.trainees.it) }),
+      check: async (w, token) => {
+        const problems = await byId({
+          token,
+          method: "POST",
+          route: () => "/api/evaluations",
+          inside: w.fx.trainees.it,
+          outside: w.fx.trainees.cs,
+          missing: MISSING_STUDENT,
+          body: ratingBody,
+        });
+        await sql(`DELETE FROM evaluations WHERE comments = 'B-FX matrix rating'`);
+        return problems;
+      },
+    },
+    "evaluation.update": {
+      // Revising the one FM-13 form is global: the cell is checked at the gate with a body the route refuses (400),
+      // so no test rewrites the form api.test.cjs is filling in beside this file.
+      routes: ["PUT /api/coordinator/evaluation-form"],
+      request: () => ({ method: "PUT", path: "/api/coordinator/evaluation-form", body: {} }),
+      check: async (w, token) => {
+        const answer = await call(token, "PUT", "/api/coordinator/evaluation-form", {});
+        return answer.response.status === 400 ? [] : [`answered ${answer.response.status}, not 400 for an empty form`];
+      },
+    },
     "deployment.read": {
       routes: ["GET /api/coordinator/clearance"],
       request: () => ({ method: "GET", path: `/api/coordinator/clearance?q=${PREFIX}S-` }),
@@ -865,6 +925,11 @@ function screeningBody() {
     decision: "pass",
     notes: "B-FX matrix screening",
   };
+}
+
+/** A rating of a trainee (POST /api/evaluations): feedback from the trainee, the supervisor's or a teacher's. */
+function ratingBody(studentId) {
+  return { student_id: studentId, category: "B-FX matrix", rating: 4, comments: "B-FX matrix rating" };
 }
 
 /** A complete FM-13 for the form in use (GET /api/evaluation-form). */

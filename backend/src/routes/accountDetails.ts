@@ -4,6 +4,8 @@ import { CONCERN_OLD_AFTER_DAYS } from "../services/kpiDefinitions";
 import { currentScope, traineeScopeSql } from "../auth/scope";
 import { scopeCondition } from "../services/coordinatorScope";
 import { holdingText, placeSupervisor } from "../services/departments";
+import { companyProfileColumns } from "../services/companyProfile";
+import { profileView } from "./supervisorProfile";
 
 /*
 |--------------------------------------------------------------------------
@@ -268,6 +270,7 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
                 c.hte_type, c.status, c.version, c.moa_notarized, TO_CHAR(c.moa_notarized_on, 'YYYY-MM-DD') AS moa_notarized_on,
                 c.moa_document_name AS moa_file,
                 c.latitude::float AS latitude, c.longitude::float AS longitude, c.radius_m,
+                ${companyProfileColumns("c")},
                 COALESCE((SELECT ARRAY_AGG(cp.program_id ORDER BY cp.program_id) FROM company_programs cp WHERE cp.company_id = c.id), ARRAY[]::int[]) AS program_ids,
                 (SELECT COUNT(*)::int FROM students s WHERE s.company_id = c.id AND s.is_active = TRUE AND ${studentsInScope.sql}) AS students
          FROM companies c WHERE c.id = $1`,
@@ -315,7 +318,12 @@ export function registerAccountDetailRoutes(app: express.Express, deps: Dependen
          ORDER BY s.is_active DESC, s.name`,
         [id, ...inScope.values]
       );
-      return res.json({ supervisor: supervisor.rows[0], interns: interns.rows });
+      const view = await profileView(pool, id);
+      return res.json({
+        supervisor: { ...supervisor.rows[0], ...view?.profile },
+        completeness: view?.completeness,
+        interns: interns.rows,
+      });
     } catch (error) {
       console.error("SUPERVISOR PAGE ERROR:", error);
       return res.status(500).json({ message: "Failed to load the supervisor." });

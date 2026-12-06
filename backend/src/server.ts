@@ -39,10 +39,13 @@ import {
   scopeCondition,
   supervisorScopeSql,
   tokenRoles,
+  traineeInScope,
   traineeScopeSql,
   withScope,
 } from "./auth/scope";
 import { registerClearanceRoutes } from "./routes/clearance";
+import { profileView, readOwnProfile, registerSupervisorProfileRoutes, saveOwnProfile } from "./routes/supervisorProfile";
+import { suspendedMayWrite } from "./services/profileCompleteness";
 import { registerRoleRoutes, signInRole } from "./routes/roles";
 import { liveCoordinatorSql } from "./auth/grants";
 import { registerInstructorRoutes } from "./routes/instructor";
@@ -1311,7 +1314,7 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
       string
     > = {
       student: `SELECT is_active, auth_version, must_change_password, ${REVOKED_TOKEN_SQL} AS revoked FROM students WHERE student_id = $1`,
-      supervisor: `SELECT is_active, auth_version, must_change_password, ${REVOKED_TOKEN_SQL} AS revoked FROM supervisors WHERE supervisor_id = $1`,
+      supervisor: `SELECT is_active, auth_version, must_change_password, verification_status, ${REVOKED_TOKEN_SQL} AS revoked FROM supervisors WHERE supervisor_id = $1`,
       coordinator: `SELECT is_active, auth_version, must_change_password, ${REVOKED_TOKEN_SQL} AS revoked FROM coordinators WHERE coordinator_id = $1`,
       director: `SELECT is_active, auth_version, must_change_password, ${REVOKED_TOKEN_SQL} AS revoked FROM directors WHERE director_id = $1`,
       admin: `SELECT is_active, auth_version, must_change_password, ${REVOKED_TOKEN_SQL} AS revoked FROM system_admins WHERE admin_id = $1`,
@@ -1322,6 +1325,7 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
         auth_version: number;
         must_change_password: boolean;
         revoked: boolean;
+        verification_status?: string;
       }>(
         accountQueries[tokenRole],
         [payload.id, tokenHash(token)]
@@ -1339,6 +1343,18 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
       }
       if (passwordChangeBlocks(req, account.rows[0].must_change_password)) {
         return res.status(403).json(PASSWORD_CHANGE_REQUIRED_RESPONSE);
+      }
+      // Plan B Task 9: a suspended supervisor approves nothing. Everything they
+      // may still write is their own account (services/profileCompleteness.ts).
+      if (
+        tokenRole === "supervisor" &&
+        account.rows[0].verification_status === "suspended" &&
+        !suspendedMayWrite(req.method, req.path)
+      ) {
+        return res.status(403).json({
+          code: "SUPERVISOR_SUSPENDED",
+          message: "Your account is suspended, so you cannot approve or change anything. Ask the OJT coordinator.",
+        });
       }
     } catch (error) {
       console.error("ROLE ACCOUNT CHECK ERROR:", error);
@@ -8619,6 +8635,12 @@ app.post(
     const auth = (req as AuthedRequest).auth;
     const { student_id, category, rating, comments } = req.body;
 
+    // Plan B Task 9: a coordinator rates only a trainee inside their grant; one
+    // outside it is "not found", as one that does not exist is, before the body is read.
+    if (auth?.role === "coordinator" && student_id && !(await traineeInScope(pool, currentScope(), String(student_id)))) {
+      return res.status(404).json({ message: "Student not found." });
+    }
+
     if (!auth || !student_id || !rating) {
       return res.status(400).json({
         message:
@@ -9238,7 +9260,14 @@ app.get(
        ORDER BY d.is_unassigned DESC, LOWER(d.name), d.id`,
       [supervisorId]
     );
-    return res.json({ supervisor: result.rows[0], coordinator: coordinator.rows[0] ?? null, departments: departments.rows });
+    // Plan B Task 9: the profile's other fields, and how complete it is (design B section 8).
+    const view = await profileView(pool, supervisorId);
+    return res.json({
+      supervisor: { ...result.rows[0], ...view?.profile },
+      completeness: view?.completeness ?? { percent: 0, missing: [] },
+      coordinator: coordinator.rows[0] ?? null,
+      departments: departments.rows,
+    });
   } catch (error) {
     console.error("GET SUPERVISOR PROFILE ERROR:", error);
     return res.status(500).json({
@@ -9266,6 +9295,8 @@ app.put(
         message: "Name and email are required.",
       });
     }
+    const own = readOwnProfile(req.body);
+    if ("problem" in own) return res.status(400).json({ message: own.problem });
 
     // Plan B Task 7: the department is one of the company's own (a name from an
     // old client is matched, else "Unassigned"). Nothing sent keeps the one they have.
@@ -9290,10 +9321,13 @@ app.put(
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Supervisor not found." });
     }
+    await saveOwnProfile(pool, supervisorId, own.changes);
+    const view = await profileView(pool, supervisorId);
 
     return res.json({
       message: "Profile updated.",
-      supervisor: result.rows[0],
+      supervisor: { ...result.rows[0], ...view?.profile },
+      completeness: view?.completeness,
     });
   } catch (error: any) {
     if (error instanceof DepartmentError) return res.status(error.status).json({ message: error.reply });
@@ -10923,6 +10957,7 @@ app.get(
 registerAppealRoutes(app, { pool, requireRole, createNotification, notifyCoordinators, syncCompletion });
 registerMessageRoutes(app, { pool, requireRole, createNotification });
 registerAccountDetailRoutes(app, { pool, requireRole, requireCoordinator });
+registerSupervisorProfileRoutes(app, { pool, requireRole, requireCoordinator, savePrivateFile, deletePrivateFile });
 registerProjectionRoutes(app, { pool, requireRole });
 registerOfflineTimeInRoutes(app, {
   pool,

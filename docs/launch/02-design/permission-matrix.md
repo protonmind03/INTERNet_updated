@@ -13,7 +13,7 @@ grant (a coordinator's live role grants), system (everything; for templates, the
 | trainee profile | read, update (own) | read (supervised) | read (section) | read, update (grant) | read (system) | none |
 | attendance / DTR | create, read (own) | read, approve (supervised) | read (section) | read, update (grant) | read (system) | none |
 | journals, weekly reports | create, read (own) | read, update (supervised) | read, approve (section) | read (grant) | read (system) | none |
-| evaluation (FM-13) | read (own) | create, sign, read (supervised) | read (section) | read (grant) | read (system) | none |
+| evaluation (FM-13) | read, create (own) | create, sign, read (supervised) | read (section) | read, create (grant); update (system) | read (system) | none |
 | deployment | read (own) | read (supervised) | read (section) | create, update, read (grant) | read (system) | none |
 | company, department | read (own) | read, update (own) | read (section) | create, update, read (grant) | read (system) | none |
 | supervisor profile | read (own) | update, read (own) | read (section) | read, verify (grant) | read (system) | none |
@@ -35,8 +35,11 @@ all account ops = read, create, update.
 | coordinator | attendance / DTR | update | grant | override |
 | supervisor | journals, weekly reports | update | supervised | note |
 | instructor | journals, weekly reports | approve | section | review |
+| student | evaluation (FM-13) | create | own | addition: a trainee's feedback on their own placement (POST /api/evaluations), one a day |
 | supervisor | evaluation (FM-13) | sign | supervised | needs can_sign and position |
 | supervisor | evaluation (FM-13) | read | supervised | addition: implied, a role that writes it reads it in the same scope |
+| coordinator | evaluation (FM-13) | create | grant | addition: a teacher's rating of a trainee in the grant (POST /api/evaluations) |
+| coordinator | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every supervisor fills in (PUT /api/coordinator/evaluation-form); it is programme-wide, not a trainee record, until form templates move to the Director's approval (Plan A) |
 | coordinator | deployment | update | grant | update and transfer |
 | coordinator | deployment | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | student | company, department | read | own | own company |
@@ -108,7 +111,9 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/students/:studentId/daily-reports` | journal.read |  |
 | `PATCH /api/journals/:id/review` | journal.update |  |
 | `GET /api/final-evaluations/:studentId` | evaluation.read |  |
-| `PUT /api/final-evaluations/:studentId` | evaluation.create |  |
+| `PUT /api/final-evaluations/:studentId` | evaluation.sign |  |
+| `POST /api/evaluations` | evaluation.create |  |
+| `PUT /api/coordinator/evaluation-form` | evaluation.update |  |
 | `GET /api/company/:studentId` | deployment.read |  |
 | `GET /api/supervisor/:supervisorId/interns` | deployment.read |  |
 | `GET /api/coordinator/clearance` | deployment.read |  |
@@ -140,6 +145,8 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/coordinator/supervisors` | supervisorProfile.read |  |
 | `GET /api/coordinator/supervisors/:supervisorId/page` | supervisorProfile.read |  |
 | `PATCH /api/coordinator/supervisors/:supervisorId/status` | supervisorProfile.verify |  |
+| `PATCH /api/coordinator/supervisors/:supervisorId/verification` | supervisorProfile.verify |  |
+| `PUT /api/supervisors/:supervisorId/signature` | supervisorProfile.update |  |
 | `GET /api/coordinator/people/:role/:id/details` | supervisorProfile.read |  |
 | `PUT /api/coordinator/people/:role/:id/details` | supervisorProfile.verify |  |
 | `GET /api/messages/recipient/:role/:id` | supervisorProfile.read | supervisor: trainee.read; coordinator: trainee.read |
