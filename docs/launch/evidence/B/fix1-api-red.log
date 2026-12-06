@@ -1,0 +1,132 @@
+✔ the coordinator's home asks for the departments and supervisor checks inside the grant only (2417.209ms)
+✔ concerns and supervisors on the coordinator's home are counted inside the grant (179.8885ms)
+✔ a trainee's concern reaches only the coordinators whose grant covers them (350.2491ms)
+✔ the programs page counts only the reader's trainees (15.9237ms)
+✔ a trainee sees their own placement on Today (744.2178ms)
+✔ the Director reviews the grants a page at a time, newest first (274.6949ms)
+✔ the Director's overview and agencies are read through the Director's grants (238.7603ms)
+✔ the routes cleared from the scope allowlist answer inside the scope only (1219.7503ms)
+✖ a supervisor's interns come with their department and deployment, Unassigned shown as no department (247.9098ms)
+✖ the profile's missing fields say who fills them: the supervisor or the coordinator (251.4944ms)
+✖ (a)+(e) a campus coordinator's new requirement is asked of their programs only, and only those trainees are told (472.0845ms)
+✖ (b)+(e) a requirement aimed only at another campus is not found, before its body is read; its own coordinator tells only its trainees (241.0782ms)
+✖ (c) a requirement for every program, or for programs outside the grant too, is changed only by staff covering every campus (82.6164ms)
+✖ (d) a campus coordinator aims a requirement only at programs inside the grant (52.1853ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 8
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8183.0712
+
+✖ failing tests:
+
+test at test\homes.test.cjs:409:1
+✖ a supervisor's interns come with their department and deployment, Unassigned shown as no department (247.9098ms)
+  AssertionError [ERR_ASSERTION]: Unassigned is not a department
+  + actual - expected
+  
+  + undefined
+  - null
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:415:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:425:1
+✖ the profile's missing fields say who fills them: the supervisor or the coordinator (251.4944ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  undefined !== 'you'
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:431:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'you',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:474:1
+✖ (a)+(e) a campus coordinator's new requirement is asked of their programs only, and only those trainees are told (472.0845ms)
+  AssertionError [ERR_ASSERTION]: asked of the SC program
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:483:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:499:1
+✖ (b)+(e) a requirement aimed only at another campus is not found, before its body is read; its own coordinator tells only its trainees (241.0782ms)
+  AssertionError [ERR_ASSERTION]: 404 even with no name
+  
+  400 !== 404
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:505:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 404,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:521:1
+✖ (c) a requirement for every program, or for programs outside the grant too, is changed only by staff covering every campus (82.6164ms)
+  AssertionError [ERR_ASSERTION]: PUT 22: {"message":"Requirement name is required (max 100 characters)."}
+  
+  400 !== 403
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:528:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\homes.test.cjs:535:1
+✖ (d) a campus coordinator aims a requirement only at programs inside the grant (52.1853ms)
+  AssertionError [ERR_ASSERTION]: an IN program is refused as one that does not exist
+  
+  200 !== 400
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\homes.test.cjs:541:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/43fb1ac027a633a5/4b9899c6-e028-4777-a9f7-f5fa73a63123/scratchpad/api-tests.log

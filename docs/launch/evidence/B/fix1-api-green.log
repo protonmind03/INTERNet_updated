@@ -1,0 +1,23 @@
+✔ the coordinator's home asks for the departments and supervisor checks inside the grant only (2846.2715ms)
+✔ concerns and supervisors on the coordinator's home are counted inside the grant (168.0316ms)
+✔ a trainee's concern reaches only the coordinators whose grant covers them (454.4874ms)
+✔ the programs page counts only the reader's trainees (16.3923ms)
+✔ a trainee sees their own placement on Today (762.8416ms)
+✔ the Director reviews the grants a page at a time, newest first (157.3589ms)
+✔ the Director's overview and agencies are read through the Director's grants (230.2778ms)
+✔ the routes cleared from the scope allowlist answer inside the scope only (1274.9563ms)
+✔ a supervisor's interns come with their department and deployment, Unassigned shown as no department (637.6879ms)
+✔ the profile's missing fields say who fills them: the supervisor or the coordinator (311.6549ms)
+✔ (a)+(e) a campus coordinator's new requirement is asked of their programs only, and only those trainees are told (551.3706ms)
+✔ (b)+(e) a requirement aimed only at another campus is not found, before its body is read; its own coordinator tells only its trainees (564.284ms)
+✔ (c) a requirement for every program, or for programs outside the grant too, is changed only by staff covering every campus (184.8776ms)
+✔ (d) a campus coordinator aims a requirement only at programs inside the grant (243.7711ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9748.0798
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/43fb1ac027a633a5/4b9899c6-e028-4777-a9f7-f5fa73a63123/scratchpad/api-tests.log

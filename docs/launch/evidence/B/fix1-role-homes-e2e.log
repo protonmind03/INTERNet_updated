@@ -1,0 +1,15 @@
+
+Running 6 tests using 1 worker
+
+  ok 1 [journeys] › tests\role-homes.spec.ts:97:5 › each role lands on its home: the trainee sees their placement (4.3s)
+  ok 2 [journeys] › tests\role-homes.spec.ts:106:5 › each role lands on its home: the supervisor sees where their interns are placed, then their profile (2.8s)
+  ok 3 [journeys] › tests\role-homes.spec.ts:134:5 › each role lands on its home: the coordinator is asked for departments and supervisor checks (2.8s)
+  ok 4 [journeys] › tests\role-homes.spec.ts:142:5 › each role lands on its home: the instructor sees their sections (3.9s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 5 [journeys] › tests\role-homes.spec.ts:174:5 › each role lands on its home: the Director reviews the access coordinators gave (5.5s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 6 [journeys] › tests\role-homes.spec.ts:189:5 › each role lands on its home: the administrator opens on the accounts (5.3s)
+
+  6 passed (32.5s)
