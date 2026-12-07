@@ -30,11 +30,19 @@ export type Field = {
   source: string;
   /** The source is not one of SOURCES (or a loop item's field outside its loop). */
   unknownSource: boolean;
+  /**
+   * Not a plain value, loop or condition: raw XML ({{@name}}), a delimiter change
+   * ({{=[[ ]]=}}) or any other module or expression tag. fillTemplate refuses such a file.
+   */
+  unsupportedTag: boolean;
 };
 
 export type FieldSchema = Field[];
 
 const SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*|\d+)$/;
+
+/** A tag fillTemplate fills: a dotted name ("student.name", "weeks.0.tasks"), nothing else. */
+export const isPlainTag = (tag: string): boolean => tag.split(".").every((part) => SEGMENT.test(part));
 const isRecord = (root: string) => (RECORD_SOURCES as readonly string[]).includes(root);
 const isList = (root: string) => (LIST_SOURCES as readonly string[]).includes(root);
 

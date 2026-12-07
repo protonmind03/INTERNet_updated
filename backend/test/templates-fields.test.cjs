@@ -45,6 +45,7 @@ describe("parseFields", () => {
       required: true,
       source: "student.fullname",
       unknownSource: false,
+      unsupportedTag: false,
     });
     assert.equal(field(schema, "company.name").label, "Company", "the cell to its left");
     assert.equal(field(schema, "input.date").source, "input", "typed by the person filling the form");
@@ -68,7 +69,7 @@ describe("parseFields", () => {
         ],
       })
     );
-    assert.deepEqual(field(schema, "days"), { name: "days", label: "Days", type: "loop", required: true, source: "days[]", unknownSource: false });
+    assert.deepEqual(field(schema, "days"), { name: "days", label: "Days", type: "loop", required: true, source: "days[]", unknownSource: false, unsupportedTag: false });
     assert.equal(field(schema, "days[].date").source, "days[].date");
     assert.equal(field(schema, "days[].date").type, "date");
     assert.equal(field(schema, "days[].hours").type, "number");
@@ -84,6 +85,25 @@ describe("parseFields", () => {
     assert.throws(() => parseFields(new Uint8Array([1, 2, 3, 4])), /template guard/i);
   });
 
+  it("flags raw-XML ({{@...}}), delimiter changes and other tags it does not fill", () => {
+    const schema = parseFields(formDocx({ body: [p("{{@input.x}}"), p("{{=[[ ]]=}}"), p("{{student.name}}"), p("{{student.name | upper}}")] }));
+    assert.equal(field(schema, "@input.x").unsupportedTag, true);
+    assert.equal(field(schema, "@input.x").unknownSource, true);
+    assert.equal(field(schema, "=[[ ]]=").unsupportedTag, true);
+    assert.equal(field(schema, "student.name").unsupportedTag, false);
+    assert.equal(field(schema, "student.name | upper").unsupportedTag, true);
+  });
+
+  it("an inverted section ({{^days}}) is not a loop: names inside it are not loop fields", () => {
+    const schema = parseFields(formDocx({ body: [p("{{^days}}No days yet {{date}}{{/days}}"), p("{{#days}}{{hours}}{{/days}}")] }));
+    assert.equal(field(schema, "date").unknownSource, true, "{{date}} under {{^days}} has no day to read");
+    assert.equal(field(schema, "days[].hours").unknownSource, false, "the inverted section closed cleanly");
+  });
+
+  it("refuses a file with a DOCTYPE (entities are never expanded)", () => {
+    assert.throws(() => parseFields(formDocx({ doctype: true })), /template guard: dtd/i);
+  });
+
   it("SOURCES admits every placeholder of the 10 official forms that carry them", () => {
     assert.deepEqual(
       [...SOURCES].sort(),
@@ -93,7 +113,10 @@ describe("parseFields", () => {
       const schema = parseFields(seedFile(entry.code));
       if (WITH_PLACEHOLDERS.includes(entry.code)) assert.ok(schema.length > 0, `${entry.code} has fields`);
       else assert.deepEqual(schema, [], `${entry.code} has no placeholders`);
-      for (const f of schema) assert.equal(f.unknownSource, false, `${entry.code}: ${f.name} (${f.source})`);
+      for (const f of schema) {
+        assert.equal(f.unknownSource, false, `${entry.code}: ${f.name} (${f.source})`);
+        assert.equal(f.unsupportedTag, false, `${entry.code}: ${f.name}`);
+      }
     }
     const fm19 = parseFields(seedFile("FM-AA-INT-19"));
     for (let week = 0; week < 5; week++) assert.equal(field(fm19, `weeks.${week}.learned`).source, "weeks[].learned");
@@ -151,12 +174,60 @@ describe("diffVersions", () => {
     assert.equal(report.paragraphsChanged, 1);
   });
 
+  it("never pairs fields that differ only by a number (weeks.1 / weeks.2, aligned_1 / aligned_2)", () => {
+    const before = version([p("Week tasks: ", "{{weeks.1.tasks}}"), p("Rating: ", "{{input.aligned_1}}")]);
+    const after = version([p("Week tasks: ", "{{weeks.2.tasks}}"), p("Rating: ", "{{input.aligned_2}}")]);
+    const report = diffVersions(before, after);
+    assert.deepEqual(report.fieldsRenamed, []);
+    assert.deepEqual(report.fieldsRemoved, ["weeks.1.tasks", "input.aligned_1"]);
+    assert.deepEqual(report.fieldsAdded, ["weeks.2.tasks", "input.aligned_2"]);
+  });
+
+  it("a shared label is no evidence of a rename", () => {
+    // Both fields print "Signature"; one is replaced by an unrelated field under the same caption.
+    const before = version([p("Signature: ", "{{supervisor.name}}"), p("Signature: ", "{{input.company_representative}}")]);
+    const after = version([p("Signature: ", "{{supervisor.name}}"), p("Signature: ", "{{campus.ced_name}}")]);
+    const report = diffVersions(before, after);
+    assert.deepEqual(report.fieldsRenamed, []);
+    assert.deepEqual(report.fieldsRemoved, ["input.company_representative"]);
+    assert.deepEqual(report.fieldsAdded, ["campus.ced_name"]);
+  });
+
+  it("the same unique label at another position is no rename either", () => {
+    const before = version([p("Name: ", "{{student.fullname}}"), p("Course: ", "{{student.course}}"), p("Major: ", "{{student.major}}")]);
+    const after = version([p("Course: ", "{{student.course}}"), p("Major: ", "{{student.major}}"), p("Name: ", "{{student.name}}")]);
+    const report = diffVersions(before, after);
+    assert.deepEqual(report.fieldsRenamed, []);
+  });
+
   it("header revision 1 -> 2", () => {
     const report = diffVersions(prev, version(BASE, { rev: "02" }));
     assert.deepEqual(report.header, { codeChanged: false, revisionChanged: true, dateChanged: false });
     assert.deepEqual([report.fieldsAdded, report.fieldsRemoved, report.fieldsRenamed], [[], [], []]);
     assert.equal(report.paragraphsChanged + report.tablesChanged, 0);
     assert.ok(describeDiff(report).some((line) => /revision/i.test(line)));
+  });
+
+  it("reads other ways of writing the header: Revision No.: 2, full month names", () => {
+    const a = version(BASE, { rev: "1", date: "14-Oct-2024" });
+    const longForm = version(BASE, { revText: "Revision No.: 1", date: "14 October 2024" });
+    assert.deepEqual(diffVersions(a, longForm).header, { codeChanged: false, revisionChanged: false, dateChanged: false }, "the same facts, written longer");
+    const next = version(BASE, { revText: "Revision No.: 2", date: "October 15, 2024" });
+    const report = diffVersions(a, next);
+    assert.deepEqual(report.header, { codeChanged: false, revisionChanged: true, dateChanged: true });
+    assert.deepEqual(report.headerAfter, { code: "FM-AA-INT-99", revision: "2", date: "2024-10-15" });
+  });
+
+  it("reads the page header of all 24 official forms as MANIFEST records it", () => {
+    for (const entry of manifest) {
+      const bytes = seedFile(entry.code);
+      const { headerAfter } = diffVersions({ bytes, schema: [] }, { bytes, schema: [] });
+      assert.deepEqual(
+        headerAfter,
+        { code: entry.code, revision: String(Number(entry.psu_revision.replace(/^Rev\. /, ""))), date: entry.psu_revision_date },
+        entry.code
+      );
+    }
   });
 
   it("the same file twice: nothing changed", () => {
@@ -189,6 +260,16 @@ describe("fillTemplate (forms-core)", () => {
     assert.match(text, /Filed the week&apos;s reports|Filed the week's reports/);
     assert.match(text, /Records/);
     assert.doesNotMatch(text, /\{\{|\}\}/);
+  });
+
+  it("refuses a template with raw-XML or other module tags, before filling anything", () => {
+    for (const tag of ["{{@input.x}}", "{{=[[ ]]=}}[[@input.x]]"]) {
+      assert.throws(
+        () => fillTemplate(formDocx({ body: [p("Name: {{student.name}}"), p(tag)] }), { student: { name: "Ana" }, input: { x: "<w:p/>" } }),
+        (error) => error.name === "UnsupportedTagError" && /@?input\.x/.test(error.message),
+        tag
+      );
+    }
   });
 
   it("reads only the data's own properties", () => {

@@ -4,9 +4,15 @@ import { PLACEHOLDER, readDocx, type Block, type FieldSchema } from "./fields";
 // shown to the approver as a readable change report (describeDiff).
 //
 // Fields: added, removed, or renamed. A removed and an added field are one renamed
-// field when they sit at the same position and their names are within 3 edits
-// (Levenshtein), or when the form prints the same label beside them. The same label
-// at the same position is "high" confidence; either rule alone is "medium".
+// field only when they sit at the same position (the same index, or just after the
+// same field) and either
+//   - the form prints the same label beside them, a label no other field of either
+//     version has ("high" confidence), or
+//   - their names are within 3 edits (Levenshtein) ("medium").
+// Names that differ only in a number (weeks.1.tasks / weeks.2.tasks, aligned_1 /
+// aligned_2) are never paired: those are different fields of a numbered set.
+// A rename is a claim for a person to confirm, not a fact: the publish step (Task 4)
+// treats every fieldsRenamed[].from as removed until a field mapping confirms it.
 // Wording: paragraphs and tables that differ, compared in order (longest common
 // subsequence) with every placeholder read as a blank, so a renamed or moved field
 // alone is not a wording change.
@@ -42,23 +48,34 @@ export function levenshtein(a: string, b: string): number {
   return row[b.length];
 }
 
-const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const labelKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+/** How many fields print each label. */
+const labelCounts = (schema: FieldSchema) => {
+  const counts = new Map<string, number>();
+  for (const f of schema) counts.set(labelKey(f.label), (counts.get(labelKey(f.label)) ?? 0) + 1);
+  return counts;
+};
+/** weeks.1.tasks and weeks.2.tasks, aligned_1 and aligned_2: one numbered set, different fields. */
+const differOnlyByNumber = (a: string, b: string) => a.replace(/\d+/g, "#") === b.replace(/\d+/g, "#");
 
 function renames(prev: FieldSchema, next: FieldSchema): Rename[] {
   const prevNames = new Set(prev.map((f) => f.name));
   const nextNames = new Set(next.map((f) => f.name));
+  const prevLabels = labelCounts(prev);
+  const nextLabels = labelCounts(next);
   const candidates: { from: string; to: string; score: number; distance: number }[] = [];
   prev.forEach((before, i) => {
     if (nextNames.has(before.name)) return;
     next.forEach((after, j) => {
       if (prevNames.has(after.name) || (before.type === "loop") !== (after.type === "loop")) return;
+      if (differOnlyByNumber(before.name, after.name)) return;
       // Same position: the same index, or the same field just before it.
       const samePosition = i === j || (i > 0 && j > 0 && prev[i - 1].name === next[j - 1].name);
+      if (!samePosition) return;
       const distance = levenshtein(before.name, after.name);
-      const byPosition = samePosition && distance <= 3;
-      const byLabel = sameLabel(before.label, after.label);
-      // High: the same label at the same place. Medium: one of the two rules alone.
-      if (byPosition || byLabel) candidates.push({ from: before.name, to: after.name, score: byLabel && samePosition ? 2 : 1, distance });
+      const key = labelKey(before.label);
+      const byLabel = key === labelKey(after.label) && prevLabels.get(key) === 1 && nextLabels.get(key) === 1;
+      if (byLabel || distance <= 3) candidates.push({ from: before.name, to: after.name, score: byLabel ? 2 : 1, distance });
     });
   });
   candidates.sort((a, b) => b.score - a.score || a.distance - b.distance);
@@ -106,11 +123,31 @@ const blockTexts = (blocks: Block[], kind: Block["kind"]) =>
     .filter((b) => b.kind === kind)
     .map((b) => (b.kind === "p" ? blank(b.text) : b.rows.map((row) => row.map(blank).join(" | ")).join("\n")));
 
+const MONTH = String.raw`(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?`;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DAY_MONTH_YEAR = new RegExp(String.raw`\b(\d{1,2})[-\s./]+${MONTH}[-\s.,/]+(\d{4})\b`, "i");
+const MONTH_DAY_YEAR = new RegExp(String.raw`\b${MONTH}\s+(\d{1,2}),?\s+(\d{4})\b`, "i");
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
+
+/** "14-Oct-2024", "14 October 2024", "October 14, 2024" or "2024-10-14", as 2024-10-14. */
+function headerDate(text: string): string | null {
+  const iso = (year: string, month: number, day: string) => `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
+  const month = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
+  let m = DAY_MONTH_YEAR.exec(text);
+  if (m) return iso(m[3], month(m[2]), m[1]);
+  m = MONTH_DAY_YEAR.exec(text);
+  if (m) return iso(m[3], month(m[1]), m[2]);
+  m = ISO_DATE.exec(text);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+/** The form code, revision number ("Rev. 01", "Revision No.: 2" give "1", "2") and revision date (ISO). */
 export function headerFacts(headerText: string): HeaderFacts {
+  const revision = /\bRev(?:ision)?\.?\s*(?:No\.?)?\s*:?\s*(\d+)/i.exec(headerText)?.[1];
   return {
-    code: headerText.match(/FM-[A-Z]{2}-[A-Z]{2,}-\d+[a-z]?/i)?.[0].toUpperCase() ?? null,
-    revision: headerText.match(/Rev(?:ision)?\.?\s*(?:No\.?\s*)?(\d+)/i)?.[1] ?? null,
-    date: headerText.match(/\b\d{1,2}[-\s][A-Z][a-z]{2}[-\s]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/)?.[0] ?? null,
+    code: headerText.match(/FM-[A-Z]{2}-[A-Z]{2,}-\d+[a-z]?/i)?.[0] ?? null,
+    revision: revision === undefined ? null : String(Number(revision)),
+    date: headerDate(headerText),
   };
 }
 
@@ -125,7 +162,6 @@ export function diffVersions(prev: Version, next: Version): DiffReport {
   const nextNames = new Set(next.schema.map((f) => f.name));
   const headerBefore = headerFacts(before.headerText);
   const headerAfter = headerFacts(after.headerText);
-  const revision = (r: string | null) => (r === null ? null : Number(r));
   return {
     fieldsAdded: next.schema.filter((f) => !prevNames.has(f.name) && !renamedTo.has(f.name)).map((f) => f.name),
     fieldsRemoved: prev.schema.filter((f) => !nextNames.has(f.name) && !renamedFrom.has(f.name)).map((f) => f.name),
@@ -134,7 +170,7 @@ export function diffVersions(prev: Version, next: Version): DiffReport {
     tablesChanged: changedCount(blockTexts(before.blocks, "table"), blockTexts(after.blocks, "table")),
     header: {
       codeChanged: headerBefore.code !== headerAfter.code,
-      revisionChanged: revision(headerBefore.revision) !== revision(headerAfter.revision),
+      revisionChanged: headerBefore.revision !== headerAfter.revision,
       dateChanged: headerBefore.date !== headerAfter.date,
     },
     headerBefore,

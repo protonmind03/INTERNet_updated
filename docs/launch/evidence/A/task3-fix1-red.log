@@ -1,0 +1,209 @@
+## node --test test/templates-fields.test.cjs (fix round 1, before the fixes)
+▶ parseFields
+  ✖ lists each placeholder once, in document order, with a label, type and source (9.0686ms)
+  ✔ flags a source outside SOURCES, and a loop field outside its loop (5.3952ms)
+  ✖ reads loops ({{#days}}...{{/days}}) and numbered weeks ({{weeks.0.tasks}}) (2.8463ms)
+  ✔ decodes &amp; in labels and refuses a file the upload guard refuses (2.7125ms)
+  ✖ flags raw-XML ({{@...}}), delimiter changes and other tags it does not fill (2.6008ms)
+  ✖ an inverted section ({{^days}}) is not a loop: names inside it are not loop fields (2.8412ms)
+  ✔ refuses a file with a DOCTYPE (entities are never expanded) (2.6579ms)
+  ✔ SOURCES admits every placeholder of the 10 official forms that carry them (931.4005ms)
+  ✔ sourceOf names the source of a tag (0.4958ms)
+✖ parseFields (961.4116ms)
+▶ diffVersions
+  ✔ a field added (6.4142ms)
+  ✔ a field removed (4.7004ms)
+  ✔ {{student.fullname}} renamed {{student.name}} (4.7794ms)
+  ✔ a rename at the same position within 3 edits, with a new label (5.6472ms)
+  ✖ never pairs fields that differ only by a number (weeks.1 / weeks.2, aligned_1 / aligned_2) (11.0763ms)
+  ✖ a shared label is no evidence of a rename (9.9632ms)
+  ✖ the same unique label at another position is no rename either (6.6813ms)
+  ✔ header revision 1 -> 2 (4.1981ms)
+  ✖ reads other ways of writing the header: Revision No.: 2, full month names (10.7366ms)
+  ✔ the same file twice: nothing changed (2.4499ms)
+✖ diffVersions (67.2779ms)
+▶ fillTemplate (forms-core)
+  ✔ puts the trainee's name into FM-17 and fills one table row per day (65.8836ms)
+  ✔ fills numbered weeks (FM-19) and leaves no placeholder behind (22.6792ms)
+  ✖ refuses a template with raw-XML or other module tags, before filling anything (5.6519ms)
+  ✔ reads only the data's own properties (3.6463ms)
+  ✔ runs in the browser too: no Node-only modules (1.342ms)
+✖ fillTemplate (forms-core) (99.5019ms)
+ℹ tests 24
+ℹ suites 3
+ℹ pass 15
+ℹ fail 9
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1454.2177
+
+✖ failing tests:
+
+test at test\templates-fields.test.cjs:35:3
+✖ lists each placeholder once, in document order, with a label, type and source (9.0686ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      label: 'Name of Trainee',
+      name: 'student.fullname',
+      required: true,
+      source: 'student.fullname',
+      type: 'text',
+      unknownSource: false,
+  -   unsupportedTag: false
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { name: 'student.fullname', label: 'Name of Trainee', type: 'text', required: true, source: 'student.fullname', unknownSource: false },
+    expected: { name: 'student.fullname', label: 'Name of Trainee', type: 'text', required: true, source: 'student.fullname', unknownSource: false, unsupportedTag: false },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:62:3
+✖ reads loops ({{#days}}...{{/days}}) and numbered weeks ({{weeks.0.tasks}}) (2.8463ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      label: 'Days',
+      name: 'days',
+      required: true,
+      source: 'days[]',
+      type: 'loop',
+      unknownSource: false,
+  -   unsupportedTag: false
+    }
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { name: 'days', label: 'Days', type: 'loop', required: true, source: 'days[]', unknownSource: false },
+    expected: { name: 'days', label: 'Days', type: 'loop', required: true, source: 'days[]', unknownSource: false, unsupportedTag: false },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:88:3
+✖ flags raw-XML ({{@...}}), delimiter changes and other tags it does not fill (2.6008ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - true
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:97:3
+✖ an inverted section ({{^days}}) is not a loop: names inside it are not loop fields (2.8412ms)
+  TypeError: Cannot read properties of undefined (reading 'unknownSource')
+
+test at test\templates-fields.test.cjs:174:3
+✖ never pairs fields that differ only by a number (weeks.1 / weeks.2, aligned_1 / aligned_2) (11.0763ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   {
+  +     confidence: 'high',
+  +     from: 'weeks.1.tasks',
+  +     to: 'weeks.2.tasks'
+  +   },
+  +   {
+  +     confidence: 'high',
+  +     from: 'input.aligned_1',
+  +     to: 'input.aligned_2'
+  +   }
+  + ]
+  - []
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ { from: 'weeks.1.tasks', to: 'weeks.2.tasks', confidence: 'high' }, { from: 'input.aligned_1', to: 'input.aligned_2', confidence: 'high' } ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:183:3
+✖ a shared label is no evidence of a rename (9.9632ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   {
+  +     confidence: 'high',
+  +     from: 'input.company_representative',
+  +     to: 'campus.ced_name'
+  +   }
+  + ]
+  - []
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ { from: 'input.company_representative', to: 'campus.ced_name', confidence: 'high' } ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:193:3
+✖ the same unique label at another position is no rename either (6.6813ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   {
+  +     confidence: 'medium',
+  +     from: 'student.fullname',
+  +     to: 'student.name'
+  +   }
+  + ]
+  - []
+  
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ { from: 'student.fullname', to: 'student.name', confidence: 'medium' } ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:208:3
+✖ reads other ways of writing the header: Revision No.: 2, full month names (10.7366ms)
+  AssertionError [ERR_ASSERTION]: the same facts, written longer
+  + actual - expected
+  
+    {
+      codeChanged: false,
+  +   dateChanged: true,
+  +   revisionChanged: true
+  -   dateChanged: false,
+  -   revisionChanged: false
+    }
+  
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: { codeChanged: false, revisionChanged: true, dateChanged: true },
+    expected: { codeChanged: false, revisionChanged: false, dateChanged: false },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-fields.test.cjs:250:3
+✖ refuses a template with raw-XML or other module tags, before filling anything (5.6519ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception: {{@input.x}}
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    operator: 'throws',
+    diff: 'simple'
+  }

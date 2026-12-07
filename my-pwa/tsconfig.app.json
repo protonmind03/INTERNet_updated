@@ -25,7 +25,6 @@
     /* forms-core, shared with the backend (vite.config.ts sets the same aliases) */
     "paths": {
       "@forms-core": ["../backend/src/forms-core/index.ts"],
-      "@forms-core/*": ["../backend/src/forms-core/*"],
       "docxtemplater": ["./node_modules/docxtemplater"],
       "pizzip": ["./node_modules/pizzip"]
     }

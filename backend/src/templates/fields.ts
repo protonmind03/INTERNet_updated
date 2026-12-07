@@ -1,13 +1,14 @@
 import { unzipSync } from "fflate";
 import { inspectDocx } from "./guard";
-import { sourceOf, type Field, type FieldSchema, type FieldType } from "../forms-core/sources";
+import { isPlainTag, sourceOf, type Field, type FieldSchema, type FieldType } from "../forms-core/sources";
 
 // The placeholder parser (Plan A, Task 3; design A §5 step 6).
 //
 // parseFields(bytes) lists a template's {{placeholders}} as its field_schema: one
 // entry per name, in document order, with a label (what the form prints beside it),
 // a type, whether it is required and its source (forms-core/sources.ts); a source
-// outside SOURCES is flagged unknownSource.
+// outside SOURCES is flagged unknownSource; a tag fillTemplate will not fill (raw XML
+// {{@name}}, a delimiter change {{=[[ ]]=}}, any expression) is flagged unsupportedTag.
 //
 // The file must pass the upload guard first (inspectDocx). Its parts are then read
 // here with a small reader that understands only what Word writes: elements, text,
@@ -264,16 +265,21 @@ function typeOf(name: string, source: string): FieldType {
 const optional = (name: string, type: FieldType) =>
   type === "checkbox" || /other|concerns|problems|remarks|needs_improvement/.test(lastSegment(name));
 
-function collect(paragraphs: Paragraph[], fields: Map<string, Field>, loops: string[]): void {
+/** Open sections, outermost first. An inverted one ({{^days}}: "when there are none") has no item to read. */
+type Section = { tag: string; inverted: boolean };
+
+function collect(paragraphs: Paragraph[], fields: Map<string, Field>, sections: Section[]): void {
   paragraphs.forEach((paragraph, index) => {
     for (const match of paragraph.text.matchAll(PLACEHOLDER)) {
       const [whole, mark, tag] = match;
       const at = match.index ?? 0;
       if (mark === "/") {
-        const open = loops.lastIndexOf(tag);
-        if (open >= 0) loops.splice(open);
+        const open = sections.map((s) => s.tag).lastIndexOf(tag);
+        if (open >= 0) sections.splice(open);
         continue;
       }
+      const loops = sections.filter((s) => !s.inverted).map((s) => s.tag);
+      const unsupportedTag = !isPlainTag(tag);
       const { source, known } = sourceOf(tag, loops);
       const isLoop = mark === "#" || mark === "^";
       // A loop item's field is named by its loop: days[].date.
@@ -287,9 +293,10 @@ function collect(paragraphs: Paragraph[], fields: Map<string, Field>, loops: str
           required: !optional(name, type),
           source,
           unknownSource: !known,
+          unsupportedTag,
         });
       }
-      if (isLoop) loops.push(tag);
+      if (isLoop) sections.push({ tag, inverted: mark === "^" });
     }
   });
 }

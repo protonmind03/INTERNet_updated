@@ -2,7 +2,8 @@
 // built in memory. Each has a page header with a form code, revision and date, like
 // the official forms, and a body of paragraphs and tables given as plain text.
 //
-//   formDocx({ body, header })   body: an array of p("text") and table([["a", "b"], ...])
+//   formDocx({ body, header, doctype })   body: an array of p("text") and table([["a", "b"], ...]);
+//                                header: { code, rev | revText, date }; doctype: add a DOCTYPE with an entity
 //   p(text), table(rows)         the body's pieces
 //   BASE                         the body the change-report pairs start from
 const { zipSync, strToU8 } = require("fflate");
@@ -23,13 +24,14 @@ const table = (rows) => ({
   xml: `<w:tbl>${rows.map((row) => `<w:tr>${row.map((cell) => `<w:tc>${p(cell).xml}</w:tc>`).join("")}</w:tr>`).join("")}</w:tbl>`,
 });
 
-function formDocx({ body, header = {} } = {}) {
+function formDocx({ body, header = {}, doctype = false } = {}) {
   const { code = "FM-AA-INT-99", rev = "01", date = "14-Oct-2024" } = header;
+  const revText = header.revText ?? `Rev. ${rev}`;
   const headerXml =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<w:hdr xmlns:w="${W}"><w:tbl><w:tr>` +
     `<w:tc><w:p><w:r><w:t>${code}</w:t></w:r></w:p></w:tc>` +
-    `<w:tc><w:p><w:r><w:t xml:space="preserve">Rev. ${rev}</w:t></w:r></w:p></w:tc>` +
+    `<w:tc><w:p><w:r><w:t xml:space="preserve">${revText}</w:t></w:r></w:p></w:tc>` +
     `<w:tc><w:p><w:r><w:t>${date}</w:t></w:r></w:p></w:tc>` +
     "</w:tr></w:tbl></w:hdr>";
   const parts = {
@@ -54,6 +56,7 @@ function formDocx({ body, header = {} } = {}) {
     "word/header1.xml": headerXml,
     "word/document.xml":
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      (doctype ? '<!DOCTYPE w:document [<!ENTITY who "Juan">]>' : "") +
       `<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${(body ?? BASE).map((b) => b.xml).join("")}` +
       '<w:sectPr><w:headerReference w:type="default" r:id="rId9"/></w:sectPr></w:body></w:document>',
   };

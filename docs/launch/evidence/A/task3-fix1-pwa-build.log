@@ -1,0 +1,24 @@
+## backend/node_modules renamed away: ls: cannot access '../backend/node_modules': No such file or directory
+## npx tsc -b
+exit 0
+## npm run build
+precache  246 entries (5201.05 KiB)
+files generated
+[33m[33m[PLUGIN_TIMINGS] [0mJavaScript callbacks ran for 10.0s. The build took 6.7s. Callbacks such as `closeBundle` run after the build ends, so callback time can be more than build time.
+The slowest callbacks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - plugin vite-plugin-pwa:build closeBundle (60%, 4.0s, 1 call)
+Additional callback time came from the callbacks below and from callbacks under 1s.
+3 callbacks are listed without a time. Their calls overlapped, so the time inside one call includes work from other calls. To find their cost, profile the build with `node --cpu-prof`:
+  - plugin vite:css transform (8 calls)
+  - plugin vite:build-html transform (5 calls)
+  - plugin @tailwindcss/vite:generate:build transform (8 calls)
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m
+exit 0
+## forms-core bundled with the app's aliases, then run
+bundle: forms-core.js 593794 bytes; mentions backend/node_modules: false
+SOURCES: student, deployment, company, department, supervisor, campus, term, weeks, days, input
+filled FM-17 holds the name: true | the day row: true | no {{ left: true
+exit 0
+## npx eslint src/lib/formsCore.ts vite.config.ts
+exit 0
