@@ -792,8 +792,11 @@ export async function openRowsPinnedTo(db: Tx, versionId: number): Promise<Recor
 
 /**
  * The fields of a template that automations read (scheduled reports, reminders that
- * quote a form). TODO(Plan A Task 7): there is no automation registry yet; Task 7,
- * which fills forms from the library, adds one and answers here. Until then: none.
+ * quote a form). None today: Task 7 fills the trainee's forms on the phone, from the
+ * version a submission is pinned to, so no server job reads a template's fields.
+ * TODO(Plan A Task 8 and later): the first server-side fills (Task 8's PDF job, then
+ * the office's forms FM-AA-INT-05/08/09/16) answer here with the fields they read, so
+ * the publish block also covers them.
  */
 export function automationFieldsOf(_code: string): string[] {
   return [];

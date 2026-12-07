@@ -213,6 +213,8 @@ function FeedbackFormPanel() {
     date: submittedAt ? phDateKey(submittedAt) : phToday(),
   };
   const blocks = feedbackBlocks(feedback);
+  // The version the form was started on (none yet: the one in force; made before the library: the app's own layout).
+  const pinned = loaded ? (loaded.template_version_id ?? null) : undefined;
   const campus = header?.institution.campus_name || undefined;
 
   return (
@@ -342,9 +344,9 @@ function FeedbackFormPanel() {
               </h3>
               <p className="text-[12.5px] text-slate-600">Fills in as you answer. Sign it once printed.</p>
             </div>
-            <FormButtons meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} fileName={fileNameFor(FEEDBACK, name)} library={feedbackData(feedback, campus)} />
+            <FormButtons meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} fileName={fileNameFor(FEEDBACK, name)} library={feedbackData(feedback, campus)} pinned={pinned} />
           </div>
-          <FormPreview meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} label="Preview of the feedback form" library />
+          <FormPreview meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} label="Preview of the feedback form" library pinned={pinned} />
         </section>
       </div>
     </div>

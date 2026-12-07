@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { expect, test, type Download, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { api, apiSession, signIn } from "./helpers";
 
 /*
 |--------------------------------------------------------------------------
@@ -16,6 +16,8 @@ import { signIn } from "./helpers";
 | changed to "Rev. 9") in force with the backend's own lifecycle code
 | (support/publish-form.cjs), then the trainee saves the Internship Time
 | Frame from Fill and print, online and then offline from the kept copy.
+| Then a feedback form (FM-AA-INT-20) started on v1.0 is printed after v1.1
+| is in force: still v1.0's file, and logged as v1.0 (Task 7 review I1).
 |
 | Needs DATABASE_PUBLIC_URL and PRIVATE_UPLOAD_DIR, as the API has them.
 |
@@ -28,15 +30,21 @@ const { unzipSync, strFromU8 } = fromBackend("fflate") as typeof import("fflate"
 test.use({ viewport: { width: 1280, height: 900 } });
 test.describe.configure({ mode: "serial" });
 
-let published: { code: string; version: string; id: number; status: string; psu_revision: string };
+type Published = { code: string; version: string; id: number; status: string; psu_revision: string };
+let published: Published;
 
-test.beforeAll(() => {
-  const printed = execFileSync(process.execPath, [path.join(backend, "node_modules/tsx/dist/cli.mjs"), path.join(__dirname, "support", "publish-form.cjs"), "FM-AA-INT-17"], {
+/** Puts a version of a form in force (support/publish-form.cjs, on this machine's database only). */
+function publishForm(...args: string[]): Published {
+  const printed = execFileSync(process.execPath, [path.join(backend, "node_modules/tsx/dist/cli.mjs"), path.join(__dirname, "support", "publish-form.cjs"), ...args], {
     cwd: backend,
     env: process.env,
     encoding: "utf8",
   });
-  published = JSON.parse(printed.trim().split("\n").pop() ?? "{}");
+  return JSON.parse(printed.trim().split("\n").pop() ?? "{}");
+}
+
+test.beforeAll(() => {
+  published = publishForm("FM-AA-INT-17");
   expect(published.status).toBe("published");
   expect(published.psu_revision).toBe("Rev. 9");
 });
@@ -83,7 +91,8 @@ test("trainee prints FM-17 from the library with the published revision in the h
   await expect(page.getByText("Saved as a Word file in your downloads.")).toBeVisible();
 });
 
-test("offline trainee with cached v1 still produces the docx", async ({ page, context }) => {
+// Offline printing from the kept copy. A form started on v1 still printing v1 after v2 (Acceptance 4) is the feedback journey below.
+test("offline trainee with the copy kept on the phone still produces the docx", async ({ page, context }) => {
   await openTimeFrame(page);
   // The version's file is kept on the phone once the form is opened online.
   await expect
@@ -105,5 +114,40 @@ test("offline trainee with cached v1 still produces the docx", async ({ page, co
     expect(body).toContain("Demo Student");
   } finally {
     await context.setOffline(false);
+  }
+});
+
+test("a feedback form started on v1 still prints v1 online after v2 is in force", async ({ page }) => {
+  const student = await apiSession("student");
+  const form = `/api/students/${encodeURIComponent(student.id)}/feedback-form`;
+  // FM-AA-INT-20 v1.0 in force, and the trainee's form started afresh on it.
+  const v1 = publishForm("FM-AA-INT-20", "--only-first", `--reset-feedback=${student.id}`);
+  expect(v1).toMatchObject({ version: "1.0", status: "published", psu_revision: "Rev. 1" });
+  const started = await api<{ form: { template_version_id: number | null } }>(student.token, "PUT", form, { ratings: {}, problems_met: "", other_concerns: "" });
+  expect(started.status, JSON.stringify(started.body)).toBe(200);
+  expect(started.body.form.template_version_id).toBe(v1.id);
+  // v1.1 ("Rev. 9") goes into force while the form is still being written.
+  const v2 = publishForm("FM-AA-INT-20");
+  expect(v2).toMatchObject({ version: "1.1", status: "published", psu_revision: "Rev. 9" });
+
+  try {
+    await signIn(page, "student");
+    await page.goto("/student/resolution?tab=evaluation");
+    const preview = page.getByRole("article", { name: "Student-Intern's Feedback Form" });
+    await expect(preview.locator(".pf-code")).toContainText("FM-AA-INT-20");
+    await expect(preview.locator(".pf-code")).toContainText("Rev. 1");
+    await expect(preview.locator(".pf-code")).not.toContainText("Rev. 9");
+
+    // Online, the Word file is v1.0's own file, and it is logged as v1.0.
+    const logged = page.waitForRequest((request) => request.method() === "POST" && /\/api\/templates\/FM-AA-INT-20\/versions\/[^/]+\/outputs$/.test(request.url()));
+    const { headers } = await wordText(await saveWord(page));
+    expect(headers.replace(/\s+/g, "")).toContain("Rev.1");
+    expect(headers.replace(/\s+/g, "")).not.toContain("Rev.9");
+    expect((await logged).url()).toContain("/versions/1.0/outputs");
+    await expect(page.getByText("Saved as a Word file in your downloads.", { exact: true })).toBeVisible();
+  } finally {
+    // Left sent, as the earlier journeys (change1108) left it.
+    const ratings = Object.fromEntries(["aligned", "challenging", "learning", "policies", "relationship", "hazards", "safety"].map((key) => [key, 4]));
+    await api(student.token, "PUT", form, { ratings, problems_met: "", other_concerns: "", submit: true });
   }
 });

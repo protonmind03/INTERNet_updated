@@ -107,7 +107,7 @@ export function registerTraineeRecordRoutes(app: express.Express, deps: Dependen
     try {
       if (!(await mayRead(req, String(req.params.studentId)))) return res.status(403).json({ message: "You can't read this student's feedback form." });
       const found = await pool.query(
-        `SELECT ratings, problems_met, other_concerns, submitted_at, updated_at FROM student_feedback_forms WHERE student_id = $1`,
+        `SELECT ratings, problems_met, other_concerns, submitted_at, updated_at, template_version_id FROM student_feedback_forms WHERE student_id = $1`,
         [req.params.studentId]
       );
       return res.json({ form: found.rows[0] ?? null, criteria: FEEDBACK_CRITERIA, scale: FEEDBACK_SCALE });
@@ -141,7 +141,7 @@ export function registerTraineeRecordRoutes(app: express.Express, deps: Dependen
            other_concerns = EXCLUDED.other_concerns,
            submitted_at = COALESCE(f.submitted_at, EXCLUDED.submitted_at),
            updated_at = NOW()
-         RETURNING ratings, problems_met, other_concerns, submitted_at, updated_at`,
+         RETURNING ratings, problems_met, other_concerns, submitted_at, updated_at, template_version_id`,
         [studentId, JSON.stringify(form.ratings), form.problems_met, form.other_concerns, form.submit, pin]
       );
       // change1108: the first time it is sent, the coordinators hear of it, with the way to the student's reports.

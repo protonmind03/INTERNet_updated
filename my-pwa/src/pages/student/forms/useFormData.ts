@@ -83,7 +83,7 @@ export function timeframeFrom(logs: AttendanceLog[], header: TimeRecordHeaderDat
   };
 }
 
-export type JournalWeek = { week_start: string; activities: string; learnings: string; status?: string };
+export type JournalWeek = { week_start: string; activities: string; learnings: string; status?: string; template_version_id?: number | null };
 
 /** The weekly reports, oldest first, as the Weekly Report's rows. */
 export function weeklyFrom(journals: JournalWeek[], logs: AttendanceLog[], header: TimeRecordHeaderData | null, fields: Fields | null): WeeklyData {

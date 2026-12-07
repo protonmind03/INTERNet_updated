@@ -13,6 +13,7 @@ import { getInitials } from "../lib/format";
 import { useNavCounts } from "../lib/navCounts";
 import { waitingSteps } from "../lib/offlineQueue";
 import { pendingPhotos, usePendingPhotoSender } from "../lib/pendingPhotos";
+import { useOutputLogSender } from "../lib/formLibrary";
 import { signOut as endSession, useAccount } from "../lib/session";
 import { useSpotlightParam } from "../lib/spotlight";
 import { useWaitingCount } from "../lib/useWaitingCount";
@@ -127,6 +128,8 @@ function StudentChrome({ title, actions, showPhotoRedo = true, folderLabel, chil
   const [unsent, setUnsent] = useState(0);
   // Report photos kept on this phone are sent whenever it comes back online, from any page.
   usePendingPhotoSender();
+  // Forms printed offline from the library are logged once the connection is back (Task 7 review M3).
+  useOutputLogSender();
   const [unsentPhotos, setUnsentPhotos] = useState(0);
   // Phase 1.8: on a shared phone, what waits to be sent is erased too; otherwise it waits for this account.
   const [sharedPhone, setSharedPhone] = useState(false);

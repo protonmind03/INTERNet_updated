@@ -24,6 +24,12 @@ import { libraryMeta } from "./libraryData";
 | in force is saved as Word from that version's own file, filled in on this
 | device (lib/formLibrary.ts), and the sheet's header shows that version's
 | revision. With none in force, everything is as before (ruling P1).
+| `pinned`: the version the submission was started on (its
+| template_version_id), so a form started on v1 is filled, shown and logged
+| as v1 after v2 is in force; null (made before the library) is the app's own
+| layout. If the official file cannot be filled (not on the phone and no
+| connection, a bad download), the Word file is made with the app's own
+| layout instead, and nothing is logged (review M2).
 |
 */
 
@@ -37,6 +43,7 @@ export default function FormButtons({
   size = "md",
   printLabel = "Print",
   library,
+  pinned,
 }: {
   meta: DocMeta;
   blocks: Block[];
@@ -48,8 +55,10 @@ export default function FormButtons({
   printLabel?: string;
   /** The answers for the official file; without it the form is never filled from the library. */
   library?: FillData;
+  /** The submission's template_version_id: null for none (the app's own layout); left out when there is no submission (the version in force). */
+  pinned?: number | null;
 }) {
-  const version = useLibraryVersion(library ? meta.code?.code : undefined);
+  const version = useLibraryVersion(library ? meta.code?.code : undefined, "student", pinned);
   const shown = libraryMeta(meta, version);
   const own = useRef<HTMLElement>(null);
   const [saving, setSaving] = useState(false);
@@ -94,19 +103,27 @@ export default function FormButtons({
     setMenu(false);
     setSaving(true);
     try {
+      let ownLayout = false;
       if (kind === "docx" && library && version) {
-        // The university's own file, filled here (it works offline from the kept copy).
-        const filled = await fillFromLibrary(version, library);
-        (await import("./formOutput")).downloadBlob(filled, `${fileName}.docx`);
-        void logOutput(version, "docx");
-        toast.success("Saved as a Word file in your downloads.");
-        return;
+        try {
+          // The university's own file, filled here (it works offline from the kept copy).
+          const filled = await fillFromLibrary(version, library, "student", pinned === undefined);
+          (await import("./formOutput")).downloadBlob(filled, `${fileName}.docx`);
+          void logOutput(version, "docx");
+          toast.success("Saved as a Word file in your downloads.");
+          return;
+        } catch {
+          // Not on this phone and no connection, or a bad download: the app's own layout instead.
+          ownLayout = true;
+        }
       }
       const node = await sheetNow();
       if (!node) return;
       if (kind === "pdf") await (await import("./formPdf")).saveFormPdf(shown, blocks, node, fileName, campus);
       else await (await import("./formOutput")).saveFormDocx(shown, blocks, node, fileName, campus);
-      toast.success(kind === "pdf" ? "Saved as a PDF in your downloads." : "Saved as a Word file in your downloads.");
+      toast.success(
+        kind === "pdf" ? "Saved as a PDF in your downloads." : ownLayout ? "Saved as a Word file in your downloads, in the app's own layout." : "Saved as a Word file in your downloads."
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The file could not be made.");
     } finally {
@@ -162,6 +179,7 @@ export function FormPreview({
   campus,
   label = "Preview of the form",
   library = false,
+  pinned,
 }: {
   meta: DocMeta;
   blocks: Block[];
@@ -170,8 +188,10 @@ export function FormPreview({
   label?: string;
   /** Shows the revision of the version in force in the header (as FormButtons with `library` saves it). */
   library?: boolean;
+  /** As FormButtons' `pinned`. */
+  pinned?: number | null;
 }) {
-  const shown = libraryMeta(meta, useLibraryVersion(library ? meta.code?.code : undefined));
+  const shown = libraryMeta(meta, useLibraryVersion(library ? meta.code?.code : undefined, "student", pinned));
   return (
     <div tabIndex={0} role="region" aria-label={label} className="psu-preview overflow-x-auto rounded-2xl bg-slate-200/70 p-3 ring-1 ring-inset ring-(--role-hairline) sm:p-5">
       <div className="mx-auto w-[210mm] max-w-none shadow-raised">

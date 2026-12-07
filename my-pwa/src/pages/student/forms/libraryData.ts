@@ -101,6 +101,17 @@ export function feedbackData(d: FeedbackData, campus?: string): FillData {
 }
 
 /** The form's meta with the revision and date of the version in force, when there is one (the sheet's header). */
+/**
+ * The version to print the Weekly Report (FM-AA-INT-19) on, as FormButtons' `pinned`: it
+ * prints many weeks at once, so the pin of the newest week included (null, made before
+ * the library: the app's own layout); with no week yet, the version in force (undefined).
+ */
+export function weeklyPin(journals: { week_start: string; template_version_id?: number | null }[]): number | null | undefined {
+  if (journals.length === 0) return undefined;
+  const newest = journals.reduce((latest, week) => (week.week_start > latest.week_start ? week : latest));
+  return newest.template_version_id ?? null;
+}
+
 export function libraryMeta(meta: DocMeta, version: LibraryVersion | null | undefined): DocMeta {
   if (!version || !meta.code) return meta;
   return { ...meta, code: { code: meta.code.code, rev: version.psu_revision || meta.code.rev, date: formDate(version.psu_revision_date) || meta.code.date } };

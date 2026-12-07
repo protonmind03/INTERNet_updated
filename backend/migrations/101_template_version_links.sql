@@ -29,9 +29,13 @@ CREATE TABLE IF NOT EXISTS form_outputs (
   version_id    INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE RESTRICT,
   sha256        CHAR(64) NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   format        TEXT NOT NULL CHECK (format IN ('docx', 'pdf')),
-  generated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  generated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- The app's own id for the entry (Task 7 review M3): the phone keeps an entry made
+  -- offline and sends it when the connection is back, so a resend is the same row.
+  client_id     UUID
 );
 CREATE INDEX IF NOT EXISTS form_outputs_student ON form_outputs (student_id, generated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS form_outputs_client_id ON form_outputs (student_id, client_id) WHERE client_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS form_outputs_version ON form_outputs (version_id);
 
 -- A draft made by the in-system edit names the version it was edited from
@@ -135,14 +139,16 @@ BEGIN
   END IF;
   given := NEW.template_version_id;
   IF given IS NOT NULL THEN
-    -- A version the client started on (offline, from its cached copy): one of this
-    -- form's, and one that had gone into force by now. Never a draft, a version
-    -- awaiting approval, or another form's. The API checks the same first (400).
+    -- A version the client started on (offline, from its cached copy): this form's
+    -- version in force, or one superseded in the last 30 days (Task 7 review M1: an
+    -- offline draft is that recent). Never a draft, a version awaiting approval,
+    -- another form's, an older one or a purged one. The API checks the same first (400).
     IF form_code IS NULL OR NOT EXISTS (
       SELECT 1 FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
       WHERE v.id = given AND t.code = form_code AND v.published_at IS NOT NULL AND v.published_at <= NOW()
+        AND (v.status = 'published' OR (v.status = 'archived' AND v.archived_at >= NOW() - interval '30 days'))
     ) THEN
-      RAISE EXCEPTION '%: version % is not a version of % that has been in force', TG_TABLE_NAME, given, COALESCE(form_code, 'its form') USING ERRCODE = '23514';
+      RAISE EXCEPTION '%: version % is not the version of % in force, nor one superseded in the last 30 days', TG_TABLE_NAME, given, COALESCE(form_code, 'its form') USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
   END IF;

@@ -296,6 +296,7 @@ flowchart LR
   routes_supervisorDesk --> services_taskRelease
   routes_supervisorProfile --> services_privacy
   routes_supervisorProfile --> services_profileCompleteness
+  routes_templates --> services_clientErrors
   routes_timeRecord --> services_ids
   routes_timeRecord --> services_uploadQuota
   routes_traineeRecord --> services_deliverables
@@ -599,7 +600,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `autoCount.ts` | `server.ts` |
 | `backups.ts` | `routes/admin.ts`, `scripts/backup-cron.ts`, `server.ts`, `services/systemStatus.ts` |
 | `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/htes.ts`, `routes/institution.ts`, `server.ts` |
-| `clientErrors.ts` | `server.ts` |
+| `clientErrors.ts` | `routes/templates.ts`, `server.ts` |
 | `companyProfile.ts` | `routes/accountDetails.ts`, `routes/extensions.ts` |
 | `coordinatorActions.ts` | `routes/console.ts` |
 | `coordinatorHome.ts` | `routes/console.ts` |

@@ -8,7 +8,7 @@ import FormButtons, { FormPreview } from "./forms/FormButtons";
 import { ASKS, FORMS, LABELS, WIDE, blocksFor, fileNameFor, type DocMeta, type Fields, type FormKey, type Group } from "./forms/formModel";
 import { TIMEFRAME, WEEKLY, timeframeBlocks, weeklyBlocks } from "./forms/recordForms";
 import { timeframeFrom, useJournals, usePrintFields, weeklyFrom } from "./forms/useFormData";
-import { fieldsData, timeframeData, weeklyData } from "./forms/libraryData";
+import { fieldsData, timeframeData, weeklyData, weeklyPin } from "./forms/libraryData";
 import { resolutionPath } from "./resolutionTabs";
 import { useTimeIn } from "./timeInContext";
 
@@ -115,6 +115,8 @@ function PrintFormsBody() {
   const blocks = !fields ? [] : timeframe ? timeframeBlocks(timeframe) : weekly ? weeklyBlocks(weekly) : blocksFor(key as FormKey, fields);
   // The answers for the form's official file, when its template has a version in force (FormButtons).
   const library = !fields ? undefined : timeframe ? timeframeData(timeframe, campus) : weekly ? weeklyData(weekly, campus) : fieldsData(fields, campus);
+  // The Weekly Report prints on the version its newest week was started on; the other forms have no submission yet.
+  const pinned = weekly ? weeklyPin(journals ?? []) : undefined;
   const verifiedDays = attendance.logs.filter((log) => log.time_in && log.status === "Verified").length;
   const choose = (next: Key) => setParams({ form: next }, { replace: true });
 
@@ -198,7 +200,7 @@ function PrintFormsBody() {
               </fieldset>
             ))}
           <div className="mt-5">
-            <FormButtons meta={meta} blocks={blocks} sheet={sheet} campus={campus} fileName={fields ? fileNameFor(meta, record ? header?.trainee.name || fields : fields) : meta.title} disabled={!fields} library={library} />
+            <FormButtons meta={meta} blocks={blocks} sheet={sheet} campus={campus} fileName={fields ? fileNameFor(meta, record ? header?.trainee.name || fields : fields) : meta.title} disabled={!fields} library={library} pinned={pinned} />
           </div>
           <p className="mt-3 text-[12.5px] text-slate-500">
             {key === "units"
@@ -208,7 +210,7 @@ function PrintFormsBody() {
                 : "The lines for the registrar, the officials and the notary are left blank for them to fill in. Upload the signed copy in Documents."}
           </p>
         </section>
-        {fields && <FormPreview meta={meta} blocks={blocks} sheet={sheet} campus={campus} library />}
+        {fields && <FormPreview meta={meta} blocks={blocks} sheet={sheet} campus={campus} library pinned={pinned} />}
       </div>
     </div>
   );

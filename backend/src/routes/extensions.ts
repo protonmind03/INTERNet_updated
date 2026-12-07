@@ -104,7 +104,7 @@ const JOURNAL_MAX = 3000;
 const JOURNAL_COLUMNS = `
   j.id, j.student_id, TO_CHAR(j.week_start, 'YYYY-MM-DD') AS week_start,
   j.activities, j.learnings, j.challenges, j.solutions, j.status, j.review_notes,
-  j.submitted_at, j.updated_at, j.reviewed_at, j.version,
+  j.submitted_at, j.updated_at, j.reviewed_at, j.version, j.template_version_id,
   (SELECT COUNT(*)::int FROM attachments px WHERE px.owner_type = 'journal' AND px.owner_id = j.id AND px.removed_at IS NULL) AS pictures
 `;
 

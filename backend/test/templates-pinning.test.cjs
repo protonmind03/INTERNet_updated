@@ -11,6 +11,7 @@
 // lifecycle functions the template routes call.
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
+const { createHash, randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
 const bcrypt = require("bcryptjs");
@@ -311,4 +312,165 @@ test("the publish block finds a real open report pinned to the version in force"
   // And the day's report made above, which no submitted week covers yet.
   assert.deepEqual(block.openRows, { daily_reports: 1, journals: 1 });
   await assert.rejects(approve("FM-AA-INT-19", "1.4"), (e) => e instanceof TemplateError && e.code === "FIELDS_IN_USE");
+});
+
+// ---------------------------------------------------------------- fix round 1 (task-7-review-1.md)
+
+test("an in-progress report started on v1 still fills from v1 online once v2 is in force: the app reads its pin and v1's details (I1)", async () => {
+  const v1 = await versionRow("FM-AA-INT-19", "1.0");
+  const v3 = await versionRow("FM-AA-INT-19", "1.2");
+  // The trainee's reports say which version each was started on.
+  const list = await call("GET", "/api/journals/student/T7-STU-1");
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const week = (start) => list.body.journals.find((journal) => journal.week_start === start);
+  assert.equal(week(monday(6)).template_version_id, v1.id, "started on v1.0");
+  assert.equal(week(monday(2)).template_version_id, v3.id, "started on v1.2");
+  assert.ok(Object.prototype.hasOwnProperty.call(week(monday(8)), "template_version_id"));
+  assert.equal(week(monday(8)).template_version_id, null, "made before any version was in force: the app's own layout");
+
+  // In force now: v1.2. The pinned v1.0's details, to fill, show and log with.
+  assert.equal((await call("GET", "/api/templates/FM-AA-INT-19/published")).body.version.id, v3.id);
+  const pinned = await call("GET", `/api/templates/FM-AA-INT-19/published?version=${v1.id}`);
+  assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
+  assert.equal(pinned.body.version.id, v1.id);
+  assert.equal(pinned.body.version.version, "1.0");
+  assert.equal(pinned.body.version.sha256, v1.sha256);
+  assert.equal(pinned.body.version.psu_revision, "Rev. 1");
+  // Its file, as the trainee fills it.
+  const file = await fetch(`${base}/api/templates/FM-AA-INT-19/versions/1.0/file`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(file.status, 200);
+  assert.equal(createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex"), v1.sha256);
+  // And what was printed is logged as v1.0, not as the version in force.
+  const made = await call("POST", "/api/templates/FM-AA-INT-19/versions/1.0/outputs", { format: "docx", id: randomUUID() });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.body.output.version_id, v1.id);
+  assert.equal(made.body.output.sha256, v1.sha256);
+
+  // Never a version that was not in force, or another form's: none (the app's own layout).
+  const draft = await versionRow("FM-AA-INT-19", "1.3");
+  const otherForm = await versionRow("FM-AA-INT-17", "1.0");
+  for (const id of [draft.id, otherForm.id, 99999999]) {
+    const answer = await call("GET", `/api/templates/FM-AA-INT-19/published?version=${id}`);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal(answer.body.version, null, `version ${id}`);
+  }
+  const junk = await call("GET", "/api/templates/FM-AA-INT-19/published?version=abc");
+  assert.equal(junk.status, 400);
+  assert.equal(junk.body.code, "BAD_TEMPLATE_VERSION");
+});
+
+test("the feedback form's read and save give its pin (I1)", async () => {
+  const none = await call("GET", "/api/students/T7-STU-1/feedback-form");
+  assert.equal(none.status, 200);
+  assert.ok(Object.prototype.hasOwnProperty.call(none.body.form, "template_version_id"));
+  assert.equal(none.body.form.template_version_id, null, "made while FM-20 had no version in force");
+  // A form started once FM-20 v1.0 is in force is pinned to it, and the app is told so.
+  await approve("FM-AA-INT-20", "1.0");
+  const v1 = await versionRow("FM-AA-INT-20", "1.0");
+  await pool.query(`DELETE FROM student_feedback_forms WHERE student_id = 'T7-STU-1'`);
+  const saved = await call("PUT", "/api/students/T7-STU-1/feedback-form", { ratings: {} });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.form.template_version_id, v1.id);
+  assert.equal((await call("GET", "/api/students/T7-STU-1/feedback-form")).body.form.template_version_id, v1.id);
+});
+
+test("the other submission tables are pinned to their own forms: a final evaluation, an overtime request, a site visit, a final evaluation's hard copy (M7)", async () => {
+  for (const code of ["FM-AA-INT-13", "FM-AA-INT-16", "FM-AA-INT-18"]) await approve(code, "1.0");
+  const fm13 = await versionRow("FM-AA-INT-13", "1.0");
+  const fm16 = await versionRow("FM-AA-INT-16", "1.0");
+  const fm18 = await versionRow("FM-AA-INT-18", "1.0");
+  const evaluation = (
+    await pool.query(
+      `INSERT INTO final_evaluations (student_id, form_id, form_snapshot, supervisor_id, supervisor_name, ratings, average, remarks)
+       VALUES ('T7-STU-1', 1, '{}', 'T7-SUP', 'Made Up Supervisor', '{}', 4, 'Good work.') RETURNING id, template_version_id`
+    )
+  ).rows[0];
+  assert.equal(evaluation.template_version_id, fm13.id, "a final evaluation is FM-AA-INT-13");
+  const overtime = (
+    await pool.query(
+      `INSERT INTO overtime_requests (student_id, work_date, planned_start, planned_end, reason)
+       VALUES ('T7-STU-1', CURRENT_DATE, '17:00', '19:00', 'The stock count runs late.') RETURNING template_version_id`
+    )
+  ).rows[0];
+  assert.equal(overtime.template_version_id, fm18.id, "an overtime request is FM-AA-INT-18");
+  const company = (await pool.query(`INSERT INTO companies (name) VALUES ('Made Up Company Seven') RETURNING id`)).rows[0].id;
+  const visit = (
+    await pool.query(
+      `INSERT INTO site_visits (company_id, visit_date, visited_by, visited_by_name, findings)
+       VALUES ($1, CURRENT_DATE, 'T7-COORD', 'Made Up Coordinator', 'The trainee is at work.') RETURNING template_version_id`,
+      [company]
+    )
+  ).rows[0];
+  assert.equal(visit.template_version_id, fm16.id, "a site visit is FM-AA-INT-16");
+  const copy = (
+    await pool.query(
+      `INSERT INTO hard_copies (record_type, record_id, student_id, received_on, received_by_name, recorded_by)
+       VALUES ('final_evaluation', $1, 'T7-STU-1', CURRENT_DATE, 'Made Up Clerk', 'T7-ADM-1') RETURNING template_version_id`,
+      [evaluation.id]
+    )
+  ).rows[0];
+  assert.equal(copy.template_version_id, fm13.id, "the paper copy of a final evaluation is of its version");
+});
+
+test("the app may name only the version in force or one superseded in the last 30 days; never older, never purged (M1)", async () => {
+  const v1 = await versionRow("FM-AA-INT-19", "1.0");
+  const v2 = await versionRow("FM-AA-INT-19", "1.1");
+  const v3 = await versionRow("FM-AA-INT-19", "1.2");
+  assert.equal(v2.status, "archived");
+  // Superseded today: an offline draft started on it is accepted.
+  assert.equal((await writeWeek(monday(10), { template_version_id: v2.id })).status, 201);
+  assert.equal(await pinOf(monday(10)), v2.id);
+  // Superseded 31 days ago: too old to have been started on.
+  await pool.query(`UPDATE form_template_versions SET archived_at = NOW() - interval '31 days' WHERE id = $1`, [v2.id]);
+  const old = await writeWeek(monday(11), { template_version_id: v2.id });
+  assert.equal(old.status, 400, JSON.stringify(old.body));
+  assert.equal(old.body.code, "BAD_TEMPLATE_VERSION");
+  await assert.rejects(
+    pool.query(`INSERT INTO journals (student_id, week_start, activities, learnings, template_version_id) VALUES ('T7-STU-1', $1, 'x', 'y', $2)`, [monday(11), v2.id]),
+    (e) => e.code === "23514"
+  );
+  // Purged: its file is gone, so never named, and never filled from.
+  await pool.query(`UPDATE form_template_versions SET status = 'purged', purged_at = NOW() WHERE id = $1`, [v1.id]);
+  const purged = await writeWeek(monday(11), { template_version_id: v1.id });
+  assert.equal(purged.status, 400, JSON.stringify(purged.body));
+  assert.equal(purged.body.code, "BAD_TEMPLATE_VERSION");
+  assert.equal((await call("GET", `/api/templates/FM-AA-INT-19/published?version=${v1.id}`)).body.version, null);
+  assert.equal(await pinOf(monday(11)), null, "nothing was written");
+  // The version in force is always fine.
+  assert.equal((await writeWeek(monday(11), { template_version_id: v3.id })).status, 201);
+  assert.equal(await pinOf(monday(11)), v3.id);
+});
+
+test("an output log sent again is recorded once (the app's own id), and a trainee's logs are capped per minute (M3)", async () => {
+  const id = randomUUID();
+  const first = await call("POST", "/api/templates/FM-AA-INT-19/versions/1.2/outputs", { format: "docx", id });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const again = await call("POST", "/api/templates/FM-AA-INT-19/versions/1.2/outputs", { format: "docx", id });
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.equal(again.body.output.id, first.body.output.id);
+  assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM form_outputs WHERE client_id = $1`, [id])).rows[0].n, 1);
+  assert.equal((await call("POST", "/api/templates/FM-AA-INT-19/versions/1.2/outputs", { format: "docx", id: "not-an-id" })).status, 400);
+  // A script cannot add rows without bound: past the cap, 429 (the app keeps those and sends them later).
+  const answers = [];
+  for (let i = 0; i < 65; i += 1) answers.push((await call("POST", "/api/templates/FM-AA-INT-19/versions/1.2/outputs", { format: "docx", id: randomUUID() })).status);
+  assert.ok(answers.includes(429), `no 429 in ${answers.join(",")}`);
+});
+
+test("the end-to-end setup script refuses any database but this machine's, and any server (I2)", () => {
+  const script = path.join(backendDir, "..", "e2e", "tests", "support", "publish-form.cjs");
+  const tsx = require.resolve("tsx/cli");
+  const clean = { ...process.env };
+  for (const name of Object.keys(clean)) if (name.startsWith("RAILWAY_ENVIRONMENT") || name === "NODE_ENV") delete clean[name];
+  const local = "postgresql://postgres@localhost:5434/internet_ojt";
+  for (const [what, env] of [
+    ["a remote host", { ...clean, DATABASE_PUBLIC_URL: "postgresql://u:p@db.example.invalid:5432/railway" }],
+    ["NODE_ENV=production", { ...clean, DATABASE_PUBLIC_URL: local, NODE_ENV: "production" }],
+    ["RAILWAY_ENVIRONMENT", { ...clean, DATABASE_PUBLIC_URL: local, RAILWAY_ENVIRONMENT: "production" }],
+    ["RAILWAY_ENVIRONMENT_NAME", { ...clean, DATABASE_PUBLIC_URL: local, RAILWAY_ENVIRONMENT_NAME: "staging" }],
+    ["no database named", { ...clean, DATABASE_PUBLIC_URL: "" }],
+  ]) {
+    const run = spawnSync(process.execPath, [tsx, script, "FM-AA-INT-17"], { env, encoding: "utf8", timeout: 60_000 });
+    assert.notEqual(run.status, 0, `${what}: ${run.stdout}`);
+    assert.match(run.stderr, /only against a database on this machine/i, what);
+  }
 });

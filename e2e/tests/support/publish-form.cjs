@@ -7,12 +7,42 @@
 //
 //   node <backend>/node_modules/tsx/dist/cli.mjs tests/support/publish-form.cjs FM-AA-INT-17
 //
-// Needs DATABASE_PUBLIC_URL and PRIVATE_UPLOAD_DIR as the API has them. Prints
+// Options (Task 7 review I1, the pinned journey):
+//   --only-first              approve v1.0 only, and print it
+//   --reset-feedback=<id>     remove that trainee's feedback form first, so the next
+//                             one is started on the version then in force
+//
+// Needs DATABASE_PUBLIC_URL (on localhost only: anything else is refused) and
+// PRIVATE_UPLOAD_DIR as the API has them. Prints
 // {"code","version","id","psu_revision"} of the version in force. Run again, it
 // changes nothing.
 const path = require("node:path");
 const fs = require("node:fs");
 const { createRequire } = require("node:module");
+
+/**
+ * Only a database on this machine, never from a server (Task 7 review I2): this script
+ * makes an active Director, approves and publishes an official form with a changed
+ * revision, and tells the faculty. A shell or .env still holding the Railway URL must
+ * never get that. Refuses before anything is loaded or connected.
+ */
+function refuseUnlessLocal() {
+  const stop = (why) => {
+    console.error(`publish-form.cjs runs only against a database on this machine (${why}). Nothing was changed.`);
+    process.exit(2);
+  };
+  if (process.env.NODE_ENV === "production") stop("NODE_ENV is production");
+  const railway = Object.keys(process.env).find((name) => name.startsWith("RAILWAY_ENVIRONMENT"));
+  if (railway) stop(`${railway} is set`);
+  let host = "";
+  try {
+    host = new URL(process.env.DATABASE_PUBLIC_URL || "").hostname;
+  } catch {
+    stop("DATABASE_PUBLIC_URL is missing or not a URL");
+  }
+  if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) stop(`its host is ${host || "not named"}`);
+}
+refuseUnlessLocal();
 
 const backend = path.resolve(__dirname, "..", "..", "..", "backend");
 const fromBackend = createRequire(path.join(backend, "package.json"));
@@ -21,7 +51,10 @@ const { unzipSync, zipSync, strFromU8, strToU8 } = fromBackend("fflate");
 const lifecycle = require(path.join(backend, "src", "templates", "lifecycle.ts"));
 const { seedTemplateFiles } = require(path.join(backend, "src", "templates", "seed.ts"));
 
-const code = process.argv[2] || "FM-AA-INT-17";
+const args = process.argv.slice(2);
+const code = args.find((arg) => !arg.startsWith("--")) || "FM-AA-INT-17";
+const onlyFirst = args.includes("--only-first");
+const resetFeedback = (args.find((arg) => arg.startsWith("--reset-feedback=")) || "").slice("--reset-feedback=".length);
 const REVISION = "Rev. 9";
 const DIRECTOR = "E2E-T7-DIR";
 const ADMIN = "E2E-T7-ADM";
@@ -62,9 +95,15 @@ async function main() {
        VALUES ($1, 'e2e-t7-admin@demo.invalid', 'x', 'Made Up Administrator', FALSE) ON CONFLICT (admin_id) DO NOTHING`,
       [ADMIN]
     );
+    if (resetFeedback) await pool.query(`DELETE FROM student_feedback_forms WHERE student_id = $1`, [resetFeedback]);
     const approve = (r) => lifecycle.approveVersion(director, r.id, { confirmText: `PUBLISH ${code} v${r.version}`, reason: REASON });
     const first = await row("1.0");
     if (first.status === "pending_approval") await approve(first);
+    if (onlyFirst) {
+      const now = await row("1.0");
+      process.stdout.write(JSON.stringify({ code, version: now.version, id: now.id, status: now.status, psu_revision: now.psu_revision }));
+      return;
+    }
     if (!(await row("1.1"))) {
       const seed = JSON.parse(fs.readFileSync(path.join(backend, "seed-templates", "MANIFEST.json"), "utf8")).find((m) => m.code === code);
       const bytes = withRevision(fs.readFileSync(path.join(backend, "seed-templates", seed.file)));

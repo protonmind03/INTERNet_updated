@@ -38,6 +38,8 @@ export type FeedbackForm = {
   other_concerns: string | null;
   submitted_at: string | null;
   updated_at: string;
+  /** The FM-AA-INT-20 version it was started on (Plan A Task 7); null when made before the library. */
+  template_version_id?: number | null;
 };
 
 export type ReportEntry = {

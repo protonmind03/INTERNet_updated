@@ -1,0 +1,24 @@
+== tsc -b
+tsc exit=0
+== eslint (changed files)
+eslint exit=0
+== npm run build
+mode      injectManifest
+format:   es
+precache  248 entries (5485.30 KiB)
+files generated
+  dist/service-worker.js
+[33m[33m[PLUGIN_TIMINGS] [0mJavaScript callbacks ran for 6.7s. The build took 4.4s. Callbacks such as `closeBundle` run after the build ends, so callback time can be more than build time.
+The slowest callbacks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - plugin vite-plugin-pwa:build closeBundle (61%, 2.7s, 1 call)
+Additional callback time came from the callbacks below and from callbacks under 1s.
+3 callbacks are listed without a time. Their calls overlapped, so the time inside one call includes work from other calls. To find their cost, profile the build with `node --cpu-prof`:
+  - plugin vite:css transform (8 calls)
+  - plugin vite:build-html transform (5 calls)
+  - plugin @tailwindcss/vite:generate:build transform (8 calls)
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m
+build exit=0
+
+== note
+The build above used my-pwa/.env.local (its own API URL). For the E2E runs the site was built again with VITE_API_URL=http://127.0.0.1:5055 (the test API): build exit=0.

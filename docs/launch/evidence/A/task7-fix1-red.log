@@ -1,0 +1,114 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ with no version in force a report keeps no pin, and the app is told there is none (ruling P1) (7098.0921ms)
+{"level":40,"time":1796684787839,"pid":10648,"hostname":"MSI","versionId":25,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a weekly report started on v1 stays v1 after v2 is published (159.9753ms)
+{"level":40,"time":1796684787980,"pid":10648,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a new weekly report after the effective date uses v2 (74.6217ms)
+{"level":40,"time":1796684788044,"pid":10648,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ the server refuses a version the app names that is not one of the form's in-force versions (400) (78.2798ms)
+✔ every submission table is pinned by the database: a day's report, a document by its form, a hard copy by its record (36.8872ms)
+✔ form_outputs logs version and sha256 (37.9273ms)
+{"level":40,"time":1796684788201,"pid":10648,"hostname":"MSI","versionId":28,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ the publish block finds a real open report pinned to the version in force (46.4777ms)
+✖ an in-progress report started on v1 still fills from v1 online once v2 is in force: the app reads its pin and v1's details (I1) (9.9069ms)
+✖ the feedback form's read and save give its pin (I1) (7.6296ms)
+✔ the other submission tables are pinned to their own forms: a final evaluation, an overtime request, a site visit, a final evaluation's hard copy (M7) (37.6249ms)
+✖ the app may name only the version in force or one superseded in the last 30 days; never older, never purged (M1) (12.416ms)
+✖ an output log sent again is recorded once (the app's own id), and a trainee's logs are capped per minute (M3) (8.0876ms)
+✖ the end-to-end setup script refuses any database but this machine's, and any server (I2) (1420.7262ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 8
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12646.1878
+
+✖ failing tests:
+
+test at test\templates-pinning.test.cjs:319:1
+✖ an in-progress report started on v1 still fills from v1 online once v2 is in force: the app reads its pin and v1's details (I1) (9.9069ms)
+  AssertionError [ERR_ASSERTION]: started on v1.0
+  
+  undefined !== 17
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:326:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 17,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-pinning.test.cjs:362:1
+✖ the feedback form's read and save give its pin (I1) (7.6296ms)
+  AssertionError [ERR_ASSERTION]: false == true
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:365:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\templates-pinning.test.cjs:415:1
+✖ the app may name only the version in force or one superseded in the last 30 days; never older, never purged (M1) (12.416ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Weekly report submitted.","journal":{"id":11,"student_id":"T7-STU-1","week_start":"2026-09-21","activities":"I sorted the stock room and logged deliveries.","learnings":"I learned how the receiving checklist works.","challenges":null,"solutions":null,"status":"Submitted","review_notes":null,"submitted_at":"2026-12-07T23:06:28.303Z","updated_at":"2026-12-07T23:06:28.303Z","reviewed_at":null,"version":1,"pictures":0}}
+  
+  201 !== 400
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:426:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-pinning.test.cjs:444:1
+✖ an output log sent again is recorded once (the app's own id), and a trainee's logs are capped per minute (M3) (8.0876ms)
+  AssertionError [ERR_ASSERTION]: {"output":{"id":4,"version_id":26,"sha256":"4ceee6b3ffa1912224311bf7925b5f5faee38d6bbef3d7e1e08d0b9feb8cede3","format":"docx","generated_at":"2026-12-07T23:06:28.312Z"}}
+  
+  201 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:449:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-pinning.test.cjs:459:1
+✖ the end-to-end setup script refuses any database but this machine's, and any server (I2) (1420.7262ms)
+  AssertionError [ERR_ASSERTION]: a remote host
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:474:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: "Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.\nError: getaddrinfo ENOTFOUND db.example.invalid\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg-pool\\index.js:45:11\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async seedTemplateFiles (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\seed.ts:138:18)\n    at async main (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\e2e\\tests\\support\\publish-form.cjs:53:5) {\n  errno: -3008,\n  code: 'ENOTFOUND',\n  syscall: 'getaddrinfo',\n  hostname: 'db.example.invalid'\n}\n",
+    expected: /only against a database on this machine/i,
+    operator: 'match',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/265240602680/scratchpad/api-tests.log

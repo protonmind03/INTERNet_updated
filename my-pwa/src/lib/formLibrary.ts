@@ -17,11 +17,18 @@ import { TEMPLATE_CACHE } from "./formTemplateCache";
 |
 |   useLibraryVersion(code)   the version in force, null for none, undefined
 |                             while it is being asked (kept for offline use
-|                             like any record, per account)
+|                             like any record, per account). Given `pinned`,
+|                             the version a submission was started on instead
+|                             (review I1): a form started on v1 prints as v1
+|                             after v2 is in force; a NULL pin (made before
+|                             the library) prints with the app's own layout.
 |   templateBytes(version)    its .docx: from this device's copy when there
 |                             is one, else downloaded and kept
 |   fillFromLibrary(...)      the filled .docx
-|   logOutput(...)            tells the server a trainee made one (form_outputs)
+|   logOutput(...)            tells the server a trainee made one (form_outputs),
+|                             each entry with its own id, so a resend is one row
+|   useOutputLogSender()      sends what was kept offline, at start and when
+|                             the connection is back (StudentLayout)
 |   holdTemplate / release    a form started offline keeps its version's file
 |
 | THE COPY ON THIS DEVICE. Template files are the same for everyone, so they
@@ -29,8 +36,9 @@ import { TEMPLATE_CACHE } from "./formTemplateCache";
 | (form-templates-v1), each under a key naming the form, the version and the
 | file's sha256. A copy is used only when its bytes still hash to the sha256
 | in its key, so an old file is never served under a newer version's key. A
-| form's older copies are removed when a newer one is kept, except a copy a
-| form still being written on this device was started on (holdTemplate).
+| form's older copies are removed when a newer one in force is kept, except
+| a copy a form still being written on this device was started on, and the
+| pinned version last filled for that form (holdTemplate).
 |
 */
 
@@ -53,12 +61,19 @@ export type LibraryVersion = {
 const known = new Map<string, LibraryVersion | null>();
 const asking = new Map<string, Promise<LibraryVersion | null>>();
 
-/** The version in force of a form, or null (none, or it cannot be asked now and nothing was kept). */
-export function libraryVersion(code: string, role: OfflineRole = "student"): Promise<LibraryVersion | null> {
-  const key = `${role}:${code}`;
+/** Per account (review M9): after a sign-out and a sign-in as someone else, never the last one's answer. */
+const knownKey = (role: OfflineRole, code: string, pinned?: number) => `${currentOwner(role) ?? "-"}:${code}:${pinned ?? "now"}`;
+
+/**
+ * The version in force of a form, or with `pinned` that version (if it has been in force
+ * and is not purged); null for none, or when it cannot be asked now and nothing was kept.
+ */
+export function libraryVersion(code: string, role: OfflineRole = "student", pinned?: number): Promise<LibraryVersion | null> {
+  const key = knownKey(role, code, pinned);
   const waiting = asking.get(key);
   if (waiting) return waiting;
-  const ask = savedFetch(role, `form-template:${code}`, `${API_URL}/api/templates/${encodeURIComponent(code)}/published`, withRoleAuth(role))
+  const query = pinned ? `?version=${pinned}` : "";
+  const ask = savedFetch(role, `form-template:${code}${pinned ? `:${pinned}` : ""}`, `${API_URL}/api/templates/${encodeURIComponent(code)}/published${query}`, withRoleAuth(role))
     .then((response) => (response.ok ? response.json() : { version: null }))
     .then((body: { version?: LibraryVersion | null }) => {
       const version = body.version && typeof body.version.sha256 === "string" ? body.version : null;
@@ -71,23 +86,34 @@ export function libraryVersion(code: string, role: OfflineRole = "student"): Pro
   return ask;
 }
 
-/** The version in force of `code` (undefined while asked; no code: null). Its file is fetched to keep, so it prints offline later. */
-export function useLibraryVersion(code: string | undefined, role: OfflineRole = "student"): LibraryVersion | null | undefined {
-  const [version, setVersion] = useState<LibraryVersion | null | undefined>(() => (code ? known.get(`${role}:${code}`) : null));
+/**
+ * The version to fill `code` with (undefined while asked; no code: null). `pinned`: the
+ * version id the submission is pinned to, null when it has none (the app's own layout),
+ * undefined when there is no submission yet (the version in force). Its file is fetched
+ * to keep, so it prints offline later.
+ */
+export function useLibraryVersion(code: string | undefined, role: OfflineRole = "student", pinned?: number | null): LibraryVersion | null | undefined {
+  const key = code && pinned !== null ? knownKey(role, code, pinned) : null;
+  const [answer, setAnswer] = useState<{ key: string; version: LibraryVersion | null } | null>(null);
   useEffect(() => {
-    if (!code) return;
+    if (!code || pinned === null) return;
     let live = true;
-    void libraryVersion(code, role).then((found) => {
+    const asked = knownKey(role, code, pinned);
+    void libraryVersion(code, role, pinned).then((found) => {
       if (!live) return;
-      setVersion(found);
-      // Kept on this device now, while there is a connection.
-      if (found) void templateBytes(found, role).catch(() => undefined);
+      setAnswer({ key: asked, version: found });
+      if (!found) return;
+      // Kept on this device now, while there is a connection. A pinned version is held
+      // (one per form), so the version in force being kept does not remove it.
+      if (pinned) holdTemplate(`pinned:${code}`, found);
+      void templateBytes(found, role, { evict: !pinned }).catch(() => undefined);
     });
     return () => {
       live = false;
     };
-  }, [code, role]);
-  return code ? version : null;
+  }, [code, role, pinned]);
+  if (!key) return null;
+  return answer?.key === key ? answer.version : known.get(key);
 }
 
 /** "14-Oct-2024", as the forms print their dates, from "2024-10-14". */
@@ -140,8 +166,11 @@ async function evictOlder(cache: Cache, version: LibraryVersion, keep: string): 
   }
 }
 
-/** The version's .docx, checked against its sha256: this device's copy, else downloaded and kept. */
-export async function templateBytes(version: LibraryVersion, role: OfflineRole = "student"): Promise<Uint8Array> {
+/**
+ * The version's .docx, checked against its sha256: this device's copy, else downloaded and
+ * kept. `evict` (the version in force): the form's other copies not held are removed.
+ */
+export async function templateBytes(version: LibraryVersion, role: OfflineRole = "student", { evict = true }: { evict?: boolean } = {}): Promise<Uint8Array> {
   const cache = await openCache();
   const key = cacheKey(version);
   const kept = await cache?.match(key);
@@ -160,53 +189,113 @@ export async function templateBytes(version: LibraryVersion, role: OfflineRole =
   if ((await sha256Of(bytes)) !== version.sha256) throw new Error("The form downloaded is not the version in use. Reload the page and try again.");
   if (cache) {
     await cache.put(key, new Response(bytes as BodyInit, { headers: { "Content-Type": DOCX } }));
-    await evictOlder(cache, version, key);
+    if (evict) await evictOlder(cache, version, key);
   }
   return bytes;
 }
 
 /** The form filled with `data` from the version's own file. */
-export async function fillFromLibrary(version: LibraryVersion, data: FillData, role: OfflineRole = "student"): Promise<Blob> {
-  const [bytes, { fillTemplate }] = await Promise.all([templateBytes(version, role), import("./formsCore")]);
+export async function fillFromLibrary(version: LibraryVersion, data: FillData, role: OfflineRole = "student", evict = true): Promise<Blob> {
+  const [bytes, { fillTemplate }] = await Promise.all([templateBytes(version, role, { evict }), import("./formsCore")]);
   return new Blob([fillTemplate(bytes, data) as BlobPart], { type: DOCX });
 }
 
 /* ---------- what was made ---------- */
 
-type PendingOutput = { code: string; version: string; format: "docx" | "pdf" };
+type PendingOutput = { id: string; code: string; version: string; format: "docx" | "pdf" };
 
 /** Kept per trainee: another trainee signing in on this phone never sends them as theirs. */
 const pendingKey = (owner: string) => `${PENDING_KEY}:${owner}`;
 
+/** The entry's own id: the server records a resend of the same id once. */
+function newId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function pending(owner: string): PendingOutput[] {
   try {
     const value = JSON.parse(localStorage.getItem(pendingKey(owner)) || "[]") as unknown;
-    return Array.isArray(value) ? (value as PendingOutput[]).slice(-50) : [];
+    if (!Array.isArray(value)) return [];
+    const items = (value as PendingOutput[]).slice(-50);
+    if (items.every((item) => typeof item.id === "string")) return items;
+    // Kept before entries had ids: given one now, and kept with it, so a resend is still one row.
+    const named = items.map((item) => (typeof item.id === "string" ? item : { ...item, id: newId() }));
+    localStorage.setItem(pendingKey(owner), JSON.stringify(named));
+    return named;
   } catch {
     return [];
   }
 }
 
-async function sendOutput(item: PendingOutput): Promise<boolean> {
+/** "sent" (or refused for good: nothing to try again), or "later" (offline, signed out, too many at once). */
+async function sendOutput(item: PendingOutput): Promise<"sent" | "later"> {
   try {
     const response = await fetch(
       `${API_URL}/api/templates/${encodeURIComponent(item.code)}/versions/${encodeURIComponent(item.version)}/outputs`,
-      withRoleAuth("student", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format: item.format }) })
+      withRoleAuth("student", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ format: item.format, id: item.id }) })
     );
-    // Refused for good (a version no longer known): nothing to try again.
-    return response.ok || (response.status >= 400 && response.status < 500 && response.status !== 401);
+    if (response.ok) return "sent";
+    return response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429 ? "sent" : "later";
   } catch {
-    return false;
+    return "later";
   }
 }
 
-/** Tells the server a trainee made a form from the library (version and its file's sha256 are recorded there); kept and sent later when offline. */
-export async function logOutput(version: LibraryVersion, format: "docx" | "pdf"): Promise<void> {
+let flushing: Promise<void> | null = null;
+let flushAgain = false;
+
+/** Sends this trainee's kept entries; one run at a time (a call during a run makes it go once more). */
+export function flushOutputs(): Promise<void> {
+  if (flushing) {
+    flushAgain = true;
+    return flushing;
+  }
+  flushing = (async () => {
+    do {
+      flushAgain = false;
+      await sendKept();
+    } while (flushAgain);
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+async function sendKept(): Promise<void> {
   const owner = currentOwner("student");
   if (!owner) return;
-  const queue = [...pending(owner), { code: version.code, version: version.version, format }];
-  const left: PendingOutput[] = [];
-  for (const item of queue) if (!(await sendOutput(item))) left.push(item);
-  // Signed out, or someone else signed in, meanwhile: what is left stays with its trainee.
-  localStorage.setItem(pendingKey(owner), JSON.stringify(left));
+  const sent = new Set<string>();
+  for (const item of pending(owner)) {
+    // Signed out, or someone else signed in, meanwhile: what is left stays with its trainee.
+    if (currentOwner("student") !== owner) break;
+    if ((await sendOutput(item)) === "later") break;
+    sent.add(item.id);
+  }
+  if (sent.size === 0) return;
+  // Read again: an entry added while these were sent stays.
+  localStorage.setItem(pendingKey(owner), JSON.stringify(pending(owner).filter((item) => !sent.has(item.id))));
+}
+
+/** Tells the server a trainee made a form from the library (version and its file's sha256 are recorded there); kept and sent later when offline. */
+export function logOutput(version: LibraryVersion, format: "docx" | "pdf"): Promise<void> {
+  const owner = currentOwner("student");
+  if (!owner) return Promise.resolve();
+  const entry: PendingOutput = { id: newId(), code: version.code, version: version.version, format };
+  localStorage.setItem(pendingKey(owner), JSON.stringify([...pending(owner), entry].slice(-50)));
+  return flushOutputs();
+}
+
+/** Sends the entries kept on this phone at start and whenever the connection is back (the trainee's layout). */
+export function useOutputLogSender(): void {
+  useEffect(() => {
+    const send = () => void flushOutputs();
+    send();
+    window.addEventListener("online", send);
+    return () => window.removeEventListener("online", send);
+  }, []);
 }

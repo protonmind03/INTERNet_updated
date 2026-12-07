@@ -2,6 +2,7 @@ import type express from "express";
 import multer from "multer";
 import type { Pool } from "pg";
 import { currentScope } from "../auth/scope";
+import { createRateLimiter } from "../services/clientErrors";
 import { GUARD_LIMITS } from "../templates/guard";
 import {
   approveVersion,
@@ -50,11 +51,12 @@ import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSetti
 |   POST /api/templates/:code/versions/:v/acknowledge      "I have read this", for themself   coordinator, instructor
 |   GET  /api/templates/:code/versions/:v/acknowledgements who was told, who has not acknowledged   admin, Director
 |   GET  /api/templates/notices                      the new versions they have not acknowledged   coordinator, instructor
-|   GET  /api/templates/:code/published              the version in force to fill, or null     everyone signed in (scope checked)
-|   POST /api/templates/:code/versions/:v/outputs    a form filled from it: {format}           student (their own)
+|   GET  /api/templates/:code/published              the version in force to fill, or null; ?version=<id>: a pinned one   everyone signed in (scope checked)
+|   POST /api/templates/:code/versions/:v/outputs    a form filled from it: {format, id?}      student (their own; 60 a minute)
 |
-| Task 7: the app fills a form from the version in force (templates/pinning.ts); with
-| none it prints with its own generator. Every submission is pinned by migration 101.
+| Task 7: the app fills a form from the version in force (templates/pinning.ts), or
+| from the version a submission is pinned to; with none it prints with its own
+| generator. Every submission is pinned by migration 101.
 |
 | Task 6: every publish writes down which faculty to tell; the job templates.notify
 | (templates/notify.ts) tells them and reminds them. onPublished (server.ts) starts
@@ -102,6 +104,9 @@ const param = (req: express.Request, name: string) => String(req.params[name] ??
 
 export function registerTemplateRoutes(app: express.Express, deps: Dependencies): void {
   const { pool, requireRole } = deps;
+  // A trainee's output log, per account: the app sends what it kept offline in one go
+  // (at most 50), so this is well above any real use and stops a script (review M3).
+  const outputAllowed = createRateLimiter(60, 60_000);
   /** The faculty are told without waiting for the job's next run; a failure here never fails the request. */
   const published = (row: { status: string }) => {
     if (row.status === "published") {
@@ -342,7 +347,8 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   app.get("/api/templates/:code/published", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
     try {
       // No version in force is an answer, not an error: the app prints with its own generator.
-      return res.json({ version: await publishedVersion(contextOf(pool, req), param(req, "code")) });
+      const pinned = typeof req.query.version === "string" ? req.query.version : undefined;
+      return res.json({ version: await publishedVersion(contextOf(pool, req), param(req, "code"), pinned) });
     } catch (error) {
       return answerError(res, next, error);
     }
@@ -350,7 +356,12 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
 
   app.post("/api/templates/:code/versions/:v/outputs", requireRole(["student"]), async (req, res, next) => {
     try {
-      return res.status(201).json({ output: await logOutput(contextOf(pool, req), param(req, "code"), param(req, "v"), req.body?.format) });
+      const ctx = contextOf(pool, req);
+      if (!outputAllowed(`${ctx.actor.role}:${ctx.actor.id}`)) {
+        return res.status(429).json({ message: "Too many at once. They are kept and sent later.", code: "TOO_MANY" });
+      }
+      const { output, created } = await logOutput(ctx, param(req, "code"), param(req, "v"), req.body?.format, req.body?.id);
+      return res.status(created ? 201 : 200).json({ output });
     } catch (error) {
       return answerError(res, next, error);
     }

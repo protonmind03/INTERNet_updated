@@ -353,15 +353,27 @@ function JournalDialog({
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(
-        `${API_URL}/api/journals/student/${encodeURIComponent(studentId)}/${week}`,
-        withStudentAuth({
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activities, learnings, challenges, solutions, ...(draft && startedOn ? { template_version_id: startedOn.id } : {}) }),
-        })
-      );
-      const data = await response.json().catch(() => ({}));
+      const send = async (version: number | null) => {
+        const response = await fetch(
+          `${API_URL}/api/journals/student/${encodeURIComponent(studentId)}/${week}`,
+          withStudentAuth({
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ activities, learnings, challenges, solutions, ...(version ? { template_version_id: version } : {}) }),
+          })
+        );
+        return { response, data: await response.json().catch(() => ({})) };
+      };
+      let { response, data } = await send(draft && startedOn ? startedOn.id : null);
+      if (response.status === 400 && data.code === "BAD_TEMPLATE_VERSION" && versionDraft) {
+        // The version kept with the draft is no longer one the server takes (too old, or
+        // the database was reset): forgotten, and the entry is sent on the version in force.
+        await clearDraft("student", versionDraft);
+        releaseTemplate(`journal:${draft}`);
+        versionKept.current = true;
+        setStartedOn(null);
+        ({ response, data } = await send(null));
+      }
       if (!response.ok) throw new Error(data.message || "The weekly report could not be saved.");
       clearActivities();
       clearLearnings();

@@ -1,0 +1,29 @@
+== migrate
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+pin triggers (pg_trigger, name *_template_pin): 8
+form_outputs.client_id unique index: 1
+== rollback --to 093
+Rolled back 096_instructor_sections.sql.
+Rolling back 095_role_grants.sql...
+Rolled back 095_role_grants.sql.
+Rolling back 094_campuses.sql...
+Rolled back 094_campuses.sql.
+after rollback: pin triggers 0; pin functions 0; template tables 0; template_version_id columns 0
+== migrate again
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+pin triggers after migrating again: 8
+== diff first vs second migrate (empty = identical)
+5c5
+< \restrict 86abnUWAu9cUOAISYAzeJGQcGEqDiJKGcTt22x7fiaYNxmkBtMPzcb4AzxtGwAi
+---
+> \restrict NxYWCGgvEXFngpq5WS5KRDsCitRgYvVG6hCJSUHOx0bgh65YF7MlZvctzF4QuWI
+8554c8554
+< \unrestrict 86abnUWAu9cUOAISYAzeJGQcGEqDiJKGcTt22x7fiaYNxmkBtMPzcb4AzxtGwAi
+---
+> \unrestrict NxYWCGgvEXFngpq5WS5KRDsCitRgYvVG6hCJSUHOx0bgh65YF7MlZvctzF4QuWI
+== the same diff without pg_dump's random \restrict / \unrestrict token lines (empty = identical)
+IDENTICAL
