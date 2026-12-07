@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 [journeys] › tests\hard-copies.spec.ts:58:5 › the coordinator records a hard copy and prints the transmittal letter (6.0s)
+
+  1 passed (11.9s)

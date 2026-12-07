@@ -26,7 +26,12 @@ test.beforeAll(async () => {
   const requirement = await api<{ requirement: { id: number } }>(coordinator.token, "POST", "/api/coordinator/requirements", { name: requirementName, description: "Made up for a test." });
   expect(requirement.status, JSON.stringify(requirement.body)).toBe(201);
   requirementId = requirement.body.requirement.id;
-  const made = await api(coordinator.token, "POST", "/api/coordinator/students", { student_id: studentId, email, password: "PaperStart123!", name: "Made Up Paper Trainee", supervisor_id: supervisor.id });
+  // A requirement with no program named is asked only of programs inside this coordinator's grant,
+  // so the trainee is given one of the programs the coordinator can see.
+  const academics = await api<{ programs: { id: number; is_active: boolean }[] }>(coordinator.token, "GET", "/api/coordinator/academics");
+  const program = academics.body.programs.find((item) => item.is_active);
+  expect(program, "an active program").toBeTruthy();
+  const made = await api(coordinator.token, "POST", "/api/coordinator/students", { student_id: studentId, email, password: "PaperStart123!", name: "Made Up Paper Trainee", supervisor_id: supervisor.id, program_id: program!.id });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   const first = await (await fetch(`${API}/api/login/student`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "PaperStart123!" }) })).json();
   expect((await api(first.token, "PUT", `/api/students/${studentId}/password`, { current_password: "PaperStart123!", new_password: "PaperCheck4567!" })).status).toBe(200);
