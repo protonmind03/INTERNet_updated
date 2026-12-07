@@ -31,7 +31,9 @@ import { inspectDocx } from "./guard";
 |                               lost on the next deploy, so a "verified" copy there
 |                               would let the purge delete the only file), unless
 |                               TEMPLATE_BACKUP_ALLOW_LOCAL=1 says so on purpose
-|                               (a warning is logged). Refused = not configured.
+|                               (a warning is logged). The same on any Railway
+|                               service (RAILWAY_ENVIRONMENT set, staging too).
+|                               Refused = not configured.
 |   neither                     no backup: uploads still work, the version's
 |                               backup is recorded missing (backup_key NULL),
 |                               and the purge job refuses to delete its file.
@@ -152,7 +154,7 @@ function openBackup(blob: Buffer, target: { versionId: number; sha256: string },
 
 // ---------------------------------------------------------------- the store
 
-type BackupStore = {
+export type BackupStore = {
   kind: "bucket" | "local";
   location: string;
   /** Writes a new object; never replaces one. */
@@ -162,7 +164,8 @@ type BackupStore = {
 
 const OBJECT_KEY = /^templates\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/\d+-[a-f0-9]{16}\.bin$/;
 
-function localStore(root: string): BackupStore {
+/** A backup store in a directory (tests and local work). Exported for the tests. */
+export function localBackupStore(root: string): BackupStore {
   const resolved = path.resolve(root);
   const fileOf = (key: string) => {
     if (!OBJECT_KEY.test(key)) throw new Error("Invalid template backup key.");
@@ -212,6 +215,12 @@ function bucketBackupStore(env: NodeJS.ProcessEnv, bucket: string): BackupStore 
   return store;
 }
 
+let testStore: BackupStore | null = null;
+/** For tests: a stand-in store (a bucket that cannot be read, say); null puts the environment's back. */
+export function useBackupStoreForTests(store: BackupStore | null): void {
+  testStore = store;
+}
+
 let warnedLocal = false;
 function warnLocalOnce(): void {
   if (warnedLocal) return;
@@ -223,15 +232,17 @@ function warnLocalOnce(): void {
 export function backupSetup(env: NodeJS.ProcessEnv = process.env): { store: BackupStore; keyring: Keyring } | null {
   const bucket = (env.R2_TEMPLATE_BACKUP_BUCKET || "").trim();
   const dir = (env.TEMPLATE_BACKUP_DIR || "").trim();
-  if (!bucket && dir && env.NODE_ENV === "production") {
+  // A server: NODE_ENV=production, or any Railway environment (staging too; review N5).
+  const onServer = env.NODE_ENV === "production" || Boolean((env.RAILWAY_ENVIRONMENT || "").trim());
+  if (!bucket && dir && onServer) {
     if (env.TEMPLATE_BACKUP_ALLOW_LOCAL !== "1") {
       throw new Error(
-        "TEMPLATE_BACKUP_DIR is refused on a production server: a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist)."
+        "TEMPLATE_BACKUP_DIR is refused on a server (production or Railway): a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist)."
       );
     }
     warnLocalOnce();
   }
-  const store = bucket ? bucketBackupStore(env, bucket) : dir ? localStore(dir) : null;
+  const store = testStore ?? (bucket ? bucketBackupStore(env, bucket) : dir ? localBackupStore(dir) : null);
   const keyring = backupKeyring(env);
   if (!store || !keyring) return null;
   return { store, keyring };
@@ -256,11 +267,34 @@ const segment = (text: string) => text.replace(/[^A-Za-z0-9-]/g, "_").slice(0, 6
 
 // ---------------------------------------------------------------- backup, check
 
+/** A copy in the store, read back, decrypted and checked against the version. */
+async function checkCopy(
+  store: BackupStore,
+  keyring: Keyring,
+  key: string,
+  target: { versionId: number; sha256: string }
+): Promise<{ ok: true; bytes: Buffer; keyId: string } | { ok: false; reason: BackupReason }> {
+  try {
+    const blob = await store.get(key);
+    if (!blob) return { ok: false, reason: "missing" };
+    const keyId = blob.length > 5 ? blob.subarray(5, 5 + blob[4]).toString("ascii") : "";
+    const bytes = openBackup(blob, target, keyring);
+    if (createHash("sha256").update(bytes).digest("hex") !== target.sha256) return { ok: false, reason: "sha_mismatch" };
+    if (!inspectDocx(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)).ok) return { ok: false, reason: "not_docx" };
+    return { ok: true, bytes, keyId };
+  } catch (error) {
+    if (error instanceof BackupFailure) return { ok: false, reason: error.reason };
+    logger.error({ err: error, versionId: target.versionId }, "a form template backup could not be read");
+    return { ok: false, reason: "error" };
+  }
+}
+
 /**
- * Copies a stored version's bytes to the backup store, encrypted, records the
- * manifest row and the version's backup_key (with an audit row), then checks the
- * copy. Never throws: a failure is logged and answered, and the version's backup
- * stays missing, which keeps the purge job away from its file.
+ * Copies a stored version's bytes to the backup store, encrypted, reads the copy back
+ * and checks it, then records the manifest row with that check (and an audit row).
+ * Only a copy that passed becomes the version's backup_key (review N2); a failed one
+ * is on record and the pointer stays where it was. Never throws: a failure is logged
+ * and answered, and a version with no good copy keeps its file from the purge job.
  */
 export async function backupVersion(db: Db, target: BackupTarget, bytes: Uint8Array): Promise<BackupCheck & { key?: string }> {
   const setup = setupOrNull();
@@ -273,18 +307,36 @@ export async function backupVersion(db: Db, target: BackupTarget, bytes: Uint8Ar
     const { blob, keyId } = sealBackup(target, bytes, setup.keyring);
     const key = `templates/${segment(target.code)}/${segment(target.version)}/${target.versionId}-${randomBytes(8).toString("hex")}.bin`;
     await setup.store.put(key, blob);
+    const check = await checkCopy(setup.store, setup.keyring, key, target);
     const client = await db.connect();
     try {
       await client.query("BEGIN");
       await client.query(
-        `INSERT INTO form_template_backups (version_id, store, location, object_key, key_id, sha256, size_bytes) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [target.versionId, setup.store.kind, setup.store.location, key, keyId, target.sha256, bytes.length]
+        `INSERT INTO form_template_backups (version_id, store, location, object_key, key_id, sha256, size_bytes, checked_at, check_ok, check_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), $8, $9)`,
+        [target.versionId, setup.store.kind, setup.store.location, key, keyId, target.sha256, bytes.length, check.ok, check.ok ? null : check.reason]
       );
-      await client.query(`UPDATE form_template_versions SET backup_key = $2, backup_verified_at = NULL WHERE id = $1`, [target.versionId, key]);
+      if (check.ok) {
+        await client.query(`UPDATE form_template_versions SET backup_key = $2, backup_verified_at = NOW() WHERE id = $1`, [target.versionId, key]);
+      }
       const actor = target.actor ?? { role: "admin", id: "system:templates.backup" };
       await client.query(
         `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details) VALUES ($1, $2, 'template.backup', 'form_template_version', $3, $4)`,
-        [actor.role, actor.id, String(target.versionId), JSON.stringify({ code: target.code, version: target.version, backup_key: key, key_id: keyId, store: setup.store.kind, sha256: target.sha256 })]
+        [
+          actor.role,
+          actor.id,
+          String(target.versionId),
+          JSON.stringify({
+            code: target.code,
+            version: target.version,
+            backup_key: key,
+            key_id: keyId,
+            store: setup.store.kind,
+            sha256: target.sha256,
+            verified: check.ok,
+            ...(check.ok ? {} : { check_reason: check.reason, current_copy_kept: true }),
+          }),
+        ]
       );
       await client.query("COMMIT");
     } catch (error) {
@@ -293,9 +345,11 @@ export async function backupVersion(db: Db, target: BackupTarget, bytes: Uint8Ar
     } finally {
       client.release();
     }
-    const check = await verifyBackup(db, target.versionId);
-    if (!check.ok) logger.error({ versionId: target.versionId, reason: check.reason }, "a new form template backup failed its check");
-    return { ...check, key };
+    if (!check.ok) {
+      logger.error({ versionId: target.versionId, reason: check.reason }, "a new form template backup failed its check; the current copy is kept");
+      return { ok: false, reason: check.reason };
+    }
+    return { ok: true, key };
   } catch (error) {
     const reason: BackupReason = error instanceof BackupFailure ? error.reason : "error";
     logger.error({ versionId: target.versionId, reason, err: error instanceof BackupFailure ? undefined : error }, "form template backup failed");
@@ -321,19 +375,9 @@ export async function readBackup(
   if (!setup) return { ok: false, reason: "not_configured" };
   // Read from where it was written: the same key in another bucket is another object.
   if (row.store !== setup.store.kind || row.location !== setup.store.location) return { ok: false, reason: "other_store" };
-  try {
-    const blob = await setup.store.get(row.backup_key);
-    if (!blob) return { ok: false, reason: "missing" };
-    const keyId = blob.length > 5 ? blob.subarray(5, 5 + blob[4]).toString("ascii") : "";
-    const bytes = openBackup(blob, { versionId, sha256: row.sha256 }, setup.keyring);
-    if (createHash("sha256").update(bytes).digest("hex") !== row.sha256) return { ok: false, reason: "sha_mismatch" };
-    if (!inspectDocx(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)).ok) return { ok: false, reason: "not_docx" };
-    return { ok: true, bytes, key: row.backup_key, keyId, currentKeyId: setup.keyring.current.id };
-  } catch (error) {
-    if (error instanceof BackupFailure) return { ok: false, reason: error.reason };
-    logger.error({ err: error, versionId }, "a form template backup could not be read");
-    return { ok: false, reason: "error" };
-  }
+  const copy = await checkCopy(setup.store, setup.keyring, row.backup_key, { versionId, sha256: row.sha256 });
+  if (!copy.ok) return copy;
+  return { ok: true, bytes: copy.bytes, key: row.backup_key, keyId: copy.keyId, currentKeyId: setup.keyring.current.id };
 }
 
 /** Writes a check's answer to the manifest row and backup_verified_at (NULL when it failed). */

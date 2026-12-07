@@ -28,7 +28,7 @@ delete process.env.R2_TEMPLATE_BACKUP_BUCKET;
 require("tsx/cjs");
 const { resolveScope, withScope } = require("../src/auth/scope.ts");
 const { registerTemplateRoutes } = require("../src/routes/templates.ts");
-const { backupSetup, sealBackup, verifyBackup } = require("../src/templates/backup.ts");
+const { backupSetup, localBackupStore, sealBackup, useBackupStoreForTests, verifyBackup } = require("../src/templates/backup.ts");
 const { backupAlerts, purgeDue, verifyBackups } = require("../src/templates/retention.ts");
 const { permissionFor } = require("../src/auth/permissions.ts");
 const { JOB_NAMES } = require("../src/jobs/registry.ts");
@@ -569,6 +569,90 @@ test("admins are told once per version and reason, again when it changes or clea
   for (const reason of ["changed", "legal_hold", "in_use"]) {
     assert.deepEqual(await backupAlerts(pool, [{ id: row.id, reason }], []), { raised: [], cleared: [] }, reason);
   }
+});
+
+// ---------------------------------------------------------------- review fix round 2 (N1, N2, N5)
+
+const manifestCount = async (id) => (await pool.query(`SELECT COUNT(*)::int AS n FROM form_template_backups WHERE version_id = $1`, [id])).rows[0].n;
+
+/** The local bucket, with its reads replaced (the copies made meanwhile still land in BUCKET). */
+async function withReads(get, run) {
+  const real = localBackupStore(BUCKET);
+  useBackupStoreForTests({ ...real, get });
+  try {
+    return await run();
+  } finally {
+    useBackupStoreForTests(null);
+  }
+}
+
+test("a failure a new copy cannot cure ('error', 'not_docx') makes no new copy, night after night (N1)", async () => {
+  // A store that cannot be read (write-only credentials): every check answers 'error'.
+  const { row } = await archivedTemplate();
+  const before = await manifestCount(row.id);
+  const reports = await withReads(
+    async () => {
+      throw new Error("AccessDenied");
+    },
+    async () => [await verifyBackups(pool), await verifyBackups(pool)]
+  );
+  for (const report of reports) {
+    assert.ok(report.failed.some((f) => f.id === row.id && f.reason === "error"), JSON.stringify(report.failed));
+    assert.ok(!report.rebackedUp.includes(row.id));
+  }
+  assert.equal(await manifestCount(row.id), before, "no new object, no new manifest row");
+
+  // A recorded file the guard no longer passes: every copy of it fails the same way.
+  const code = await newTemplate();
+  const template = (await pool.query(`SELECT id FROM form_templates WHERE code = $1`, [code])).rows[0].id;
+  const bytes = crypto.randomBytes(200);
+  const sourceKey = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.docx`;
+  fs.mkdirSync(uploads, { recursive: true });
+  fs.writeFileSync(path.join(uploads, sourceKey), bytes);
+  const id = (
+    await pool.query(
+      `INSERT INTO form_template_versions (template_id, version, status, source_key, sha256, size_bytes, field_schema, change_summary, uploaded_by_kind, uploaded_by_id, archived_at, purge_after)
+       VALUES ($1, '1.0', 'archived', $2, $3, $4, '[]', 'not a docx', 'admin', 'T5-ADM-1', NOW(), CURRENT_DATE + 30) RETURNING id`,
+      [template, sourceKey, sha(bytes), bytes.length]
+    )
+  ).rows[0].id;
+  const objectKey = `templates/${code}/1_0/${id}-${crypto.randomBytes(8).toString("hex")}.bin`;
+  fs.mkdirSync(path.dirname(path.join(BUCKET, ...objectKey.split("/"))), { recursive: true });
+  fs.writeFileSync(path.join(BUCKET, ...objectKey.split("/")), sealBackup({ versionId: id, sha256: sha(bytes) }, bytes).blob);
+  await pool.query(
+    `INSERT INTO form_template_backups (version_id, store, location, object_key, key_id, sha256, size_bytes) VALUES ($1, 'local', 'local', $2, 't5k1', $3, $4)`,
+    [id, objectKey, sha(bytes), bytes.length]
+  );
+  await pool.query(`UPDATE form_template_versions SET backup_key = $2 WHERE id = $1`, [id, objectKey]);
+  for (let night = 0; night < 2; night += 1) {
+    const report = await verifyBackups(pool);
+    assert.ok(report.failed.some((f) => f.id === id && f.reason === "not_docx"), JSON.stringify(report.failed));
+  }
+  assert.equal(await manifestCount(id), 1);
+  assert.equal((await pool.query(`SELECT backup_key FROM form_template_versions WHERE id = $1`, [id])).rows[0].backup_key, objectKey);
+});
+
+test("backup_key moves to a new copy only after that copy passes its check (N2)", async () => {
+  const { code, row } = await archivedTemplate();
+  // Nothing can be read back: the current copy is 'missing' (curable), and so is the new one.
+  const report = await withReads(async () => null, () => verifyBackups(pool));
+  assert.ok(report.failed.some((f) => f.id === row.id), JSON.stringify(report));
+  assert.ok(!report.rebackedUp.includes(row.id));
+  const now = await versionRow(code, "1.0");
+  assert.equal(now.backup_key, row.backup_key, "the pointer stays on the old copy");
+  const rows = (await pool.query(`SELECT object_key, check_ok FROM form_template_backups WHERE version_id = $1 ORDER BY id`, [row.id])).rows;
+  assert.equal(rows.length, 2, "the failed new copy is on record");
+  assert.equal(rows[1].check_ok, false);
+  // With reads back, the old copy is still good and the version purgeable.
+  assert.deepEqual(await verifyBackup(pool, row.id), { ok: true });
+  await makeDue(row);
+  assert.ok((await purgeDue(pool, { dryRun: false })).purged.includes(row.id));
+});
+
+test("a local backup store is refused on Railway too, unless explicitly allowed (N5)", () => {
+  const env = { RAILWAY_ENVIRONMENT: "staging", TEMPLATE_BACKUP_DIR: BUCKET, TEMPLATE_BACKUP_KEYS: `t5k1:${KEY_1}` };
+  assert.throws(() => backupSetup(env), /TEMPLATE_BACKUP_DIR/);
+  assert.equal(backupSetup({ ...env, TEMPLATE_BACKUP_ALLOW_LOCAL: "1" }).store.kind, "local");
 });
 
 test("the admin-only reads are mapped to an admin permission (M7)", () => {

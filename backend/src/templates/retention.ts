@@ -42,8 +42,10 @@ import {
 |                   what has no copy yet (a seeded file, an upload made while the
 |                   store was down) and checks every copy, purged versions' too.
 |                   A copy that fails (missing, corrupt, a retired key, another
-|                   bucket) is replaced from the primary file when that is still
-|                   the recorded one; a good copy under an older key is sealed
+|                   bucket; never a read error or a guard failure, which a new
+|                   copy would repeat) is replaced from the primary file when
+|                   that is still the recorded one, and the pointer moves only
+|                   to a new copy that passed its check; a good copy under an older key is sealed
 |                   again with the current key (from itself, so a purged
 |                   version's only copy moves too). Old copies are never deleted.
 |   backupAlerts    which (version, reason) the admins have not been told yet,
@@ -166,6 +168,9 @@ export type VerifyReport = {
   failed: { id: number; reason: string }[];
 };
 
+/** Why a copy fails that a new copy of the intact primary file cures. */
+const CURABLE: ReadonlySet<string> = new Set(["missing", "not_a_backup", "decrypt_failed", "sha_mismatch", "key_unknown", "other_store"]);
+
 type Stored = { id: number; code: string; version: string; status: string; source_key: string | null; sha256: string };
 
 /** A new copy (new object, new manifest row, backup_key moved to it). The old copy stays. */
@@ -223,6 +228,13 @@ export async function verifyBackups(db: Db): Promise<VerifyReport> {
         continue;
       }
       await recordCheck(db, row.id, { ok: false, reason: read.reason });
+      // Only a failure of the copy itself is cured by a new one (review N1). A read error
+      // (say, write-only credentials) or a file the guard no longer passes would fail the
+      // new copy the same way, every night: reported, nothing written.
+      if (!CURABLE.has(read.reason)) {
+        report.failed.push({ id: row.id, reason: read.reason });
+        continue;
+      }
       const primary = row.status !== "purged" && row.source_key ? await primaryBytes(row.source_key, row.sha256) : null;
       if (!primary) {
         report.failed.push({ id: row.id, reason: read.reason });

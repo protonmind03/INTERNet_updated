@@ -1,0 +1,76 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ an upload is backed up, encrypted, with a manifest row, and verified (2298.234ms)
+{"level":40,"time":1796657979388,"pid":2288,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ with no backup store the upload still works and the backup is recorded missing (29.0994ms)
+{"level":40,"time":1796657979410,"pid":2288,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ purge skips when backup is missing (199.256ms)
+✔ purge skips on sha mismatch (250.1282ms)
+✔ purge skips under legal hold (111.6377ms)
+✔ dry run changes nothing (78.8527ms)
+✔ purge deletes primary only after verification (179.9517ms)
+✔ retention shortening without reason → 400 (24.4539ms)
+✔ retention change is audited (93.3946ms)
+{"level":40,"time":1796657980477,"pid":2288,"hostname":"MSI","versionId":50,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ restore gives a draft with the same sha256 (199.8639ms)
+✔ UI shows scheduled deletion date (API returns purge_after) (72.7552ms)
+{"level":40,"time":1796657980622,"pid":2288,"hostname":"MSI","versionId":54,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796657981193,"pid":2288,"hostname":"MSI","msg":"form template backups go to a local directory on a production server (TEMPLATE_BACKUP_ALLOW_LOCAL=1): they are lost with the server's disk"}
+✔ the verify job backs up what was missed, replaces a broken copy and seals old-key copies again (586.2247ms)
+{"level":50,"time":1796657981272,"pid":2288,"hostname":"MSI","problem":"TEMPLATE_BACKUP_DIR is refused on a production server: a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist).","msg":"the template backup store is misconfigured"}
+{"level":50,"time":1796657981272,"pid":2288,"hostname":"MSI","problem":"TEMPLATE_BACKUP_DIR is refused on a production server: a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist).","msg":"the template backup store is misconfigured"}
+✔ a local backup store is refused on a server unless explicitly allowed, and purge then keeps every file (I1) (81.4877ms)
+✔ a corrupt copy is replaced from the intact primary, the old one kept, and the version can then be purged (I2) (447.692ms)
+✔ a copy under a retired key, or in another store than the one configured, is replaced; a purged version's copy is sealed again (I2) (584.2504ms)
+✔ deletion dates count from the Manila date of archiving (M3) (80.0205ms)
+✔ a version with an open row pinned to it is not purged (M5: checked under the lock) (93.0597ms)
+✔ admins are told once per version and reason, again when it changes or clears; never for a lock race (M6) (72.5616ms)
+✖ a failure a new copy cannot cure ('error', 'not_docx') makes no new copy, night after night (N1) (71.3012ms)
+✖ backup_key moves to a new copy only after that copy passes its check (N2) (68.2216ms)
+✖ a local backup store is refused on Railway too, unless explicitly allowed (N5) (1.458ms)
+✔ the admin-only reads are mapped to an admin permission (M7) (0.2606ms)
+✔ the purge and backup-verify jobs are known, and the API server schedules them (43.9654ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 20
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8860.7725
+
+✖ failing tests:
+
+test at test\templates-backup.test.cjs:589:1
+✖ a failure a new copy cannot cure ('error', 'not_docx') makes no new copy, night after night (N1) (71.3012ms)
+  TypeError: localBackupStore is not a function
+      at withReads (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-backup.test.cjs:580:16)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-backup.test.cjs:593:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at test\templates-backup.test.cjs:635:1
+✖ backup_key moves to a new copy only after that copy passes its check (N2) (68.2216ms)
+  TypeError: localBackupStore is not a function
+      at withReads (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-backup.test.cjs:580:16)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-backup.test.cjs:638:24)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at test\templates-backup.test.cjs:652:1
+✖ a local backup store is refused on Railway too, unless explicitly allowed (N5) (1.458ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-backup.test.cjs:654:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /TEMPLATE_BACKUP_DIR/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log
