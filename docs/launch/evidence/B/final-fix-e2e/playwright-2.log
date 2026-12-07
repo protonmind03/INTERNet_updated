@@ -1,0 +1,157 @@
+
+Running 85 tests using 1 worker
+
+  ok  1 [journeys] › tests\deployment-department.spec.ts:83:5 › clearing a trainee records their department, and they are deployed (5.9s)
+  ok  2 [journeys] › tests\deployment-department.spec.ts:122:5 › the student form offers the company's departments (4.0s)
+  ok  3 [journeys] › tests\deployment-department.spec.ts:135:5 › bulk clearing names who it skipped and why (4.4s)
+◇ injected env (2) from .env
+  ok  4 [journeys] › tests\director-portal.spec.ts:68:7 › at 1280 px: every page opens, fits the screen and is axe clean (10.8s)
+  ok  5 [journeys] › tests\director-portal.spec.ts:68:7 › at 390 px: every page opens, fits the screen and is axe clean (9.6s)
+  ok  6 [journeys] › tests\director-portal.spec.ts:94:5 › the college marks scope the overview, and the choice is in the address (2.4s)
+  ok  7 [journeys] › tests\director-portal.spec.ts:111:5 › a coordinator's colleges are chosen with the value now and after shown before saving (3.9s)
+  ok  8 [journeys] › tests\director-portal.spec.ts:134:5 › Approvals: an agency's change and a section's release say the value now and after; each part is axe clean (6.3s)
+  ok  9 [journeys] › tests\director-portal.spec.ts:179:5 › a new coordinator's ID is given by the system: the year, the campus chosen and its next number (3.7s)
+◇ injected env (2) from .env
+  ok 10 [journeys] › tests\director-portal.spec.ts:200:5 › a new Director's first sign-in opens Set your own password, and the new one leads to the portal (3.7s)
+  ok 11 [journeys] › tests\final-grade.spec.ts:19:5 › the coordinator gives the instructor's scores from the grade sheet, and the record shows the breakdown (5.3s)
+  ok 12 [journeys] › tests\final-grade.spec.ts:52:5 › on a phone the grade sheet stays inside the page and is axe clean (2.9s)
+  ok 13 [journeys] › tests\final-grade.spec.ts:63:5 › the student sees no final grade until it is released (3.0s)
+  ok 14 [journeys] › tests\first-page.spec.ts:24:7 › student: after Sign in the first page opens at once in its own shape and does not jump when the data arrives (3.2s)
+  ok 15 [journeys] › tests\first-page.spec.ts:24:7 › supervisor: after Sign in the first page opens at once in its own shape and does not jump when the data arrives (3.1s)
+  ok 16 [journeys] › tests\first-page.spec.ts:24:7 › coordinator: after Sign in the first page opens at once in its own shape and does not jump when the data arrives (3.1s)
+  x  17 [journeys] › tests\hard-copies.spec.ts:53:5 › the coordinator records a hard copy and prints the transmittal letter (0ms)
+  x  18 [journeys] › tests\hard-copies.spec.ts:53:5 › the coordinator records a hard copy and prints the transmittal letter (retry #1) (0ms)
+  ok 19 [journeys] › tests\hte.spec.ts:38:5 › a private company is approved only after a passed screening, recorded on its page, and its MOA is kept there (4.4s)
+  ok 20 [journeys] › tests\hte.spec.ts:81:5 › a trainee suggests an agency, and the coordinator declines it with a note (4.6s)
+  ok 21 [journeys] › tests\hte.spec.ts:104:5 › on a phone the company page fits the screen and is axe clean (2.9s)
+  ok 22 [journeys] › tests\instructor.spec.ts:19:5 › an instructor signs in and sees their sections (3.3s)
+  ok 23 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a student signs in and lands on their portal (2.2s)
+  ok 24 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a supervisor signs in and lands on their portal (2.2s)
+  ok 25 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a coordinator signs in and lands on their portal (2.1s)
+  ok 26 [journeys] › tests\journeys.spec.ts:19:7 › signing in and out › a wrong password is refused, and says so (1.7s)
+  ok 27 [journeys] › tests\journeys.spec.ts:28:7 › signing in and out › a signed-out visitor cannot open a portal page (621ms)
+  -  28 [journeys] › tests\journeys.spec.ts:36:7 › time-in › a student is asked to agree to the privacy notice, then the camera check starts
+  -  29 [journeys] › tests\journeys.spec.ts:77:7 › the Scan button › on a phone it is in the header of every page, says the next step, and opens the time-in dialog at once
+  ok 30 [journeys] › tests\journeys.spec.ts:121:7 › weekly report › a student writes it, the supervisor returns it, the student sends it again, and it is reviewed (10.0s)
+  ok 31 [journeys] › tests\journeys.spec.ts:180:7 › holidays › a holiday the coordinator adds shows on the student's schedule and time record (7.3s)
+  ok 32 [journeys] › tests\journeys.spec.ts:214:7 › completion › the checklist lists six things, and asking for a review waits until they are done (3.2s)
+  ok 33 [journeys] › tests\journeys.spec.ts:236:7 › the student's menu › on a phone: the dock of four and More, the header with Scan, Help and the bell, and Support in More (4.3s)
+  ok 34 [journeys] › tests\journeys.spec.ts:263:7 › the student's menu › the addresses of the pages that moved still open (5.6s)
+  ok 35 [journeys] › tests\journeys.spec.ts:294:7 › the supervisor's menu, and one word for a concern › Concerns is under Talk, the coordinator's contact is on Profile, and announcements are under the bell (3.5s)
+  ok 36 [journeys] › tests\journeys.spec.ts:327:7 › the supervisor's menu, and one word for a concern › the coordinator's page says Concerns, as the Resolution Center's first tab (2.9s)
+  ok 37 [journeys] › tests\journeys.spec.ts:343:7 › the coordinator's console › Home is the cohort, what needs the coordinator, and plain figures with no targets (3.9s)
+  ok 38 [journeys] › tests\journeys.spec.ts:366:7 › the coordinator's console › audit filters live in the address, and an export downloads and is itself logged (4.0s)
+  ok 39 [journeys] › tests\journeys.spec.ts:403:7 › the coordinator's console › a student's schedule is edited on their record, and Requirements points there (5.2s)
+  ok 40 [journeys] › tests\journeys.spec.ts:424:7 › programs, blocks and the filter bar › a block is made, a student is placed in it from their form, and the lists filter by it (8.0s)
+  ok 41 [journeys] › tests\journeys.spec.ts:492:7 › programs, blocks and the filter bar › a program's required hours show on Programs and fill a new student's hours until the coordinator types their own (7.9s)
+  ok 42 [journeys] › tests\journeys.spec.ts:526:7 › programs, blocks and the filter bar › a supervisor with interns of one program and block is not asked to choose between them (3.6s)
+  ok 43 [journeys] › tests\journeys.spec.ts:557:7 › what a student reads about their days › the schedule has a month to tap through and a progress tab, and the time record prints AM and PM columns (4.3s)
+  ok 44 [journeys] › tests\journeys.spec.ts:609:7 › what a student reads about their days › the weekly report asks for four things and shows the week's daily accomplishments (3.2s)
+  ok 45 [journeys] › tests\journeys.spec.ts:637:7 › the supervisor's day › an intern's page has every section, and the old Evaluations address leads to its Evaluate tab (5.5s)
+  ok 46 [journeys] › tests\journeys.spec.ts:679:7 › the supervisor's day › a team task goes to two interns, both see it, one submits, and the supervisor sees 1 of 2 (16.2s)
+  ok 47 [journeys] › tests\journeys.spec.ts:775:7 › the supervisor's day › a task with a later release day reads Scheduled for the supervisor and is not on the intern's list (8.1s)
+  ok 48 [journeys] › tests\journeys.spec.ts:813:7 › the supervisor's day › a supervisor and a coordinator write notes about a student that the student cannot open (10.5s)
+  ok 49 [journeys] › tests\journeys.spec.ts:852:7 › the programme, for the coordinator › Analytics has a student performance table with its rules, any date range, and a chart that zooms (5.7s)
+  ok 50 [journeys] › tests\journeys.spec.ts:913:7 › the programme, for the coordinator › the key figures are plain counts with their definition behind an i: no targets anywhere (3.7s)
+  ok 51 [journeys] › tests\journeys.spec.ts:922:7 › the programme, for the coordinator › a set of filters is saved as a view, chosen again, and removed (5.3s)
+  ok 52 [journeys] › tests\journeys.spec.ts:959:7 › the programme, for the coordinator › a block's schedule is previewed before it is set, and Requirements no longer edits schedules (6.4s)
+  ok 53 [journeys] › tests\journeys.spec.ts:1004:7 › the programme, for the coordinator › a requirement is given a due date and the coordinator as reviewer, and the student sees the date (9.2s)
+  ok 54 [journeys] › tests\journeys.spec.ts:1077:7 › attendance steps recorded offline and not sent yet › a session that ends by itself keeps them, and they are sent at the next sign-in (4.4s)
+  ok 55 [journeys] › tests\journeys.spec.ts:1096:7 › attendance steps recorded offline and not sent yet › signing out says how many would be erased, and erases them only then (4.2s)
+  -  56 [journeys] › tests\journeys.spec.ts:1128:7 › time-in with no connection › a student times in without a photo, it is sent when the connection is back, and the supervisor sees what it lacks
+  ok 57 [journeys] › tests\journeys.spec.ts:1193:7 › pictures on an entry › a student attaches a picture to a weekly report: it is made smaller, loses what the camera wrote into it, and the supervisor can open it (7.4s)
+  -  58 [journeys] › tests\journeys.spec.ts:1314:7 › pictures on a time-out note and on a concern › a student adds a picture when timing out, and the supervisor sees it on the log
+  ok 59 [journeys] › tests\journeys.spec.ts:1356:7 › pictures on a time-out note and on a concern › a student adds a picture to a concern: the coordinator sees it, the student's supervisor does not (7.9s)
+  ok 60 [journeys] › tests\journeys.spec.ts:1391:7 › sounds and vibration › sounds start off and vibration on; the choice is kept on the device; each cue can be heard (5.1s)
+  ok 61 [journeys] › tests\journeys.spec.ts:1421:7 › camera details stay on the phone › a photo chosen as a document leaves the phone redrawn, without its place or camera details (3.1s)
+  ok 62 [journeys] › tests\landing.spec.ts:19:7 › the landing page › is the built page, without the app, and its doors lead to each role's sign-in (1.4s)
+  ok 63 [journeys] › tests\landing.spec.ts:57:7 › the landing page › the hero turns the roles and switches the device; How it works starts each role at step 1 (1.4s)
+  ok 64 [journeys] › tests\landing.spec.ts:82:7 › the landing page › the wheel inside the checks box walks the items; outside it, the page scrolls on (2.0s)
+  ok 65 [journeys] › tests\landing.spec.ts:107:7 › the landing page › on a phone, the menu is a sheet that opens, takes focus and closes (927ms)
+  ok 66 [journeys] › tests\landing.spec.ts:118:7 › the landing page › the top bar stays at the top, and Back to top shows only past the first section (1.9s)
+  ok 67 [journeys] › tests\landing.spec.ts:132:7 › the landing page › each section of the landing page fits one screen at 100% zoom (582ms)
+  ok 68 [journeys] › tests\landing.spec.ts:143:7 › the landing page › a role's page installs that role's app: the device is detected, and the QR code drawn on a computer (616ms)
+  ok 69 [journeys] › tests\landing.spec.ts:161:9 › the landing page › /for-trainees is a built page, without the app, and signs in at its own door (372ms)
+  ok 70 [journeys] › tests\landing.spec.ts:161:9 › the landing page › /for-coordinators is a built page, without the app, and signs in at its own door (347ms)
+  ok 71 [journeys] › tests\landing.spec.ts:171:7 › the landing page › once the service worker is in, "/" opens the landing page with no connection, and a door the app (2.1s)
+  ok 72 [journeys] › tests\landing.spec.ts:188:7 › the landing page › the Help centre leads back to the landing page, not to a portal (778ms)
+  ok 73 [journeys] › tests\landing.spec.ts:196:7 › the landing page › /login goes to the doors (445ms)
+  ok 74 [journeys] › tests\landing.spec.ts:204:9 › the doors › the student door sets its palette, links its app and shows the seal (398ms)
+  ok 75 [journeys] › tests\landing.spec.ts:216:9 › the doors › the student door fits one screen and leads nowhere else (599ms)
+  ok 76 [journeys] › tests\landing.spec.ts:204:9 › the doors › the supervisor door sets its palette, links its app and shows the seal (374ms)
+  ok 77 [journeys] › tests\landing.spec.ts:216:9 › the doors › the supervisor door fits one screen and leads nowhere else (599ms)
+  ok 78 [journeys] › tests\landing.spec.ts:204:9 › the doors › the coordinator door sets its palette, links its app and shows the seal (379ms)
+  ok 79 [journeys] › tests\landing.spec.ts:216:9 › the doors › the coordinator door fits one screen and leads nowhere else (634ms)
+  ok 80 [journeys] › tests\landing.spec.ts:229:7 › the doors › a wrong password at another role's door says only that door's message (1.4s)
+  ok 81 [journeys] › tests\landing.spec.ts:241:7 › the doors › someone signed in who opens another role's door is taken to their own portal (2.5s)
+  ok 82 [journeys] › tests\landing.spec.ts:247:7 › the doors › with Keep me signed in off, the next browser session starts signed out (2.8s)
+  ok 83 [journeys] › tests\landing.spec.ts:264:7 › the doors › the password pages are themed as the door they came from (1.4s)
+  ok 84 [journeys] › tests\landing.spec.ts:300:7 › the installed app's first open › shows four slides once, swipes and skips, and asks for nothing by itself (3.8s)
+  ok 85 [journeys] › tests\landing.spec.ts:319:7 › the installed app's first open › does not show in a browser tab (2.2s)
+  ok 86 [journeys] › tests\messages.spec.ts:37:5 › messages: from Profile to the supervisor, a reply from the notification, and the coordinator's entry points (18.2s)
+
+
+  1) [journeys] › tests\hard-copies.spec.ts:53:5 › the coordinator records a hard copy and prints the transmittal letter 
+
+    Error: {"message":"Select a valid document type."}
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 201
+    Received: 400
+
+      40 |   const uploaded = await fetch(`${API}/api/documents`, { method: "POST", headers: { Authorization: `Bearer ${student.token}` }, body: form });
+      41 |   const body = await uploaded.json();
+    > 42 |   expect(uploaded.status, JSON.stringify(body)).toBe(201);
+         |                                                 ^
+      43 |   const approved = await api(supervisor.token, "PATCH", `/api/documents/${body.document.id}/review`, { status: "Approved" });
+      44 |   expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+      45 | });
+        at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\tests\hard-copies.spec.ts:42:49
+
+    Error Context: test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys\error-context.md
+
+    Error Context: test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: {"message":"Select a valid document type."}
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 201
+    Received: 400
+
+      40 |   const uploaded = await fetch(`${API}/api/documents`, { method: "POST", headers: { Authorization: `Bearer ${student.token}` }, body: form });
+      41 |   const body = await uploaded.json();
+    > 42 |   expect(uploaded.status, JSON.stringify(body)).toBe(201);
+         |                                                 ^
+      43 |   const approved = await api(supervisor.token, "PATCH", `/api/documents/${body.document.id}/review`, { status: "Approved" });
+      44 |   expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+      45 | });
+        at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\tests\hard-copies.spec.ts:42:49
+
+    Error Context: test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys-retry1\error-context.md
+
+    Error Context: test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys-retry1\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys-retry1\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\hard-copies-the-coordinato-bce07-ints-the-transmittal-letter-journeys-retry1\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [journeys] › tests\hard-copies.spec.ts:53:5 › the coordinator records a hard copy and prints the transmittal letter 
+  4 skipped
+  80 passed (5.8m)

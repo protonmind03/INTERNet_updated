@@ -1,0 +1,182 @@
+✔ coordinator creates an instructor only inside its grant (3905.3005ms)
+✔ instructor sees only their sections (3358.5407ms)
+✔ only sections in an open term count, inside the grant (scope resolver) (1290.0315ms)
+✔ a coordinator-instructor switches role and scope changes (818.8564ms)
+✔ switching to a role without a grant is refused (1465.9836ms)
+✔ director revokes a grant and the next request is refused (1858.2018ms)
+✔ an account with no live grant has no role: it does not sign in, and a coordinator whose grant was revoked loses the office (2592.8503ms)
+✔ only a live coordinator grant makes a recipient: messages, the profile's coordinator and the weekly digest (2364.0301ms)
+✔ a section of a closed term paired with an open term is refused, and is not taught (1405.3442ms)
+✔ the last active coordinator is guarded: an active instructor does not count as one (9765.7013ms)
+✔ the Instructor home counts exactly the trainees of their program without a section (own data) (1644.5497ms)
+✔ a coordinator sees a trainee with no section: listed and opened (Review Focus 2) (1375.2891ms)
+✖ the instructors list is paged (at most 100), with a total, and refuses a bad page (632.857ms)
+✖ C1 a reply on a trainee's concern reaches only the coordinators whose grant covers the trainee (7069.5871ms)
+✖ C1 an appeal reaches only the coordinators whose grant covers the trainee (383.0445ms)
+✖ C1 a supervisor's note about an intern reaches only the coordinators whose grant covers the intern (74.3063ms)
+✖ C1 a final evaluation reaches only the coordinators whose grant covers the intern (96.2244ms)
+✖ C1 the 'your coordinator' card shows only a coordinator whose grant covers the reader (78.0965ms)
+✖ I1 a supervisor's concern naming no intern is listed, counted and notified to the coordinators who see that supervisor (116.3643ms)
+✖ I4 a program coordinator creates and edits trainees only in their program; supervisors and companies only inside the grant (404.7063ms)
+✔ I2 with a system-scope account active, a campus coordinator may not revise the shared form or an every-program requirement (189.5145ms)
+✖ I2 with no system-scope account active, an office coordinator may revise the shared form and an every-program requirement (65.8407ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 13
+ℹ fail 9
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33175.6693
+
+✖ failing tests:
+
+test at test\instructors.test.cjs:669:1
+✖ the instructors list is paged (at most 100), with a total, and refuses a bad page (632.857ms)
+  AssertionError [ERR_ASSERTION]: ?limit=0: {"instructors":[{"coordinator_id":"B-FX-BOTH","name":"B-FX-B-FX-BOTH","email":"b-fx-both@internet.test","is_active":true,"sections":[{"block_id":2,"term_id":1,"term":"B-FX-Instructor Term","subject_code":"CS401","label":"BFXCS 4FXB"}]},{"coordinator_id":"B-FX-INSTR","name":"B-FX-B-FX-INSTR","email":"b-fx-instr@internet.test","is_active":true,"sections":[{"block_id":1,"term_id":1,"term":"B-FX-Instructor Term","subject_code":"IT401","label":"BSIT 4FXA"},{"block_id":4,"term_id":2,"term":"B-FX-Closed Term","subject_code":"IT301","label":"BSIT 3FXD"}]}]}
+  
+  200 !== 400
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\instructors.test.cjs:675:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:184:1
+✖ C1 a reply on a trainee's concern reaches only the coordinators whose grant covers the trainee (7069.5871ms)
+  AssertionError [ERR_ASSERTION]: the SM coordinator is not told
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:193:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:196:1
+✖ C1 an appeal reaches only the coordinators whose grant covers the trainee (383.0445ms)
+  AssertionError [ERR_ASSERTION]: the SM coordinator is not told
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:207:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:210:1
+✖ C1 a supervisor's note about an intern reaches only the coordinators whose grant covers the intern (74.3063ms)
+  AssertionError [ERR_ASSERTION]: the SM coordinator never reads the note's preview
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:216:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:219:1
+✖ C1 a final evaluation reaches only the coordinators whose grant covers the intern (96.2244ms)
+  AssertionError [ERR_ASSERTION]: the SM coordinator never sees the score
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:231:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:246:1
+✖ C1 the 'your coordinator' card shows only a coordinator whose grant covers the reader (78.0965ms)
+  AssertionError [ERR_ASSERTION]: COORD-0001 does not cover the BIN trainee
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:253:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:265:1
+✖ I1 a supervisor's concern naming no intern is listed, counted and notified to the coordinators who see that supervisor (116.3643ms)
+  AssertionError [ERR_ASSERTION]: the BIN coordinator (the supervisor's company is on BIN) is told
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:275:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:304:1
+✖ I4 a program coordinator creates and edits trainees only in their program; supervisors and companies only inside the grant (404.7063ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Student account created.","student":{"id":28,"student_id":"B-FX-NS-N-P2","email":"b-fx-ns-n-p2@internet.test","name":"B-FX-NS-New P2","program":"B-FX-NS-Program P2","company":null,"supervisor_id":null,"required_hours":180,"is_active":true,"program_id":20,"major_id":null,"block_id":null}}
+  
+  201 !== 400
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:320:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 201,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\notify-scope.test.cjs:427:1
+✖ I2 with no system-scope account active, an office coordinator may revise the shared form and an every-program requirement (65.8407ms)
+  TypeError: sharedRecordsScope is not a function
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\notify-scope.test.cjs:438:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/43fb1ac027a633a5/4b9899c6-e028-4777-a9f7-f5fa73a63123/scratchpad/api-tests.log

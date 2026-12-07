@@ -1,0 +1,12 @@
+$ npm run check:scope
+All 379 routes are in the permission map and scoped (290 allowlisted).
+exit=0
+$ npm run lint
+Every date the backend formats names its time zone.
+exit=0
+$ npm run check:route-tests
+All 379 routes are named by a test.
+exit=0
+$ npm run docs:architecture -- --check
+docs/ARCHITECTURE.md matches the code.
+exit=0

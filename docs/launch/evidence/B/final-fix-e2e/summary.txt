@@ -1,0 +1,10 @@
+commit 611f46d 2026-12-07T04:07:59Z TZ=UTC CI=1 fresh-db
+migrate exit=0
+seed exit=0
+frontend-build exit=0
+api up
+site up
+chunk1 exit=0
+chunk2 exit=1
+chunk3 exit=0
+chunk4 exit=0

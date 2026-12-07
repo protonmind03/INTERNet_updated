@@ -1,0 +1,31 @@
+
+Running 22 tests using 1 worker
+
+  ok  1 [journeys] › tests\role-homes.spec.ts:97:5 › each role lands on its home: the trainee sees their placement (2.4s)
+  ok  2 [journeys] › tests\role-homes.spec.ts:106:5 › each role lands on its home: the supervisor sees where their interns are placed, then their profile (2.6s)
+  ok  3 [journeys] › tests\role-homes.spec.ts:134:5 › each role lands on its home: the coordinator is asked for departments and supervisor checks (2.5s)
+  ok  4 [journeys] › tests\role-homes.spec.ts:142:5 › each role lands on its home: the instructor sees their sections (2.9s)
+◇ injected env (2) from .env
+◇ injected env (2) from .env
+  ok  5 [journeys] › tests\role-homes.spec.ts:174:5 › each role lands on its home: the Director reviews the access coordinators gave (3.5s)
+◇ injected env (2) from .env
+◇ injected env (2) from .env
+  ok  6 [journeys] › tests\role-homes.spec.ts:189:5 › each role lands on its home: the administrator opens on the accounts (3.4s)
+  ok  7 [journeys] › tests\schedule-pattern.spec.ts:17:5 › a two-week pattern from the record's Schedule tab, read by the student, the supervisor and the projection (18.7s)
+  ok  8 [journeys] › tests\semesters.spec.ts:53:5 › the program's OJT runs first semester, then second (2.7s)
+  ok  9 [journeys] › tests\semesters.spec.ts:63:5 › a first-semester term is added, and its continuing student is carried over (4.9s)
+  ok 10 [journeys] › tests\shell.spec.ts:42:7 › on a touch screen › tapping the bell leaves no tooltip behind (2.6s)
+  ok 11 [journeys] › tests\shell.spec.ts:50:5 › a photo-rejected notification opens Attendance with Retake photo spotlighted; an info one opens a dialog (5.0s)
+  ok 12 [journeys] › tests\sidebar-scroll.spec.ts:20:5 › the coordinator's menu: the shared side menu, fades only when there is more, header and footer fixed (3.3s)
+  ok 13 [journeys] › tests\sidebar-scroll.spec.ts:49:5 › the same pane in the trainee's and the supervisor's side menus (6.3s)
+  ok 14 [journeys] › tests\sidebar-scroll.spec.ts:58:5 › a dialog whose body scrolls can be reached with the keyboard, one that fits is no extra stop (7.1s)
+  ok 15 [journeys] › tests\sidebar-scroll.spec.ts:86:7 › sideways rows › the first-open slides are the same kind of row (Iteration 23) (2.8s)
+  ok 16 [journeys] › tests\student-folder.spec.ts:48:5 › on a computer: the side menu lists only the folders, marks the page's folder, and every student address opens (15.9s)
+  ok 17 [journeys] › tests\student-folder.spec.ts:119:5 › on a computer: the menu is a rail that opens over the page on hover, and the profile stays a badge with a tooltip (3.4s)
+  ok 18 [journeys] › tests\student-folder.spec.ts:163:5 › on a phone: a dock of Today, Attendance, Tasks and Reports, Support under More, and Scan for the day's next step (5.9s)
+  ok 19 [journeys] › tests\supervisor-portal.spec.ts:21:5 › supervisor portal: a panel per intern, the attendance view bar, and notifications that open the record (12.5s)
+  ok 20 [journeys] › tests\supervisor-profile.spec.ts:33:5 › a coordinator sees what is missing, records the checks, verifies and suspends (4.4s)
+  ok 21 [journeys] › tests\supervisor-profile.spec.ts:63:5 › the supervisor's own profile has work details and a signature card (3.1s)
+  ok 22 [journeys] › tests\today.spec.ts:22:5 › attention items hide for the session, asking first once, with Clear all after (8.5s)
+
+  22 passed (2.2m)

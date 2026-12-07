@@ -1,0 +1,35 @@
+
+Running 28 tests using 1 worker
+
+◇ injected env (2) from .env
+  ok  1 [journeys] › tests\admin-portal.spec.ts:67:7 › at 1280 px: every page opens, fits the screen and is axe clean (13.6s)
+  ok  2 [journeys] › tests\admin-portal.spec.ts:67:7 › at 390 px: every page opens, fits the screen and is axe clean (10.4s)
+  ok  3 [journeys] › tests\admin-portal.spec.ts:94:5 › Accounts: a search finds the coordinator, and ending their sessions asks first, naming them and the effect (3.7s)
+  ok  4 [journeys] › tests\admin-portal.spec.ts:117:5 › System status lists the server's checks with a state each, and Backups never shows a key (3.1s)
+  ok  5 [journeys] › tests\admin-portal.spec.ts:131:5 › the maintenance notice shows in a portal once set, and goes when taken down (3.8s)
+◇ injected env (2) from .env
+  ok  6 [journeys] › tests\admin-portal.spec.ts:149:5 › a new IT administrator's first sign-in opens Set your own password, and the new one leads to the portal (3.5s)
+  ok  7 [journeys] › tests\agency-choice.spec.ts:75:5 › the coordinator opens a choice window for the term (4.1s)
+  ok  8 [journeys] › tests\agency-choice.spec.ts:94:5 › the trainee ranks two agencies on their schedule page (4.2s)
+  ok  9 [journeys] › tests\agency-choice.spec.ts:108:5 › the coordinator sees the demand and assigns the first choice (3.8s)
+  ok 10 [journeys] › tests\audit.spec.ts:19:5 › words typed offline survive a session that ends before they are sent (8.8s)
+  ok 11 [journeys] › tests\backups.spec.ts:15:5 › the status card shows the database backup and the restore drill, and a drill can be recorded (3.8s)
+  ok 12 [journeys] › tests\change1108.spec.ts:25:5 › the narrative's guided parts: a title page from a layout, an org chart from boxes, a dedication from a question (7.7s)
+  ok 13 [journeys] › tests\change1108.spec.ts:60:5 › the four pre-OJT forms are filled in from the record, in the university's formats (6.9s)
+  ok 14 [journeys] › tests\change1108.spec.ts:108:5 › the forms from the record: the Time Frame and the Weekly Report in Fill and print, and the weekly report on its own page (5.2s)
+  ok 15 [journeys] › tests\change1108.spec.ts:145:5 › the Student-Intern's Feedback Form: the form beside the questions, Print and Save (4.9s)
+  ok 16 [journeys] › tests\change1108.spec.ts:168:5 › a day's report reaches the supervisor and the coordinator; the coordinator reads FM-AA-INT-20 (8.4s)
+  ok 17 [journeys] › tests\clearance.spec.ts:23:5 › the board lists what deployment needs; with the gate on, the student's Today says what is missing (7.0s)
+  ok 18 [journeys] › tests\clearance.spec.ts:68:5 › on a phone the board fits the screen (2.9s)
+  ok 19 [journeys] › tests\clearance.spec.ts:77:5 › with no OJT Director account yet, the coordinator's Home says so (2.4s)
+  ok 20 [journeys] › tests\completion-decision.spec.ts:59:5 › the coordinator returns the review with a note, and the trainee sees it (7.9s)
+  ok 21 [journeys] › tests\completion-decision.spec.ts:80:5 › asked again, the coordinator approves it (4.2s)
+  ok 22 [journeys] › tests\coordinator-hubs.spec.ts:46:5 › coordinator menu: one entry per page, one marked, its group stays open, no repeated tabs, and every old address (10.4s)
+  ok 23 [journeys] › tests\coordinator-hubs.spec.ts:117:5 › a company's page and a supervisor's view page, with Log visit and the coordinator's audited edit (5.7s)
+  ok 24 [journeys] › tests\departments.spec.ts:28:5 › a coordinator adds and renames a department on the company's record (3.9s)
+  ok 25 [camera] › tests\capture.spec.ts:56:7 › the time-in photo › is taken with the button after the head turns, and is saved as the camera saw it, not mirrored (7.7s)
+  ok 26 [camera] › tests\capture.spec.ts:144:7 › a time-in with no connection › runs the camera check with the day's voucher, waits on the phone with its photo, and arrives attested (9.7s)
+  ok 27 [camera] › tests\capture.spec.ts:240:7 › the location check at time-in › a time-in away from the company is recorded with its distance only and waits for the supervisor (12.2s)
+  ok 28 [camera] › tests\capture.spec.ts:312:7 › the time-in without a photo, when the camera check is slow › after 20 seconds without a pass, the student continues without a photo and the reason is kept (25.7s)
+
+  28 passed (3.5m)

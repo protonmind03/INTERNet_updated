@@ -1,0 +1,26 @@
+
+Running 21 tests using 1 worker
+
+  ok  1 [journeys] › tests\monitoring-plan.spec.ts:32:5 › the coordinator plans a call, exports the plan, and marks it done (7.2s)
+  ok  2 [journeys] › tests\narrative.spec.ts:17:5 › a part of the narrative report saves as it is written, a starting draft can be used, and it downloads as Word (6.3s)
+  ok  3 [journeys] › tests\offline-first.spec.ts:57:5 › waiting steps: held while the server does not answer, shown with age, expiry and the last error; Discard asks first, Retry sends (3.9s)
+  ok  4 [journeys] › tests\offline-first.spec.ts:103:5 › the queue goes by the health check, not the phone's online flag: it is sent once the server answers (5.8s)
+  ok  5 [journeys] › tests\offline-first.spec.ts:117:5 › a decision on a record someone else changed meanwhile is refused, says how it is now, and the page reloads (4.7s)
+  ok  6 [journeys] › tests\offline-first.spec.ts:166:5 › the Help page: what works with no connection, for each role, signed in or not (543ms)
+  ok  7 [journeys] › tests\offline-first.spec.ts:200:5 › signing out keeps what waits to be sent for this account, unless the phone is marked as shared (5.9s)
+  ok  8 [journeys] › tests\overtime.spec.ts:34:5 › a trainee asks for overtime, offline is told it needs a connection, and the supervisor approves it in Review (8.9s)
+  ok  9 [journeys] › tests\pictures.spec.ts:78:5 › a picture chosen for a time-out with no connection waits with it, is sent after it with its preview, and shows on the record and the calendar (14.0s)
+  ok 10 [journeys] › tests\pictures.spec.ts:142:5 › a HEIC photo is refused with what to change on the phone, and nothing is sent (4.8s)
+  ok 11 [journeys] › tests\pictures.spec.ts:153:5 › the coordinator's ZIP: Include pictures asks for the pictures too (5.7s)
+  ok 12 [journeys] › tests\precache.spec.ts:15:5 › signing in as a student puts the face-tracking files in the phone's caches (2.6s)
+  ok 13 [journeys] › tests\precache.spec.ts:36:5 › the Profile says when this phone is ready to time in with a photo and no signal (3.1s)
+  ok 14 [journeys] › tests\precache.spec.ts:58:5 › the first-open slides end with Prepare for offline: a progress bar, then ready (3.7s)
+  ok 15 [journeys] › tests\rejections.spec.ts:20:5 › a rejected time-in photo: the supervisor's choice, the student's banner, an appeal, and the coordinator overturning it (15.3s)
+  ok 16 [journeys] › tests\reports.spec.ts:32:5 › a day's report saves as it is typed, and an event takes photos, kept on the phone when offline (8.3s)
+  ok 17 [journeys] › tests\requirements-pack.spec.ts:15:5 › the coordinator's requirements list the pack: restricted, needed before deployment, by category (3.0s)
+  ok 18 [journeys] › tests\requirements-pack.spec.ts:26:5 › a student gives the optional sex on Account and the SSS and Pag-IBIG numbers on Contact (5.4s)
+  ok 19 [journeys] › tests\resolution-icon.spec.ts:37:7 › the Resolution Center › on a phone the header has no Resolution Center; it is a tab of Support, which is in More (3.0s)
+  ok 20 [journeys] › tests\resolution-icon.spec.ts:51:7 › the Resolution Center › on a computer it is a tab of Support; the side menu marks Support when it is open (2.8s)
+  ok 21 [journeys] › tests\resolution-icon.spec.ts:63:7 › the Resolution Center › counts a concern with a new coordinator reply until the student opens it (8.9s)
+
+  21 passed (2.1m)
