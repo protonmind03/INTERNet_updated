@@ -57,7 +57,53 @@ describe("inspectDocx", () => {
   });
 });
 
+describe("inspectDocx reads XML as XML (review round 1, C1/I1)", () => {
+  it("decodes character references: TargetMode=\"Ext&#101;rnal\"", () =>
+    rejects(fx.charRefTargetMode(), "external_relationship"));
+  it("respects quotes: a '>' inside Target before TargetMode", () =>
+    rejects(fx.gtInAttributeValue(), "external_relationship"));
+  it('trims the value: TargetMode=" External "', () => rejects(fx.spacedTargetMode(), "external_relationship"));
+  it("rejects a UTF-16 part", () => rejects(fx.utf16Rels(), "bad_xml"));
+  it("rejects a part that declares an encoding other than UTF-8", () => rejects(fx.declaredEncoding(), "bad_xml"));
+  it("rejects <!DOCTYPE> / <!ENTITY>", () => rejects(fx.doctypeRels(), "dtd"));
+  it("rejects an undefined entity reference", () => rejects(fx.undefinedEntity(), "bad_xml"));
+  it("rejects an attribute given twice", () => rejects(fx.duplicateAttribute(), "bad_xml"));
+  it("reads every part whose content type is XML, whatever its name", () =>
+    rejects(fx.xmlPartByContentType(), "alt_chunk"));
+  it("requires _rels/.rels to point the office document at the main part", () =>
+    rejects(fx.wrongOfficeDocument(), "wrong_content_type"));
+});
+
+describe("inspectDocx checks the zip itself (review round 1, I2/M6)", () => {
+  it("rejects an entry that inflates past its declared size", () => rejects(fx.sizeLie(), "zip_bomb"));
+  it("rejects an entry whose CRC does not match", () => rejects(fx.crcMismatch(), "not_zip"));
+  it("rejects two entries with the same name", () => rejects(fx.duplicateName(), "path_traversal"));
+  it("rejects names that differ only in case", () => rejects(fx.caseVariantNames(), "path_traversal"));
+  it("rejects a backslash in a name", () => rejects(fx.backslashName(), "path_traversal"));
+  it("rejects an absolute name", () => rejects(fx.absoluteName(), "path_traversal"));
+  it("rejects more than 50 MB uncompressed in all", () => {
+    const bytes = fx.overTotal();
+    assert.ok(bytes.length < 10 * 1024 * 1024);
+    rejects(bytes, "zip_bomb");
+  });
+  it("rejects a compression method other than stored or deflate", () => rejects(fx.unknownCompression(), "not_zip"));
+  it("rejects Word/VBAPROJECT.BIN (any case)", () => rejects(fx.upperVbaProject(), "macro"));
+  it("rejects a vbaProject content type", () => rejects(fx.vbaContentType(), "wrong_content_type"));
+  it("rejects an attachedTemplate at file://host/", () => rejects(fx.fileHostTemplate(), "remote_template"));
+  it("rejects an attachedTemplate on a UNC share", () => rejects(fx.uncTemplate(), "remote_template"));
+});
+
 describe("scanFile", () => {
+  it("treats an unset TEMPLATE_AV_SCAN as off", async () => {
+    assert.equal(await scanFile(fx.cleanDocx(), { env: {} }), "skipped");
+  });
+
+  it("treats any value other than on/off as on (fails closed)", async () => {
+    const env = { TEMPLATE_AV_SCAN: "yes" };
+    assert.equal(await scanFile(fx.cleanDocx(), { env, scanner: async () => "clean" }), "clean");
+    assert.equal(await scanFile(fx.cleanDocx(), { env, scanner: async () => { throw new Error("down"); } }), "infected");
+  });
+
   const bytes = fx.cleanDocx();
 
   it("returns skipped when TEMPLATE_AV_SCAN=off", async () => {

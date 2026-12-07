@@ -1,0 +1,66 @@
+{"level":40,"time":1796635367226,"pid":26908,"hostname":"MSI","TEMPLATE_AV_SCAN":"yes","msg":"TEMPLATE_AV_SCAN is neither on nor off; scanning as if on"}
+▶ inspectDocx
+  ✔ accepts a small clean .docx and lists its entries (5.9364ms)
+  ✔ rejects a .docm content type (1.7483ms)
+  ✔ rejects word/vbaProject.bin (1.214ms)
+  ✔ rejects word/embeddings/oleObject1.bin (1.1083ms)
+  ✔ rejects word/activeX/activeX1.xml (0.9333ms)
+  ✔ rejects an external image (TargetMode="External", no hyperlink) (2.2091ms)
+  ✔ rejects an attachedTemplate pointing to http:// (2.4913ms)
+  ✔ rejects w:altChunk (1.8381ms)
+  ✔ rejects customXml carrying a script (2.0952ms)
+  ✔ rejects an 11 MB file (49.4199ms)
+  ✔ rejects 501 entries (55.194ms)
+  ✔ rejects a 1 KB entry expanding to 200 KB (ratio about 200) (7.3851ms)
+  ✔ rejects an entry named ../evil.xml (1.3725ms)
+  ✔ rejects a PNG renamed .docx (0.2812ms)
+  ✔ the 24 official forms pass the guard (693.1162ms)
+✔ inspectDocx (827.94ms)
+▶ inspectDocx reads XML as XML (review round 1, C1/I1)
+  ✔ decodes character references: TargetMode="Ext&#101;rnal" (2.229ms)
+  ✔ respects quotes: a '>' inside Target before TargetMode (1.3942ms)
+  ✔ trims the value: TargetMode=" External " (1.4721ms)
+  ✔ rejects a UTF-16 part (1.9401ms)
+  ✔ rejects a part that declares an encoding other than UTF-8 (1.6069ms)
+  ✔ rejects <!DOCTYPE> / <!ENTITY> (1.4794ms)
+  ✔ rejects an undefined entity reference (1.9628ms)
+  ✔ rejects an attribute given twice (1.7489ms)
+  ✔ reads every part whose content type is XML, whatever its name (1.4645ms)
+  ✔ requires _rels/.rels to point the office document at the main part (1.6338ms)
+✔ inspectDocx reads XML as XML (review round 1, C1/I1) (17.3727ms)
+▶ inspectDocx checks the zip itself (review round 1, I2/M6)
+  ✔ rejects an entry that inflates past its declared size (82.8436ms)
+  ✔ rejects an entry whose CRC does not match (3.9003ms)
+  ✔ rejects two entries with the same name (1.9065ms)
+  ✔ rejects names that differ only in case (1.8072ms)
+  ✔ rejects a backslash in a name (1.7193ms)
+  ✔ rejects an absolute name (1.2529ms)
+  ✔ rejects more than 50 MB uncompressed in all (736.0218ms)
+  ✔ rejects a compression method other than stored or deflate (1.5248ms)
+  ✔ rejects Word/VBAPROJECT.BIN (any case) (1.3786ms)
+  ✔ rejects a vbaProject content type (2.2757ms)
+  ✔ rejects an attachedTemplate at file://host/ (3.0848ms)
+  ✔ rejects an attachedTemplate on a UNC share (3.4908ms)
+✔ inspectDocx checks the zip itself (review round 1, I2/M6) (842.4939ms)
+▶ scanFile
+  ✔ treats an unset TEMPLATE_AV_SCAN as off (1.2362ms)
+  ✔ treats any value other than on/off as on (fails closed) (7.0956ms)
+  ✔ returns skipped when TEMPLATE_AV_SCAN=off (0.2137ms)
+  ✔ fails closed when on and no scanner is available (0.2907ms)
+  ✔ passes the scanner's answer through when on (0.2455ms)
+✔ scanFile (9.4671ms)
+{"level":40,"time":1796635367232,"pid":26908,"hostname":"MSI","TEMPLATE_AV_SCAN":"yes","msg":"TEMPLATE_AV_SCAN is neither on nor off; scanning as if on"}
+ℹ tests 42
+ℹ suites 4
+ℹ pass 42
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1912.8479
+# Reviewer PoC (task-1-poc.cjs), every sample must be rejected:
+charref external_relationship
+gtInValue external_relationship
+utf16 bad_xml
+ws external_relationship
+doctype dtd

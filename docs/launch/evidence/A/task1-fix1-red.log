@@ -1,0 +1,334 @@
+▶ inspectDocx
+  ✔ accepts a small clean .docx and lists its entries (6.4043ms)
+  ✔ rejects a .docm content type (2.2282ms)
+  ✔ rejects word/vbaProject.bin (3.3033ms)
+  ✔ rejects word/embeddings/oleObject1.bin (2.3744ms)
+  ✔ rejects word/activeX/activeX1.xml (1.4464ms)
+  ✔ rejects an external image (TargetMode="External", no hyperlink) (1.6456ms)
+  ✔ rejects an attachedTemplate pointing to http:// (1.9874ms)
+  ✔ rejects w:altChunk (1.1862ms)
+  ✔ rejects customXml carrying a script (2.6562ms)
+  ✔ rejects an 11 MB file (49.0907ms)
+  ✔ rejects 501 entries (64.0017ms)
+  ✔ rejects a 1 KB entry expanding to 200 KB (ratio about 200) (4.8594ms)
+  ✔ rejects an entry named ../evil.xml (1.3023ms)
+  ✔ rejects a PNG renamed .docx (0.4622ms)
+  ✔ the 24 official forms pass the guard (112.9147ms)
+✔ inspectDocx (258.101ms)
+▶ inspectDocx reads XML as XML (review round 1, C1/I1)
+  ✖ decodes character references: TargetMode="Ext&#101;rnal" (2.9281ms)
+  ✖ respects quotes: a '>' inside Target before TargetMode (1.1241ms)
+  ✖ trims the value: TargetMode=" External " (1.395ms)
+  ✖ rejects a UTF-16 part (1.0833ms)
+  ✖ rejects a part that declares an encoding other than UTF-8 (0.9395ms)
+  ✖ rejects <!DOCTYPE> / <!ENTITY> (0.9671ms)
+  ✖ rejects an undefined entity reference (1.1449ms)
+  ✖ rejects an attribute given twice (0.9309ms)
+  ✖ reads every part whose content type is XML, whatever its name (1.7396ms)
+  ✖ requires _rels/.rels to point the office document at the main part (1.6108ms)
+✖ inspectDocx reads XML as XML (review round 1, C1/I1) (14.8227ms)
+▶ inspectDocx checks the zip itself (review round 1, I2/M6)
+  ✖ rejects an entry that inflates past its declared size (83.3401ms)
+  ✖ rejects an entry whose CRC does not match (1.0208ms)
+  ✔ rejects two entries with the same name (0.7392ms)
+  ✔ rejects names that differ only in case (0.6619ms)
+  ✔ rejects a backslash in a name (0.6524ms)
+  ✔ rejects an absolute name (1.0284ms)
+  ✔ rejects more than 50 MB uncompressed in all (633.6934ms)
+  ✔ rejects a compression method other than stored or deflate (2.1014ms)
+  ✔ rejects Word/VBAPROJECT.BIN (any case) (1.2463ms)
+  ✔ rejects a vbaProject content type (2.2014ms)
+  ✔ rejects an attachedTemplate at file://host/ (3.2153ms)
+  ✔ rejects an attachedTemplate on a UNC share (2.7257ms)
+✖ inspectDocx checks the zip itself (review round 1, I2/M6) (733.507ms)
+▶ scanFile
+  ✔ treats an unset TEMPLATE_AV_SCAN as off (1.5581ms)
+  ✔ treats any value other than on/off as on (fails closed) (2.3531ms)
+  ✔ returns skipped when TEMPLATE_AV_SCAN=off (0.2183ms)
+  ✔ fails closed when on and no scanner is available (0.3099ms)
+  ✔ passes the scanner's answer through when on (0.153ms)
+✔ scanFile (4.8383ms)
+ℹ tests 42
+ℹ suites 4
+ℹ pass 30
+ℹ fail 12
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1203.1939
+
+✖ failing tests:
+
+test at test\templates-guard.test.cjs:61:3
+✖ decodes character references: TargetMode="Ext&#101;rnal" (2.9281ms)
+  AssertionError [ERR_ASSERTION]: expected external_relationship, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:62:5)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at node:internal/test_runner/test:1617:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:63:3
+✖ respects quotes: a '>' inside Target before TargetMode (1.1241ms)
+  AssertionError [ERR_ASSERTION]: expected external_relationship, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:64:5)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1619:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:65:3
+✖ trims the value: TargetMode=" External " (1.395ms)
+  AssertionError [ERR_ASSERTION]: expected external_relationship, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:65:56)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:66:3
+✖ rejects a UTF-16 part (1.0833ms)
+  AssertionError [ERR_ASSERTION]: expected bad_xml, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:66:37)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:67:3
+✖ rejects a part that declares an encoding other than UTF-8 (0.9395ms)
+  AssertionError [ERR_ASSERTION]: expected bad_xml, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:67:73)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:68:3
+✖ rejects <!DOCTYPE> / <!ENTITY> (0.9671ms)
+  AssertionError [ERR_ASSERTION]: expected dtd, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:68:46)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:69:3
+✖ rejects an undefined entity reference (1.1449ms)
+  AssertionError [ERR_ASSERTION]: expected bad_xml, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:69:53)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:70:3
+✖ rejects an attribute given twice (0.9309ms)
+  AssertionError [ERR_ASSERTION]: word/_rels/document.xml.rels links outside the file: http://attacker.example/p.png
+  + actual - expected
+  
+  + 'external_relationship'
+  - 'bad_xml'
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:14:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:70:48)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'external_relationship',
+    expected: 'bad_xml',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:71:3
+✖ reads every part whose content type is XML, whatever its name (1.7396ms)
+  AssertionError [ERR_ASSERTION]: expected alt_chunk, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:72:5)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:73:3
+✖ requires _rels/.rels to point the office document at the main part (1.6108ms)
+  AssertionError [ERR_ASSERTION]: expected wrong_content_type, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:74:5)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:78:3
+✖ rejects an entry that inflates past its declared size (83.3401ms)
+  AssertionError [ERR_ASSERTION]: expected zip_bomb, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:78:69)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at node:internal/test_runner/test:1617:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:79:3
+✖ rejects an entry whose CRC does not match (1.0208ms)
+  AssertionError [ERR_ASSERTION]: expected not_zip, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:79:57)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1619:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
