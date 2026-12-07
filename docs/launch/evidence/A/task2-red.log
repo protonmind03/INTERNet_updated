@@ -1,0 +1,218 @@
+✔ MANIFEST lists the 24 official forms, one file each (10.4734ms)
+✔ MANIFEST revisions equal the official headers (98.6679ms)
+✔ every seed file passes the template guard (1245.5523ms)
+✔ placeholders sit whole in one run and name an allowed source (36.9635ms)
+✔ the converted forms carry their key placeholders; constants are gone (29.53ms)
+✖ 24 templates seeded, none published (98.3607ms)
+✖ the seeder stored each file in the private store with its hash (59.9077ms)
+✖ migrating again changes nothing (the seeder is idempotent) (54.4517ms)
+✖ published uniqueness holds (57.0682ms)
+✖ a non-draft version cannot be edited (155.7972ms)
+✖ every submission table can name the template version it used; form_outputs logs generated forms (82.7752ms)
+✖ template retention: 30 days by default, 7 to 365 allowed; the Director approves (56.5234ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 5
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2362.8644
+
+✖ failing tests:
+
+test at test\templates.test.cjs:149:1
+✖ 24 templates seeded, none published (98.3607ms)
+  error: relation "form_templates" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg\lib\client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:49:7
+      at async withDb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:29:12)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:150:16)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    length: 114,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '272',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates.test.cjs:168:1
+✖ the seeder stored each file in the private store with its hash (59.9077ms)
+  error: relation "form_templates" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg\lib\client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:49:7
+      at async withDb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:29:12)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:169:21)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    length: 114,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '272',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates.test.cjs:180:1
+✖ migrating again changes nothing (the seeder is idempotent) (54.4517ms)
+  error: relation "form_templates" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg\lib\client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:49:7
+      at async withDb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:29:12)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:181:18)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    length: 114,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '272',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates.test.cjs:187:1
+✖ published uniqueness holds (57.0682ms)
+  error: relation "form_templates" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg\lib\client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async ownTemplate (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:62:5)
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:189:25
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:40:14
+      at async withDb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:29:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    length: 113,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '13',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates.test.cjs:196:1
+✖ a non-draft version cannot be edited (155.7972ms)
+  error: relation "form_template_versions" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg\lib\client.js:694:17
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:198:21
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:40:14
+      at async withDb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:29:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    length: 121,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '18',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates.test.cjs:230:1
+✖ every submission table can name the template version it used; form_outputs logs generated forms (82.7752ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   'daily_reports',
+  -   'documents',
+  -   'final_evaluations',
+  -   'hard_copies',
+  -   'journals',
+  -   'overtime_requests',
+  -   'site_visits',
+  -   'student_feedback_forms'
+  - ]
+  
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:237:12
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:40:14
+      at async withDb (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:29:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ 'daily_reports', 'documents', 'final_evaluations', 'hard_copies', 'journals', 'overtime_requests', 'site_visits', 'student_feedback_forms' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates.test.cjs:250:1
+✖ template retention: 30 days by default, 7 to 365 allowed; the Director approves (56.5234ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  undefined !== '30'
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:254:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: '30',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/345867555974/scratchpad/api-tests.log

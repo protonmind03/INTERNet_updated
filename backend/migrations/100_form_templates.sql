@@ -1,0 +1,124 @@
+-- The form template library (Plan A, Task 2; design A sections 4 and 7).
+--
+--   form_templates             one row per PSU form (code 'FM-AA-INT-13'):
+--                              its title, the roles that fill it, the
+--                              campus it is for (NULL = every campus), its
+--                              own retention override and a legal hold.
+--   form_template_versions     each uploaded .docx of a form: semantic
+--                              version, the PSU revision and date printed in
+--                              its page header, status, the private store
+--                              key, hash and size, the fields found in it,
+--                              who uploaded, submitted, approved and when,
+--                              scheduled publish, archive, purge and backup.
+--   form_field_mappings        how a used field that a new version removes
+--                              or renames maps to the new one.
+--   template_acknowledgements  who has acknowledged a new version.
+--
+-- At most one published version per template (partial unique index). A
+-- version is immutable once it leaves draft: its file (source_key, sha256),
+-- its fields (field_schema) and its version number cannot change. The one
+-- exception is a column that is still NULL, which may be filled exactly
+-- once: migration 102 seeds the official forms with no file yet, and
+-- templates/seed.ts (run by db:migrate) stores each file and fills those
+-- columns. Value to another value, or back to NULL, is refused.
+--
+-- ojt_settings: template_retention_days (30, 7 to 365; how long an archived
+-- version is kept before the purge job) and template_approver (director).
+
+CREATE TABLE IF NOT EXISTS form_templates (
+  id              SERIAL PRIMARY KEY,
+  code            TEXT NOT NULL UNIQUE,
+  title           TEXT NOT NULL,
+  audience        TEXT[] NOT NULL DEFAULT '{}',
+  campus_id       INTEGER REFERENCES campuses (id) ON DELETE RESTRICT,
+  retention_days  INTEGER CHECK (retention_days BETWEEN 7 AND 365),
+  legal_hold      BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS form_template_versions (
+  id                     SERIAL PRIMARY KEY,
+  template_id            INTEGER NOT NULL REFERENCES form_templates (id) ON DELETE RESTRICT,
+  version                TEXT NOT NULL,
+  psu_revision           TEXT,
+  psu_revision_date      DATE,
+  status                 TEXT NOT NULL DEFAULT 'draft'
+                           CHECK (status IN ('draft', 'pending_approval', 'published', 'archived', 'purged')),
+  source_key             TEXT,
+  sha256                 CHAR(64) CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  size_bytes             INTEGER CHECK (size_bytes > 0),
+  field_schema           JSONB,
+  change_summary         TEXT NOT NULL,
+  supersedes_version_id  INTEGER REFERENCES form_template_versions (id) ON DELETE RESTRICT,
+  uploaded_by_kind       TEXT,
+  uploaded_by_id         VARCHAR(50),
+  uploaded_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  submitted_at           TIMESTAMPTZ,
+  approved_by_kind       TEXT,
+  approved_by_id         VARCHAR(50),
+  approved_at            TIMESTAMPTZ,
+  approval_reason        TEXT,
+  approval_fallback      BOOLEAN NOT NULL DEFAULT FALSE,
+  effective_at           TIMESTAMPTZ,
+  published_at           TIMESTAMPTZ,
+  archived_at            TIMESTAMPTZ,
+  purge_after            DATE,
+  purged_at              TIMESTAMPTZ,
+  backup_key             TEXT,
+  backup_verified_at     TIMESTAMPTZ,
+  UNIQUE (template_id, version)
+);
+
+-- One published version per template.
+CREATE UNIQUE INDEX IF NOT EXISTS form_template_versions_one_published
+  ON form_template_versions (template_id) WHERE status = 'published';
+-- The purge job's daily question: which archived versions are due.
+CREATE INDEX IF NOT EXISTS form_template_versions_purge_due
+  ON form_template_versions (purge_after) WHERE status = 'archived' AND purge_after IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION form_template_version_immutable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status <> 'draft' THEN
+    -- A NULL column may be filled once (the seeder); nothing else moves.
+    IF OLD.source_key IS NOT NULL AND NEW.source_key IS DISTINCT FROM OLD.source_key THEN
+      RAISE EXCEPTION 'form template version %: source_key cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF OLD.sha256 IS NOT NULL AND NEW.sha256 IS DISTINCT FROM OLD.sha256 THEN
+      RAISE EXCEPTION 'form template version %: sha256 cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF OLD.field_schema IS NOT NULL AND NEW.field_schema IS DISTINCT FROM OLD.field_schema THEN
+      RAISE EXCEPTION 'form template version %: field_schema cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF NEW.version IS DISTINCT FROM OLD.version THEN
+      RAISE EXCEPTION 'form template version %: version cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_form_template_versions_immutable ON form_template_versions;
+CREATE TRIGGER trg_form_template_versions_immutable BEFORE UPDATE ON form_template_versions
+  FOR EACH ROW EXECUTE FUNCTION form_template_version_immutable();
+
+CREATE TABLE IF NOT EXISTS form_field_mappings (
+  id          SERIAL PRIMARY KEY,
+  version_id  INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE CASCADE,
+  from_field  TEXT NOT NULL,
+  -- NULL: the field is removed and its old values are not carried over.
+  to_field    TEXT,
+  UNIQUE (version_id, from_field)
+);
+
+CREATE TABLE IF NOT EXISTS template_acknowledgements (
+  id               SERIAL PRIMARY KEY,
+  version_id       INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE CASCADE,
+  account_kind     TEXT NOT NULL,
+  account_id       VARCHAR(50) NOT NULL,
+  acknowledged_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (version_id, account_kind, account_id)
+);
+
+INSERT INTO ojt_settings (key, value) VALUES ('template_retention_days', '30'), ('template_approver', 'director')
+ON CONFLICT (key) DO NOTHING;

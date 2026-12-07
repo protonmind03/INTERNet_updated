@@ -1,0 +1,314 @@
+[
+  {
+    "code": "FM-AA-INT-01",
+    "file": "FM-AA-INT-01.docx",
+    "source": "01 APPLICATION FOR INTERNSHIP_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Application for Internship",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-02",
+    "file": "FM-AA-INT-02.docx",
+    "source": "02 CERTIFICATION OF UNITS EARNED FOR PRACTICUM_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Certification of Units Earned for Practicum/Internship",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-03",
+    "file": "FM-AA-INT-03.docx",
+    "source": "03 CONSENT AND WAIVER_rev.02.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 02",
+    "psu_revision_date": "2024-10-14",
+    "title": "Consent and Waiver",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-05",
+    "file": "FM-AA-INT-05.docx",
+    "source": "05 DIRECTORY OF STUDENT-INTERNS_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Directory of Student-Interns",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-06",
+    "file": "FM-AA-INT-06.docx",
+    "source": "06 ENDORSEMENT LETTER_rev.02.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 02",
+    "psu_revision_date": "2024-10-14",
+    "title": "Endorsement Letter",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-08",
+    "file": "FM-AA-INT-08.docx",
+    "source": "08 MASTERLIST OF PARTNER INDUSTRIES_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Masterlist of Partner Industries",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-09",
+    "file": "FM-AA-INT-09.docx",
+    "source": "09 MASTERLIST OF STUDENT-TRAINEES_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Masterlist of Student-Trainees",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-10a",
+    "file": "FM-AA-INT-10a.docx",
+    "source": "10a MEMORANDUM OF AGREEMENT rev.04.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 04",
+    "psu_revision_date": "2026-07-20",
+    "title": "Memorandum of Agreement",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-10b",
+    "file": "FM-AA-INT-10b.docx",
+    "source": "10b MEMORANDUM OF AGREEMENT rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Memorandum of Agreement (Rev. 01, superseded by FM-AA-INT-10a)",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "archived"
+  },
+  {
+    "code": "FM-AA-INT-11",
+    "file": "FM-AA-INT-11.docx",
+    "source": "11 INTERNSHIP RESUME_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Internship Resume",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-12",
+    "file": "FM-AA-INT-12.docx",
+    "source": "12 INTERNSHIP AGREEMENT_rev.03.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 03",
+    "psu_revision_date": "2024-10-14",
+    "title": "Internship Agreement",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-13",
+    "file": "FM-AA-INT-13.docx",
+    "source": "13 INTERNSHIP EVALUATION FORM_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Internship Evaluation Form",
+    "audience": [
+      "supervisor"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-15",
+    "file": "FM-AA-INT-15.docx",
+    "source": "15 INTERNSHIP RELEASE FORM_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Internship Release Form",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-16",
+    "file": "FM-AA-INT-16.docx",
+    "source": "16 INTERNSHIP SITE MONITORING REPORT_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Internship Site Monitoring Report",
+    "audience": [
+      "instructor"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-17",
+    "file": "FM-AA-INT-17.docx",
+    "source": "17 INTERNSHIP TIMEFRAME_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Internship Time Frame",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-18",
+    "file": "FM-AA-INT-18.docx",
+    "source": "18 TRAINING AGREEMENT AND LIABILITY WAIVER FORM_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Training Agreement and Liability Waiver Form (Overtime)",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-19",
+    "file": "FM-AA-INT-19.docx",
+    "source": "19 PRACTICUM WEEKLY REPORT_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Practicum/Internship Weekly Report",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-20",
+    "file": "FM-AA-INT-20.docx",
+    "source": "20 STUDENT-INTERN_S FEEDBACK_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Student-Intern’s Feedback Form",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-21",
+    "file": "FM-AA-INT-21.docx",
+    "source": "21 TRAINING SUPERVISOR_S FEEDBACK FORM_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Training Supervisor’s Feedback Form",
+    "audience": [
+      "supervisor"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-22",
+    "file": "FM-AA-INT-22.docx",
+    "source": "22 WEEKLY MONITORING PLAN_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Weekly Monitoring Plan",
+    "audience": [
+      "instructor"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-23a",
+    "file": "FM-AA-INT-23a.docx",
+    "source": "23a Evaluation Instrument of PSU Partner Agencies (Internship Practicum Subject Instructor)_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Evaluation Instrument of PSU Partner Agencies (Internship/Practicum Subject Instructor)",
+    "audience": [
+      "instructor"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-23b",
+    "file": "FM-AA-INT-23b.docx",
+    "source": "23b Evaluation Instrument of PSU Partner Agencies (Self Ratee)_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Evaluation Instrument of PSU Partner Agencies (Self-Ratee)",
+    "audience": [
+      "supervisor"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-23c",
+    "file": "FM-AA-INT-23c.docx",
+    "source": "23c Evaluation Instrument of PSU Partner Agencies (Student)_rev.01.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 1",
+    "psu_revision_date": "2024-10-14",
+    "title": "Evaluation Instrument of PSU Partner Agencies (Student)",
+    "audience": [
+      "student"
+    ],
+    "status": "pending_approval"
+  },
+  {
+    "code": "FM-AA-INT-24",
+    "file": "FM-AA-INT-24.docx",
+    "source": "24 Accreditation Instrument of PSU Partner Agencies as Host Training Establishment_rev.02.docx",
+    "version": "1.0",
+    "psu_revision": "Rev. 02",
+    "psu_revision_date": "2024-10-14",
+    "title": "Accreditation Instrument of PSU Partner Agencies as Host Training Establishment",
+    "audience": [
+      "coordinator"
+    ],
+    "status": "pending_approval"
+  }
+]

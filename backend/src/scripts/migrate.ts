@@ -124,6 +124,20 @@ async function migrate() {
       }
       console.log(`Applied ${file}.`);
     }
+
+    // The official forms' files (templates/seed.ts): after the migrations,
+    // every time, and a no-op once each seeded version has its file. Loaded
+    // here, not at the top: the file store reads its settings on import.
+    // A failure (the file store unreachable) does not stop the server from
+    // starting: the forms stay without a file, so none can be approved,
+    // and the next start tries again.
+    try {
+      const { seedTemplateFiles } = await import("../templates/seed");
+      const filled = await seedTemplateFiles(client);
+      if (filled > 0) console.log(`Stored ${filled} official form template file(s).`);
+    } catch (error) {
+      console.error("Storing the official form template files failed; the next db:migrate tries again:", error);
+    }
   } finally {
     await client.end();
   }

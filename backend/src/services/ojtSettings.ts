@@ -58,6 +58,10 @@ export const OJT_SETTINGS = {
   overtime_max_per_week: whole("Overtime days a week", 2, 0, 7),
   // Phase 2.1: the geofence at time-in (services/geofence.ts). Off until the office turns it on.
   geofence_mode: choice("Location check at time-in", "off", ["off", "record", "review_outside"] as const),
+  // Plan A (form templates): days an archived template version is kept before the purge job deletes it.
+  template_retention_days: whole("Days an old form template is kept", 30, 7, 365),
+  // Plan A: who approves a new form template version (D-03).
+  template_approver: choice("Form template approver", "director", ["director"] as const),
 } satisfies Record<string, Setting<unknown>>;
 
 export type OjtSettingKey = keyof typeof OJT_SETTINGS;

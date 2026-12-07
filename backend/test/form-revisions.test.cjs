@@ -11,26 +11,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { unzipSync, strFromU8 } = require("fflate");
+const { officialHeader } = require("./helpers-docx.cjs");
 
 const repo = path.join(__dirname, "..", "..");
 const formsDir = path.join(repo, "docs", "ojt-processes");
 const registerFile = path.join(repo, "my-pwa", "src", "lib", "psuForms.ts");
-
-/** Code, revision and date from one official form's page headers. */
-function officialHeader(file) {
-  const entries = unzipSync(fs.readFileSync(file), { filter: (f) => /^word\/header\d*\.xml$/.test(f.name) });
-  const text = Object.values(entries)
-    // Word splits text into runs ("FM-AA-INT-" + "01"): join runs, and
-    // let only paragraph, cell and tab ends separate words.
-    .map((bytes) => strFromU8(bytes).replace(/<\/w:p>|<\/w:tc>|<w:tab\/>/g, " ").replace(/<[^>]+>/g, ""))
-    .join(" ")
-    .replace(/\s+/g, " ");
-  const code = text.match(/FM-AA-INT-\d+[a-c]?/)?.[0];
-  const rev = text.match(/Rev\.\s*(\d+)/)?.[1];
-  const date = text.match(/\d{2}-[A-Z][a-z]{2}-\d{4}/)?.[0];
-  return { code, rev: rev === undefined ? undefined : `Rev. ${rev}`, date };
-}
 
 /** The register as printed by the app: { key: {code, rev, date} }. */
 function appRegister() {
