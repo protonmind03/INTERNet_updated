@@ -655,6 +655,66 @@ test("a local backup store is refused on Railway too, unless explicitly allowed 
   assert.equal(backupSetup({ ...env, TEMPLATE_BACKUP_ALLOW_LOCAL: "1" }).store.kind, "local");
 });
 
+// ---------------------------------------------------------------- review fix round 3 (R1)
+
+test("a failed first copy is not tried again every night; after 7 days, or a new store, key or place, once more (R1)", async () => {
+  const { row } = await archivedTemplate({ backup: false });
+  const nothing = async () => null;
+  const nights = await withReads(nothing, async () => [await verifyBackups(pool), await verifyBackups(pool)]);
+  for (const report of nights) assert.ok(report.failed.some((f) => f.id === row.id && f.reason === "missing"), JSON.stringify(report.failed));
+  assert.equal(await manifestCount(row.id), 1, "one attempt, not one a night");
+  assert.equal((await pool.query(`SELECT backup_key FROM form_template_versions WHERE id = $1`, [row.id])).rows[0].backup_key, null);
+
+  // A week later: one more attempt.
+  await pool.query(`UPDATE form_template_backups SET created_at = NOW() - INTERVAL '8 days' WHERE version_id = $1`, [row.id]);
+  await withReads(nothing, async () => [await verifyBackups(pool), await verifyBackups(pool)]);
+  assert.equal(await manifestCount(row.id), 2);
+
+  // A new key: one more attempt.
+  const KEY_2 = crypto.randomBytes(32).toString("base64");
+  process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2},t5k1:${KEY_1}`;
+  try {
+    await withReads(nothing, async () => [await verifyBackups(pool), await verifyBackups(pool)]);
+    assert.equal(await manifestCount(row.id), 3);
+  } finally {
+    process.env.TEMPLATE_BACKUP_KEYS = `t5k1:${KEY_1}`;
+  }
+  // Another store or place (the last attempt was elsewhere): one more attempt, and with reads back it passes.
+  await pool.query(`UPDATE form_template_backups SET location = 'an-old-bucket' WHERE version_id = $1`, [row.id]);
+  const report = await verifyBackups(pool);
+  assert.ok(report.backedUp.includes(row.id), JSON.stringify(report));
+  assert.equal(await manifestCount(row.id), 4);
+});
+
+test("a failed new copy of a version that has a copy is not tried again every night either (R1)", async () => {
+  const { row } = await archivedTemplate();
+  fs.rmSync(backupPath(row));
+  const before = await manifestCount(row.id);
+  await withReads(async () => null, async () => [await verifyBackups(pool), await verifyBackups(pool)]);
+  assert.equal(await manifestCount(row.id), before + 1);
+});
+
+test("the test store hook and the local store are refused on any Railway environment (hardening)", () => {
+  const env = { TEMPLATE_BACKUP_DIR: BUCKET, TEMPLATE_BACKUP_KEYS: `t5k1:${KEY_1}` };
+  for (const name of ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT_ID"]) {
+    assert.throws(() => backupSetup({ ...env, [name]: "x" }), /TEMPLATE_BACKUP_DIR/, name);
+    process.env[name] = "x";
+    try {
+      assert.throws(() => useBackupStoreForTests(localBackupStore(BUCKET)), /server/, name);
+    } finally {
+      delete process.env[name];
+    }
+  }
+  const saved = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    assert.throws(() => useBackupStoreForTests(localBackupStore(BUCKET)), /server/);
+  } finally {
+    if (saved === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = saved;
+  }
+});
+
 test("the admin-only reads are mapped to an admin permission (M7)", () => {
   for (const route of ["GET /api/templates/backups", "GET /api/templates/settings"]) {
     assert.deepEqual(permissionFor(route, "admin"), { resource: "template", action: "update" }, route);

@@ -3,7 +3,7 @@ import type { Express } from "express";
 import { logger } from "../services/logger";
 import { phSql } from "../services/phTime";
 import { deletePrivateFile, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
-import { backupConfigured, backupVersion, readBackup, recordCheck, verifyBackup, type BackupReason } from "./backup";
+import { backupConfigured, backupVersion, currentBackupPlace, readBackup, recordCheck, verifyBackup, type BackupReason } from "./backup";
 import {
   audit,
   checkReason,
@@ -45,7 +45,10 @@ import {
 |                   bucket; never a read error or a guard failure, which a new
 |                   copy would repeat) is replaced from the primary file when
 |                   that is still the recorded one, and the pointer moves only
-|                   to a new copy that passed its check; a good copy under an older key is sealed
+|                   to a new copy that passed its check. A new copy that failed
+|                   is not tried again for 7 days unless the store, its place or
+|                   the current key changed (review R1), whether or not the
+|                   version had a copy before; a good copy under an older key is sealed
 |                   again with the current key (from itself, so a purged
 |                   version's only copy moves too). Old copies are never deleted.
 |   backupAlerts    which (version, reason) the admins have not been told yet,
@@ -173,8 +176,38 @@ const CURABLE: ReadonlySet<string> = new Set(["missing", "not_a_backup", "decryp
 
 type Stored = { id: number; code: string; version: string; status: string; source_key: string | null; sha256: string };
 
-/** A new copy (new object, new manifest row, backup_key moved to it). The old copy stays. */
-async function backUpAgain(db: Db, row: Stored, bytes: Uint8Array) {
+const RETRY_AFTER_DAYS = 7;
+
+/**
+ * The reason of the version's last new copy when it failed and trying again now would
+ * only repeat it (review R1): the newest manifest row is not the current copy, failed
+ * its check, was made in the same store, place and key as now, less than 7 days ago.
+ * Null when a new attempt may be made.
+ */
+async function recentFailedAttempt(db: Pick<Db, "query">, versionId: number): Promise<string | null> {
+  const place = currentBackupPlace();
+  if (!place) return null;
+  const last = (
+    await db.query<{ current: boolean; check_ok: boolean | null; check_reason: string | null; store: string; location: string; key_id: string; recent: boolean }>(
+      `SELECT (b.object_key IS NOT DISTINCT FROM v.backup_key) AS current, b.check_ok, b.check_reason, b.store, b.location, b.key_id,
+              b.created_at > NOW() - make_interval(days => $2::int) AS recent
+       FROM form_template_backups b JOIN form_template_versions v ON v.id = b.version_id
+       WHERE b.version_id = $1 ORDER BY b.id DESC LIMIT 1`,
+      [versionId, RETRY_AFTER_DAYS]
+    )
+  ).rows[0];
+  if (!last || last.current || last.check_ok !== false || !last.recent) return null;
+  if (last.store !== place.store || last.location !== place.location || last.key_id !== place.keyId) return null;
+  return last.check_reason ?? "error";
+}
+
+/**
+ * A new copy (new object, new manifest row; backup_key moves to it only if it passed).
+ * The old copy stays. Not made while a failed attempt in the same place is under 7 days old.
+ */
+async function backUpAgain(db: Db, row: Stored, bytes: Uint8Array): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const waiting = await recentFailedAttempt(db, row.id);
+  if (waiting) return { ok: false, reason: waiting };
   return backupVersion(
     db,
     { versionId: row.id, code: row.code, version: row.version, sha256: row.sha256, sourceKey: row.source_key ?? "", actor: VERIFY_JOB },

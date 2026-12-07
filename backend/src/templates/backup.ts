@@ -32,7 +32,7 @@ import { inspectDocx } from "./guard";
 |                               would let the purge delete the only file), unless
 |                               TEMPLATE_BACKUP_ALLOW_LOCAL=1 says so on purpose
 |                               (a warning is logged). The same on any Railway
-|                               service (RAILWAY_ENVIRONMENT set, staging too).
+|                               service (any RAILWAY_ENVIRONMENT* set, staging too).
 |                               Refused = not configured.
 |   neither                     no backup: uploads still work, the version's
 |                               backup is recorded missing (backup_key NULL),
@@ -215,9 +215,16 @@ function bucketBackupStore(env: NodeJS.ProcessEnv, bucket: string): BackupStore 
   return store;
 }
 
+/** A server: NODE_ENV=production, or any Railway environment variable (staging too; review N5, round 3). */
+function onServer(env: NodeJS.ProcessEnv): boolean {
+  if (env.NODE_ENV === "production") return true;
+  return Object.keys(env).some((name) => name.startsWith("RAILWAY_ENVIRONMENT") && Boolean((env[name] || "").trim()));
+}
+
 let testStore: BackupStore | null = null;
-/** For tests: a stand-in store (a bucket that cannot be read, say); null puts the environment's back. */
+/** For tests: a stand-in store (a bucket that cannot be read, say); null puts the environment's back. Refused on a server. */
 export function useBackupStoreForTests(store: BackupStore | null): void {
+  if (onServer(process.env)) throw new Error("useBackupStoreForTests is refused on a server.");
   testStore = store;
 }
 
@@ -232,9 +239,7 @@ function warnLocalOnce(): void {
 export function backupSetup(env: NodeJS.ProcessEnv = process.env): { store: BackupStore; keyring: Keyring } | null {
   const bucket = (env.R2_TEMPLATE_BACKUP_BUCKET || "").trim();
   const dir = (env.TEMPLATE_BACKUP_DIR || "").trim();
-  // A server: NODE_ENV=production, or any Railway environment (staging too; review N5).
-  const onServer = env.NODE_ENV === "production" || Boolean((env.RAILWAY_ENVIRONMENT || "").trim());
-  if (!bucket && dir && onServer) {
+  if (!bucket && dir && onServer(env)) {
     if (env.TEMPLATE_BACKUP_ALLOW_LOCAL !== "1") {
       throw new Error(
         "TEMPLATE_BACKUP_DIR is refused on a server (production or Railway): a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist)."
@@ -256,6 +261,12 @@ function setupOrNull(): ReturnType<typeof backupSetup> {
     logger.error({ problem: error instanceof Error ? error.message : String(error) }, "the template backup store is misconfigured");
     return null;
   }
+}
+
+/** Where a new copy would go now, and under which key id; null when backups are not configured. */
+export function currentBackupPlace(): { store: string; location: string; keyId: string } | null {
+  const setup = setupOrNull();
+  return setup ? { store: setup.store.kind, location: setup.store.location, keyId: setup.keyring.current.id } : null;
 }
 
 /** Whether this server can make and read template backups. */
