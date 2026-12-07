@@ -1,0 +1,57 @@
+api up
+site up
+
+Running 47 tests using 1 worker
+
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  ok  1 [journeys] › tests\forms.spec.ts:71:5 › trainee prints FM-17 from the library with the published revision in the header (3.8s)
+  ok  2 [journeys] › tests\forms.spec.ts:86:5 › offline trainee with cached v1 still produces the docx (3.7s)
+  ok  3 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a student signs in and lands on their portal (2.5s)
+  ok  4 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a supervisor signs in and lands on their portal (2.2s)
+  ok  5 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a coordinator signs in and lands on their portal (2.2s)
+  ok  6 [journeys] › tests\journeys.spec.ts:19:7 › signing in and out › a wrong password is refused, and says so (1.8s)
+  ok  7 [journeys] › tests\journeys.spec.ts:28:7 › signing in and out › a signed-out visitor cannot open a portal page (709ms)
+  -   8 [journeys] › tests\journeys.spec.ts:36:7 › time-in › a student is asked to agree to the privacy notice, then the camera check starts
+  -   9 [journeys] › tests\journeys.spec.ts:77:7 › the Scan button › on a phone it is in the header of every page, says the next step, and opens the time-in dialog at once
+  ok 10 [journeys] › tests\journeys.spec.ts:121:7 › weekly report › a student writes it, the supervisor returns it, the student sends it again, and it is reviewed (9.8s)
+  ok 11 [journeys] › tests\journeys.spec.ts:180:7 › holidays › a holiday the coordinator adds shows on the student's schedule and time record (9.9s)
+  ok 12 [journeys] › tests\journeys.spec.ts:214:7 › completion › the checklist lists six things, and asking for a review waits until they are done (3.1s)
+  ok 13 [journeys] › tests\journeys.spec.ts:236:7 › the student's menu › on a phone: the dock of four and More, the header with Scan, Help and the bell, and Support in More (4.3s)
+  ok 14 [journeys] › tests\journeys.spec.ts:263:7 › the student's menu › the addresses of the pages that moved still open (5.6s)
+  ok 15 [journeys] › tests\journeys.spec.ts:294:7 › the supervisor's menu, and one word for a concern › Concerns is under Talk, the coordinator's contact is on Profile, and announcements are under the bell (3.6s)
+  ok 16 [journeys] › tests\journeys.spec.ts:327:7 › the supervisor's menu, and one word for a concern › the coordinator's page says Concerns, as the Resolution Center's first tab (3.0s)
+  ok 17 [journeys] › tests\journeys.spec.ts:343:7 › the coordinator's console › Home is the cohort, what needs the coordinator, and plain figures with no targets (3.9s)
+  ok 18 [journeys] › tests\journeys.spec.ts:366:7 › the coordinator's console › audit filters live in the address, and an export downloads and is itself logged (4.2s)
+  ok 19 [journeys] › tests\journeys.spec.ts:403:7 › the coordinator's console › a student's schedule is edited on their record, and Requirements points there (5.3s)
+  ok 20 [journeys] › tests\journeys.spec.ts:424:7 › programs, blocks and the filter bar › a block is made, a student is placed in it from their form, and the lists filter by it (6.9s)
+  ok 21 [journeys] › tests\journeys.spec.ts:492:7 › programs, blocks and the filter bar › a program's required hours show on Programs and fill a new student's hours until the coordinator types their own (7.3s)
+  ok 22 [journeys] › tests\journeys.spec.ts:526:7 › programs, blocks and the filter bar › a supervisor with interns of one program and block is not asked to choose between them (3.6s)
+  ok 23 [journeys] › tests\journeys.spec.ts:557:7 › what a student reads about their days › the schedule has a month to tap through and a progress tab, and the time record prints AM and PM columns (4.2s)
+  ok 24 [journeys] › tests\journeys.spec.ts:609:7 › what a student reads about their days › the weekly report asks for four things and shows the week's daily accomplishments (3.2s)
+  ok 25 [journeys] › tests\journeys.spec.ts:637:7 › the supervisor's day › an intern's page has every section, and the old Evaluations address leads to its Evaluate tab (5.5s)
+  ok 26 [journeys] › tests\journeys.spec.ts:679:7 › the supervisor's day › a team task goes to two interns, both see it, one submits, and the supervisor sees 1 of 2 (19.6s)
+  ok 27 [journeys] › tests\journeys.spec.ts:775:7 › the supervisor's day › a task with a later release day reads Scheduled for the supervisor and is not on the intern's list (8.7s)
+  ok 28 [journeys] › tests\journeys.spec.ts:813:7 › the supervisor's day › a supervisor and a coordinator write notes about a student that the student cannot open (11.0s)
+  ok 29 [journeys] › tests\journeys.spec.ts:852:7 › the programme, for the coordinator › Analytics has a student performance table with its rules, any date range, and a chart that zooms (6.2s)
+  ok 30 [journeys] › tests\journeys.spec.ts:913:7 › the programme, for the coordinator › the key figures are plain counts with their definition behind an i: no targets anywhere (3.7s)
+  ok 31 [journeys] › tests\journeys.spec.ts:922:7 › the programme, for the coordinator › a set of filters is saved as a view, chosen again, and removed (5.2s)
+  ok 32 [journeys] › tests\journeys.spec.ts:959:7 › the programme, for the coordinator › a block's schedule is previewed before it is set, and Requirements no longer edits schedules (6.6s)
+  ok 33 [journeys] › tests\journeys.spec.ts:1004:7 › the programme, for the coordinator › a requirement is given a due date and the coordinator as reviewer, and the student sees the date (12.3s)
+  ok 34 [journeys] › tests\journeys.spec.ts:1077:7 › attendance steps recorded offline and not sent yet › a session that ends by itself keeps them, and they are sent at the next sign-in (7.6s)
+  ok 35 [journeys] › tests\journeys.spec.ts:1096:7 › attendance steps recorded offline and not sent yet › signing out says how many would be erased, and erases them only then (4.2s)
+  -  36 [journeys] › tests\journeys.spec.ts:1128:7 › time-in with no connection › a student times in without a photo, it is sent when the connection is back, and the supervisor sees what it lacks
+  ok 37 [journeys] › tests\journeys.spec.ts:1193:7 › pictures on an entry › a student attaches a picture to a weekly report: it is made smaller, loses what the camera wrote into it, and the supervisor can open it (10.2s)
+  -  38 [journeys] › tests\journeys.spec.ts:1314:7 › pictures on a time-out note and on a concern › a student adds a picture when timing out, and the supervisor sees it on the log
+  ok 39 [journeys] › tests\journeys.spec.ts:1356:7 › pictures on a time-out note and on a concern › a student adds a picture to a concern: the coordinator sees it, the student's supervisor does not (9.3s)
+  ok 40 [journeys] › tests\journeys.spec.ts:1391:7 › sounds and vibration › sounds start off and vibration on; the choice is kept on the device; each cue can be heard (5.0s)
+  ok 41 [journeys] › tests\journeys.spec.ts:1421:7 › camera details stay on the phone › a photo chosen as a document leaves the phone redrawn, without its place or camera details (3.1s)
+  ok 42 [journeys] › tests\narrative.spec.ts:17:5 › a part of the narrative report saves as it is written, a starting draft can be used, and it downloads as Word (7.3s)
+  ok 43 [journeys] › tests\offline-first.spec.ts:57:5 › waiting steps: held while the server does not answer, shown with age, expiry and the last error; Discard asks first, Retry sends (4.1s)
+  ok 44 [journeys] › tests\offline-first.spec.ts:103:5 › the queue goes by the health check, not the phone's online flag: it is sent once the server answers (6.3s)
+  ok 45 [journeys] › tests\offline-first.spec.ts:117:5 › a decision on a record someone else changed meanwhile is refused, says how it is now, and the page reloads (7.3s)
+  ok 46 [journeys] › tests\offline-first.spec.ts:166:5 › the Help page: what works with no connection, for each role, signed in or not (1.6s)
+  ok 47 [journeys] › tests\offline-first.spec.ts:200:5 › signing out keeps what waits to be sent for this account, unless the phone is marked as shared (6.5s)
+
+  4 skipped
+  43 passed (4.3m)
+playwright exit=0

@@ -1,0 +1,53 @@
+api up
+site up
+
+Running 2 tests using 1 worker
+
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  x  1 [journeys] › tests\forms.spec.ts:71:5 › trainee prints FM-17 from the library with the published revision in the header (14.8s)
+  -  2 [journeys] › tests\forms.spec.ts:86:5 › offline trainee with cached v1 still produces the docx
+
+
+  1) [journeys] › tests\forms.spec.ts:71:5 › trainee prints FM-17 from the library with the published revision in the header 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('region', { name: 'Preview of the form' }).locator('.pf-code')
+    Expected substring: "Rev. 9"
+    Received string:    "FM-AA-INT-17Rev. 114-Oct-2024"
+    Timeout: 10000ms
+
+    Call log:
+      - Expect "toContainText" getByRole('region', { name: 'Preview of the form' }).locator('.pf-code') with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Preview of the form' }).locator('.pf-code')
+        23 × locator resolved to <p class="pf-code">…</p>
+           - unexpected value "FM-AA-INT-17Rev. 114-Oct-2024"
+
+
+      74 |   const preview = page.getByRole("region", { name: "Preview of the form" });
+      75 |   await expect(preview.locator(".pf-code")).toContainText("FM-AA-INT-17");
+    > 76 |   await expect(preview.locator(".pf-code")).toContainText("Rev. 9");
+         |                                             ^
+      77 |
+      78 |   const { body, headers } = await wordText(await saveWord(page));
+      79 |   // The official file, filled: its own header with the revision, no blank left as a placeholder.
+        at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\tests\forms.spec.ts:76:45
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\forms-trainee-prints-FM-17-a1024-shed-revision-in-the-header-journeys\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\forms-trainee-prints-FM-17-a1024-shed-revision-in-the-header-journeys\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\forms-trainee-prints-FM-17-a1024-shed-revision-in-the-header-journeys\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\forms-trainee-prints-FM-17-a1024-shed-revision-in-the-header-journeys\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [journeys] › tests\forms.spec.ts:71:5 › trainee prints FM-17 from the library with the published revision in the header 
+  1 did not run
+playwright exit=1

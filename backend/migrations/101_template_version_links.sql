@@ -74,3 +74,95 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Pinning (Plan A, Task 7; design A section 8). A submission names the version of
+-- its form that was in force when the row was made, and keeps it: a form started on
+-- v1 stays v1 after v2 is published. Which form each table's rows are:
+--   journals, daily_reports    FM-AA-INT-19  Practicum/Internship Weekly Report
+--   final_evaluations          FM-AA-INT-13  Internship Evaluation Form
+--   student_feedback_forms     FM-AA-INT-20  Student-Intern's Feedback Form
+--   overtime_requests          FM-AA-INT-18  Training Agreement and Liability Waiver (Overtime)
+--   site_visits                FM-AA-INT-16  Internship Site Monitoring Report
+--   documents                  by doc_type (form_template_code_of_document); others none
+--   hard_copies                the version of the record it is the paper copy of
+-- With no version in force (every seeded form until the Director approves it) the
+-- row keeps NULL: the app prints it with its own generator (ruling P1).
+CREATE OR REPLACE FUNCTION form_template_code_of_document(doc_type TEXT) RETURNS TEXT
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE lower(btrim(doc_type))
+    WHEN 'endorsement' THEN 'FM-AA-INT-06'
+    WHEN 'moa' THEN 'FM-AA-INT-10a'
+    WHEN 'waiver' THEN 'FM-AA-INT-18'
+    WHEN 'consent' THEN 'FM-AA-INT-03'
+    WHEN 'ojt evaluation form (supervisor)' THEN 'FM-AA-INT-13'
+    WHEN 'certification of units earned' THEN 'FM-AA-INT-02'
+  END
+$$;
+
+CREATE OR REPLACE FUNCTION form_template_pin() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  form_code TEXT;
+  given INTEGER;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    -- Set when the row is made, never after: not by an edit, a resubmission or a rollback.
+    IF NEW.template_version_id IS DISTINCT FROM OLD.template_version_id THEN
+      RAISE EXCEPTION '%: template_version_id is set when the row is made and never changes', TG_TABLE_NAME USING ERRCODE = '55000';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME = 'hard_copies' THEN
+    -- The paper copy of a record is of the record's version, whatever the caller sent.
+    IF NEW.record_type = 'document' THEN
+      NEW.template_version_id := (SELECT template_version_id FROM documents WHERE id = NEW.record_id);
+    ELSE
+      NEW.template_version_id := (SELECT template_version_id FROM final_evaluations WHERE id = NEW.record_id);
+    END IF;
+    RETURN NEW;
+  END IF;
+  form_code := CASE TG_TABLE_NAME
+    WHEN 'journals' THEN 'FM-AA-INT-19'
+    WHEN 'daily_reports' THEN 'FM-AA-INT-19'
+    WHEN 'final_evaluations' THEN 'FM-AA-INT-13'
+    WHEN 'student_feedback_forms' THEN 'FM-AA-INT-20'
+    WHEN 'overtime_requests' THEN 'FM-AA-INT-18'
+    WHEN 'site_visits' THEN 'FM-AA-INT-16'
+  END;
+  -- Only a documents row has a doc_type (a statement is read only when it runs).
+  IF TG_TABLE_NAME = 'documents' THEN
+    form_code := form_template_code_of_document(NEW.doc_type);
+  END IF;
+  given := NEW.template_version_id;
+  IF given IS NOT NULL THEN
+    -- A version the client started on (offline, from its cached copy): one of this
+    -- form's, and one that had gone into force by now. Never a draft, a version
+    -- awaiting approval, or another form's. The API checks the same first (400).
+    IF form_code IS NULL OR NOT EXISTS (
+      SELECT 1 FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+      WHERE v.id = given AND t.code = form_code AND v.published_at IS NOT NULL AND v.published_at <= NOW()
+    ) THEN
+      RAISE EXCEPTION '%: version % is not a version of % that has been in force', TG_TABLE_NAME, given, COALESCE(form_code, 'its form') USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF form_code IS NOT NULL THEN
+    NEW.template_version_id := (
+      SELECT v.id FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+      WHERE t.code = form_code AND v.status = 'published'
+    );
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DO $$
+DECLARE
+  name TEXT;
+BEGIN
+  FOREACH name IN ARRAY ARRAY['documents', 'journals', 'daily_reports', 'final_evaluations', 'student_feedback_forms', 'overtime_requests', 'site_visits', 'hard_copies'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', name || '_template_pin', name);
+    EXECUTE format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OF template_version_id ON %I FOR EACH ROW EXECUTE FUNCTION form_template_pin()', name || '_template_pin', name);
+  END LOOP;
+END
+$$;

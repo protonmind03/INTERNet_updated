@@ -2,6 +2,8 @@ import type express from "express";
 import type { Pool } from "pg";
 import { sameId } from "../services/ids";
 import { phToday } from "../services/phTime";
+import { TemplateError } from "../templates/lifecycle";
+import { clientPin, FORM_OF_TABLE } from "../templates/pinning";
 import { restrictedDocument } from "../services/deliverables";
 import {
   FEEDBACK_CRITERIA,
@@ -121,10 +123,18 @@ export function registerTraineeRecordRoutes(app: express.Express, deps: Dependen
       if (!studentId) return;
       const form = readFeedbackForm(req.body);
       if ("problem" in form) return res.status(400).json({ message: form.problem });
+      // The form version the trainee started on (kept with an offline draft), else the one in force; only when the row is made.
+      let pin: number | null;
+      try {
+        pin = await clientPin(pool, FORM_OF_TABLE.student_feedback_forms, req.body?.template_version_id);
+      } catch (error) {
+        if (error instanceof TemplateError) return res.status(error.status).json({ message: error.message, code: error.code });
+        throw error;
+      }
       const before = await pool.query<{ submitted_at: string | null }>(`SELECT submitted_at FROM student_feedback_forms WHERE student_id = $1`, [studentId]);
       const saved = await pool.query(
-        `INSERT INTO student_feedback_forms AS f (student_id, ratings, problems_met, other_concerns, submitted_at)
-         VALUES ($1, $2::jsonb, $3, $4, CASE WHEN $5 THEN NOW() END)
+        `INSERT INTO student_feedback_forms AS f (student_id, ratings, problems_met, other_concerns, submitted_at, template_version_id)
+         VALUES ($1, $2::jsonb, $3, $4, CASE WHEN $5 THEN NOW() END, $6)
          ON CONFLICT (student_id) DO UPDATE SET
            ratings = EXCLUDED.ratings,
            problems_met = EXCLUDED.problems_met,
@@ -132,7 +142,7 @@ export function registerTraineeRecordRoutes(app: express.Express, deps: Dependen
            submitted_at = COALESCE(f.submitted_at, EXCLUDED.submitted_at),
            updated_at = NOW()
          RETURNING ratings, problems_met, other_concerns, submitted_at, updated_at`,
-        [studentId, JSON.stringify(form.ratings), form.problems_met, form.other_concerns, form.submit]
+        [studentId, JSON.stringify(form.ratings), form.problems_met, form.other_concerns, form.submit, pin]
       );
       // change1108: the first time it is sent, the coordinators hear of it, with the way to the student's reports.
       if (form.submit && !before.rows[0]?.submitted_at && saved.rows[0]?.submitted_at && notifyCoordinators) {

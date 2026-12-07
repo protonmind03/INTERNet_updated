@@ -22,6 +22,7 @@ import {
   type Ctx,
 } from "../templates/lifecycle";
 import { acknowledge, acknowledgements, myNotices } from "../templates/notify";
+import { logOutput, publishedVersion } from "../templates/pinning";
 import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSettings, templateSettings } from "../templates/retention";
 
 /*
@@ -49,6 +50,11 @@ import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSetti
 |   POST /api/templates/:code/versions/:v/acknowledge      "I have read this", for themself   coordinator, instructor
 |   GET  /api/templates/:code/versions/:v/acknowledgements who was told, who has not acknowledged   admin, Director
 |   GET  /api/templates/notices                      the new versions they have not acknowledged   coordinator, instructor
+|   GET  /api/templates/:code/published              the version in force to fill, or null     everyone signed in (scope checked)
+|   POST /api/templates/:code/versions/:v/outputs    a form filled from it: {format}           student (their own)
+|
+| Task 7: the app fills a form from the version in force (templates/pinning.ts); with
+| none it prints with its own generator. Every submission is pinned by migration 101.
 |
 | Task 6: every publish writes down which faculty to tell; the job templates.notify
 | (templates/notify.ts) tells them and reminds them. onPublished (server.ts) starts
@@ -328,6 +334,23 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   app.get("/api/templates/:code/versions/:v/acknowledgements", requireRole(["admin", "director"]), async (req, res, next) => {
     try {
       return res.json(await acknowledgements(contextOf(pool, req), param(req, "code"), param(req, "v")));
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/:code/published", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
+    try {
+      // No version in force is an answer, not an error: the app prints with its own generator.
+      return res.json({ version: await publishedVersion(contextOf(pool, req), param(req, "code")) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/outputs", requireRole(["student"]), async (req, res, next) => {
+    try {
+      return res.status(201).json({ output: await logOutput(contextOf(pool, req), param(req, "code"), param(req, "v"), req.body?.format) });
     } catch (error) {
       return answerError(res, next, error);
     }

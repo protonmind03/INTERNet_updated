@@ -28,6 +28,8 @@ import { isSemester } from "../services/semesters";
 import { companyProfileColumns, companyProfileSet, readCompanyProfile } from "../services/companyProfile";
 import { FACT_COLUMNS, signingBlockers, signingRefusal, type SupervisorFacts } from "../services/profileCompleteness";
 import { StaffIdError, campusOf, lockStaffIds, nextStaffId } from "../services/staffIds";
+import { clientPin, FORM_OF_TABLE } from "../templates/pinning";
+import { TemplateError } from "../templates/lifecycle";
 
 /*
 |--------------------------------------------------------------------------
@@ -3136,6 +3138,15 @@ export function registerExtensionRoutes(
         }
         const read = readJournal(req.body);
         if ("problem" in read) return res.status(400).json({ message: read.problem });
+        // The Weekly Report version the trainee started on (an offline draft keeps it), else the one in force.
+        // Checked always; it counts only when the row is made (the database never moves a pin).
+        let pin: number | null;
+        try {
+          pin = await clientPin(pool, FORM_OF_TABLE.journals, req.body?.template_version_id);
+        } catch (error) {
+          if (error instanceof TemplateError) return res.status(error.status).json({ message: error.message, code: error.code });
+          throw error;
+        }
 
         const existing = await pool.query<{ status: string }>(
           `SELECT status FROM journals WHERE student_id = $1 AND week_start = $2`,
@@ -3152,8 +3163,8 @@ export function registerExtensionRoutes(
         // supervisor reviews the entry at the same moment.
         const result = await pool.query(
           `
-          INSERT INTO journals AS j (student_id, week_start, activities, learnings, challenges, solutions)
-          VALUES ($1, $2, $3, $4, $5, $6)
+          INSERT INTO journals AS j (student_id, week_start, activities, learnings, challenges, solutions, template_version_id)
+          VALUES ($1, $2, $3, $4, $5, $6, $8)
           ON CONFLICT (student_id, week_start) DO UPDATE
             SET activities = EXCLUDED.activities,
                 learnings = EXCLUDED.learnings,
@@ -3176,6 +3187,7 @@ export function registerExtensionRoutes(
             read.journal.challenges,
             read.journal.solutions,
             read.journal.solutionsSent,
+            pin,
           ]
         );
         if (result.rows.length === 0) {

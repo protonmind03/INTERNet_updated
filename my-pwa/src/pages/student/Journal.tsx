@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -18,7 +18,8 @@ import PracticumWeeklyReport from "./PracticumWeeklyReport";
 import { API_URL, withStudentAuth } from "../../lib/api";
 import { MAX_PICTURES, uploadPictures, type PictureDraft } from "../../lib/attachments";
 import { formatDate, formatDateTime } from "../../lib/format";
-import { savedFetch } from "../../lib/offlineStore";
+import { clearDraft, readDraft, saveDraft, savedFetch } from "../../lib/offlineStore";
+import { holdTemplate, libraryVersion, releaseTemplate, type LibraryVersion } from "../../lib/formLibrary";
 import { useAccount } from "../../lib/session";
 import { errorText, toast } from "../../lib/toast";
 import { useDraft } from "../../lib/useDraft";
@@ -308,6 +309,39 @@ function JournalDialog({
   const clearChallenges = useDraft("student", draft && `journal-hard:${draft}`, challenges, setChallenges);
   const clearSolutions = useDraft("student", draft && `journal-solved:${draft}`, solutions, setSolutions);
 
+  // Plan A, Task 7: the Weekly Report (FM-AA-INT-19) version a new entry is started on is
+  // kept with its draft, so an entry written offline and sent after a newer version is in
+  // force is still that version's (the server checks it). Kept once something is typed.
+  const versionDraft = draft && `journal-version:${draft}`;
+  const [startedOn, setStartedOn] = useState<{ id: number; version?: LibraryVersion } | null>(null);
+  // Whether the version is already kept with the draft (read back, or saved once typed).
+  const versionKept = useRef(false);
+  useEffect(() => {
+    if (!versionDraft) return;
+    let live = true;
+    versionKept.current = false;
+    void readDraft("student", versionDraft).then(async (kept) => {
+      if (!live) return;
+      if (/^\d+$/.test(kept)) {
+        versionKept.current = true;
+        return setStartedOn({ id: Number(kept) });
+      }
+      const version = await libraryVersion("FM-AA-INT-19");
+      if (live && version) setStartedOn({ id: version.id, version });
+    });
+    return () => {
+      live = false;
+    };
+  }, [versionDraft]);
+  const typed = Boolean(activities.trim() || learnings.trim());
+  useEffect(() => {
+    if (!versionDraft || !typed || !startedOn || versionKept.current) return;
+    versionKept.current = true;
+    void saveDraft("student", versionDraft, String(startedOn.id));
+    // Its file stays on this phone while the entry is being written.
+    if (startedOn.version) holdTemplate(`journal:${draft}`, startedOn.version);
+  }, [versionDraft, typed, startedOn, draft]);
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (activities.trim().length < limits.min) {
@@ -324,7 +358,7 @@ function JournalDialog({
         withStudentAuth({
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activities, learnings, challenges, solutions }),
+          body: JSON.stringify({ activities, learnings, challenges, solutions, ...(draft && startedOn ? { template_version_id: startedOn.id } : {}) }),
         })
       );
       const data = await response.json().catch(() => ({}));
@@ -333,6 +367,10 @@ function JournalDialog({
       clearLearnings();
       clearChallenges();
       clearSolutions();
+      if (versionDraft) {
+        void clearDraft("student", versionDraft);
+        releaseTemplate(`journal:${draft}`);
+      }
       const savedId = Number(data.journal?.id ?? journal?.id);
       if (pictures.length > 0 && Number.isInteger(savedId) && savedId > 0) {
         const { sent, failure } = await uploadPictures("student", "journal", savedId, pictures, (key, percent) =>

@@ -1,0 +1,114 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✖ with no version in force a report keeps no pin, and the app is told there is none (ruling P1) (5539.3735ms)
+✖ a weekly report started on v1 stays v1 after v2 is published (18.4294ms)
+✖ a new weekly report after the effective date uses v2 (273.8346ms)
+{"level":40,"time":1796676625028,"pid":5328,"hostname":"MSI","versionId":25,"msg":"form template not backed up: no template backup store or key is configured"}
+✖ the server refuses a version the app names that is not one of the form's in-force versions (400) (47.1389ms)
+✖ every submission table is pinned by the database: a day's report, a document by its form, a hard copy by its record (6.2432ms)
+✖ form_outputs logs version and sha256 (159.8327ms)
+✖ the publish block finds a real open report pinned to the version in force (3.5739ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 0
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9530.668
+
+✖ failing tests:
+
+test at test\templates-pinning.test.cjs:146:1
+✖ with no version in force a report keeps no pin, and the app is told there is none (ruling P1) (5539.3735ms)
+  AssertionError [ERR_ASSERTION]: {"message":"API route not found: GET /api/templates/FM-AA-INT-19/published"}
+  
+  404 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:148:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-pinning.test.cjs:154:1
+✖ a weekly report started on v1 stays v1 after v2 is published (18.4294ms)
+  Error [TemplateError]: FM-AA-INT-19 v1.0 cannot be published: The version has no stored file yet. The version's fields have not been read yet.
+      at refuse (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:88:3)
+      at requireReady (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:430:30)
+      at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:976:5)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async inTransaction (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:345:20)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:155:3)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    status: 422,
+    code: 'NOT_READY',
+    details: { problems: [ 'The version has no stored file yet.', "The version's fields have not been read yet." ] },
+    expose: true
+  }
+
+test at test\templates-pinning.test.cjs:191:1
+✖ a new weekly report after the effective date uses v2 (273.8346ms)
+  TypeError: Cannot read properties of undefined (reading 'id')
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:194:43)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at test\templates-pinning.test.cjs:218:1
+✖ the server refuses a version the app names that is not one of the form's in-force versions (400) (47.1389ms)
+  Error [TemplateError]: FM-AA-INT-17 v1.0 cannot be published: The version has no stored file yet. The version's fields have not been read yet.
+      at refuse (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:88:3)
+      at requireReady (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:430:30)
+      at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:976:5)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async inTransaction (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:345:20)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:221:3)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    status: 422,
+    code: 'NOT_READY',
+    details: { problems: [ 'The version has no stored file yet.', "The version's fields have not been read yet." ] },
+    expose: true
+  }
+
+test at test\templates-pinning.test.cjs:253:1
+✖ every submission table is pinned by the database: a day's report, a document by its form, a hard copy by its record (6.2432ms)
+  TypeError: Cannot read properties of undefined (reading 'id')
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:256:44)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at test\templates-pinning.test.cjs:281:1
+✖ form_outputs logs version and sha256 (159.8327ms)
+  AssertionError [ERR_ASSERTION]: {"message":"API route not found: POST /api/templates/FM-AA-INT-19/versions/1.2/outputs"}
+  
+  404 !== 201
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:284:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-pinning.test.cjs:297:1
+✖ the publish block finds a real open report pinned to the version in force (3.5739ms)
+  TypeError: Cannot read properties of undefined (reading 'id')
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-pinning.test.cjs:301:43)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/265240602680/scratchpad/api-tests.log

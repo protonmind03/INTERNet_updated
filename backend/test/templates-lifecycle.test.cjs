@@ -201,6 +201,27 @@ async function pendingEdit(code, from = "1.0", patches = [{ find: "Date: ", repl
 
 // ---------------------------------------------------------------- upload, edit
 
+
+/**
+ * A weekly report pinned to one of this file's test templates. The database lets a
+ * journal be pinned only to a version of FM-AA-INT-19 (migration 101, Task 7), so the
+ * row stands in for a pinned open row by passing the pin trigger, in its own transaction.
+ */
+async function insertPinned(text, params) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(text, params);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 test("upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused", async () => {
   await setDirector(false);
   const code = await newTemplate();
@@ -578,7 +599,7 @@ test("removed field in use blocks publish without mapping", async () => {
   assert.equal(diff.body.publishBlock.blocked, false, "nothing is in use yet");
 
   // A weekly report pinned to v1.0, sent back to the trainee: still being filled.
-  await pool.query(
+  await insertPinned(
     `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T4-STU-1', '2026-01-05', 'a', 'b', 'Returned', $1)`,
     [v1.id]
   );
@@ -611,7 +632,7 @@ test("a guessed rename counts as removed: it blocks publish until a mapping conf
   const diff = await call(DIRECTOR, "GET", `/api/templates/${code}/versions/${v}/diff`);
   assert.deepEqual(diff.body.report.fieldsRenamed.map((r) => [r.from, r.to]), [["company.name", "company.head"]]);
   assert.deepEqual(diff.body.report.fieldsRemoved, [], "the diff itself calls it a rename");
-  await pool.query(
+  await insertPinned(
     `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T4-STU-1', '2026-02-02', 'a', 'b', 'Returned', $1)`,
     [v1.id]
   );
@@ -793,7 +814,7 @@ test("a blocked rollback gets through with mappings, and never uses the target's
   const v11 = await versionRow(code, v);
   // A mapping stored for v1.0 long ago (its own submission) must not count for the rollback.
   await pool.query(`INSERT INTO form_field_mappings (version_id, from_field, to_field) VALUES ($1, 'deployment.required_hours', NULL)`, [v10.id]);
-  await pool.query(
+  await insertPinned(
     `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T4-STU-1', '2026-03-02', 'a', 'b', 'Returned', $1)`,
     [v11.id]
   );

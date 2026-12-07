@@ -374,6 +374,10 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/templates/:code/versions/:v/schedule": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
   "POST /api/templates/:code/versions/:v/rollback": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
   "GET /api/templates/:code/versions/:v/file": { resource: "template", action: "read" },
+  // Task 7: the version in force to fill; and the log of a trainee's own form filled from it
+  // (form_outputs: what they read and printed, no change to any template).
+  "GET /api/templates/:code/published": { resource: "template", action: "read" },
+  "POST /api/templates/:code/versions/:v/outputs": { resource: "template", action: "read" },
   // Task 5: backup, retention, restore (templates/retention.ts); the IT Administrator only.
   "POST /api/templates/:code/versions/:v/restore": { resource: "template", action: "create" },
   // Admin-only reads: mapped to the admin's cell, not the library read everyone has (review M7).

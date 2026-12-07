@@ -193,6 +193,27 @@ const skippedOf = (result, row) => result.skipped.find((s) => s.id === row.id);
 
 // ---------------------------------------------------------------- backup at upload
 
+
+/**
+ * A weekly report pinned to one of this file's test templates. The database lets a
+ * journal be pinned only to a version of FM-AA-INT-19 (migration 101, Task 7), so the
+ * row stands in for a pinned open row by passing the pin trigger, in its own transaction.
+ */
+async function insertPinned(text, params) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(text, params);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 test("an upload is backed up, encrypted, with a manifest row, and verified", async () => {
   const code = await newTemplate();
   const bytes = formV(0);
@@ -545,7 +566,7 @@ test("deletion dates count from the Manila date of archiving (M3)", async () => 
 
 test("a version with an open row pinned to it is not purged (M5: checked under the lock)", async () => {
   const { code, row } = await archivedTemplate();
-  await pool.query(
+  await insertPinned(
     `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T5-STU-1', '2026-03-02', 'a', 'b', 'Returned', $1)`,
     [row.id]
   );

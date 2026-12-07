@@ -3,6 +3,17 @@
 -- and the template_version_id column (with its index) on each submission table.
 
 DROP TABLE IF EXISTS form_outputs;
+-- The pinning triggers (Task 7) go with the columns; then their functions.
+DROP TRIGGER IF EXISTS documents_template_pin ON documents;
+DROP TRIGGER IF EXISTS journals_template_pin ON journals;
+DROP TRIGGER IF EXISTS daily_reports_template_pin ON daily_reports;
+DROP TRIGGER IF EXISTS final_evaluations_template_pin ON final_evaluations;
+DROP TRIGGER IF EXISTS student_feedback_forms_template_pin ON student_feedback_forms;
+DROP TRIGGER IF EXISTS overtime_requests_template_pin ON overtime_requests;
+DROP TRIGGER IF EXISTS site_visits_template_pin ON site_visits;
+DROP TRIGGER IF EXISTS hard_copies_template_pin ON hard_copies;
+DROP FUNCTION IF EXISTS form_template_pin();
+DROP FUNCTION IF EXISTS form_template_code_of_document(TEXT);
 ALTER TABLE documents DROP COLUMN IF EXISTS template_version_id;
 ALTER TABLE journals DROP COLUMN IF EXISTS template_version_id;
 ALTER TABLE daily_reports DROP COLUMN IF EXISTS template_version_id;

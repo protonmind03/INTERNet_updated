@@ -3,6 +3,7 @@ import { useTimeRecordHeader } from "../../lib/timeRecordHeader";
 import FormButtons from "./forms/FormButtons";
 import { fileNameFor } from "./forms/formModel";
 import { WEEKLY, weeklyBlocks } from "./forms/recordForms";
+import { weeklyData } from "./forms/libraryData";
 import { usePrintFields, weeklyFrom, type JournalWeek } from "./forms/useFormData";
 import { useTimeIn } from "./timeInContext";
 
@@ -35,6 +36,7 @@ export default function PracticumWeeklyReport({ journals }: { journals: JournalW
       fileName={fileNameFor(WEEKLY, data.name)}
       printLabel="Print FM-AA-INT-19"
       disabled={journals.length === 0}
+      library={weeklyData(data, header?.institution.campus_name || undefined)}
     />
   );
 }

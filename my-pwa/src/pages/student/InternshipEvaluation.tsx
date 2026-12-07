@@ -4,6 +4,7 @@ import FinalEvaluationView from "../../components/FinalEvaluationView";
 import Icon from "../../components/Icon";
 import { Button, Card, CardHeader, EmptyState, ErrorNotice, SkeletonRows, StatusBadge } from "../../components/ui";
 import FormButtons, { FormPreview } from "./forms/FormButtons";
+import { feedbackData } from "./forms/libraryData";
 import { fileNameFor } from "./forms/formModel";
 import { FEEDBACK, feedbackBlocks } from "./forms/recordForms";
 import { usePrintFields } from "./forms/useFormData";
@@ -201,7 +202,7 @@ function FeedbackFormPanel() {
   const course = header?.trainee.program ?? student?.program ?? "";
 
   const name = header?.trainee.name ?? student?.name ?? "";
-  const blocks = feedbackBlocks({
+  const feedback = {
     name,
     course,
     department,
@@ -210,7 +211,8 @@ function FeedbackFormPanel() {
     problems: draft.problems_met,
     concerns: draft.other_concerns,
     date: submittedAt ? phDateKey(submittedAt) : phToday(),
-  });
+  };
+  const blocks = feedbackBlocks(feedback);
   const campus = header?.institution.campus_name || undefined;
 
   return (
@@ -340,9 +342,9 @@ function FeedbackFormPanel() {
               </h3>
               <p className="text-[12.5px] text-slate-600">Fills in as you answer. Sign it once printed.</p>
             </div>
-            <FormButtons meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} fileName={fileNameFor(FEEDBACK, name)} />
+            <FormButtons meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} fileName={fileNameFor(FEEDBACK, name)} library={feedbackData(feedback, campus)} />
           </div>
-          <FormPreview meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} label="Preview of the feedback form" />
+          <FormPreview meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} label="Preview of the feedback form" library />
         </section>
       </div>
     </div>

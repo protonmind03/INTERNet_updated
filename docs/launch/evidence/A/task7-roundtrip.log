@@ -1,0 +1,27 @@
+== migrate
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+== rollback --to 093
+Rolled back 096_instructor_sections.sql.
+Rolling back 095_role_grants.sql...
+Rolled back 095_role_grants.sql.
+Rolling back 094_campuses.sql...
+Rolled back 094_campuses.sql.
+after rollback: pin triggers/functions/template tables left:
+0
+== migrate again
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+== diff first vs second migrate (empty = identical)
+5c5
+< \restrict t2OiptejhQMz5ZrivVd7Y4uxgZL7fc8VrUaYrpd1stDYQCncWKigSFhXfCCf5DJ
+---
+> \restrict LyXQMBKhFgjlEexS1GIRteW7UWc7ZyWbNe8XPpEpCVxhJqYmh9kpw9624EdS2de
+8544c8544
+< \unrestrict t2OiptejhQMz5ZrivVd7Y4uxgZL7fc8VrUaYrpd1stDYQCncWKigSFhXfCCf5DJ
+---
+> \unrestrict LyXQMBKhFgjlEexS1GIRteW7UWc7ZyWbNe8XPpEpCVxhJqYmh9kpw9624EdS2de
+pin triggers present:
+19

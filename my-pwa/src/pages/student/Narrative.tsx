@@ -15,6 +15,7 @@ import FormButtons from "./forms/FormButtons";
 import { fileNameFor } from "./forms/formModel";
 import { TIMEFRAME, timeframeBlocks } from "./forms/recordForms";
 import { timeframeFrom, usePrintFields } from "./forms/useFormData";
+import { timeframeData } from "./forms/libraryData";
 import TimeInProvider from "./TimeInProvider";
 import { useNarrativeData, type UploadedDocument } from "./narrative/useNarrativeData";
 
@@ -247,7 +248,7 @@ function NarrativePage() {
                   </span>
                   {item.source === "auto" ? (
                     item.to === "#timeframe" ? (
-                      <FormButtons size="sm" meta={TIMEFRAME} blocks={timeframeBlocks(timeframe)} campus={data.header?.institution.campus_name || undefined} fileName={fileNameFor(TIMEFRAME, timeframe.name)} disabled={data.loading || !fields} />
+                      <FormButtons size="sm" meta={TIMEFRAME} blocks={timeframeBlocks(timeframe)} campus={data.header?.institution.campus_name || undefined} fileName={fileNameFor(TIMEFRAME, timeframe.name)} disabled={data.loading || !fields} library={timeframeData(timeframe, data.header?.institution.campus_name || undefined)} />
                     ) : (
                       <Link to={item.to ?? "/"} className="inline-flex min-h-11 items-center gap-1 text-[13.5px] font-bold text-psu-700 hover:underline">
                         Open

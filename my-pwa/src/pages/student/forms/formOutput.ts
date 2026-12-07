@@ -68,6 +68,11 @@ export async function printSheet(sheet: HTMLElement, title: string): Promise<voi
   window.setTimeout(() => frame.isConnected && frame.remove(), 60_000);
 }
 
+/** Saves a file to the downloads (a filled library form too, FormButtons.tsx). */
+export function downloadBlob(blob: Blob, name: string): void {
+  download(blob, name);
+}
+
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

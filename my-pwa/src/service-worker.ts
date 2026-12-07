@@ -1,15 +1,16 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
-import { CacheFirst } from "workbox-strategies";
+import { CacheFirst, CacheOnly } from "workbox-strategies";
 import { MEDIAPIPE_CACHE, MODELS_CACHE } from "./lib/liveness/trackerFiles";
+import { TEMPLATE_CACHE } from "./lib/formTemplateCache";
 
 /*
 |--------------------------------------------------------------------------
 | SERVICE WORKER
 |--------------------------------------------------------------------------
 |
-| Built by vite-plugin-pwa into /service-worker.js. It does four things:
+| Built by vite-plugin-pwa into /service-worker.js. It does five things:
 |
 | 1. Keeps a copy of the app itself (scripts, styles, icons, the sign-in
 |    font) so the app opens with no connection.
@@ -18,6 +19,11 @@ import { MEDIAPIPE_CACHE, MODELS_CACHE } from "./lib/liveness/trackerFiles";
 |    (lib/liveness/trackerFiles.ts), so the camera check works offline.
 | 3. Shows push notifications and opens the right page when one is tapped.
 | 4. Waits to take over until the person agrees to the update.
+| 5. Keeps the university's form files (Plan A, Task 7): the Word file of
+|    each form version in force, put here by the app (lib/formLibrary.ts)
+|    under a key naming the form, the version and the file's sha256, so a
+|    trainee fills and saves a form offline. They are the same for everyone
+|    (not a personal record) and stay through app updates.
 |
 | It never touches a request to the API. Records are personal; what the
 | app may keep for offline reading is decided in lib/offlineStore.ts, per
@@ -113,6 +119,15 @@ registerRoute(
 registerRoute(
   ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/brand/psu/"),
   new CacheFirst({ cacheName: PSU_MARKS_CACHE })
+);
+
+/*
+| The form files: only from the cache (lib/formLibrary.ts puts them there and
+| checks each against its sha256); never fetched from anywhere by this worker.
+*/
+registerRoute(
+  ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/__form-templates/"),
+  new CacheOnly({ cacheName: TEMPLATE_CACHE })
 );
 
 /*

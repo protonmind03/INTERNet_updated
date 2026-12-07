@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import Icon from "../../../components/Icon";
 import { Button } from "../../../components/ui";
 import { toast } from "../../../lib/toast";
+import { fillFromLibrary, logOutput, useLibraryVersion } from "../../../lib/formLibrary";
+import type { FillData } from "../../../lib/formsCore";
 import FormSheet from "./FormSheet";
 import type { Block, DocMeta } from "./formModel";
+import { libraryMeta } from "./libraryData";
 
 /*
 |--------------------------------------------------------------------------
@@ -16,6 +19,12 @@ import type { Block, DocMeta } from "./formModel";
 | already on the page is used; without it, the form is laid out out of
 | sight here, so a page can offer the buttons without showing the sheet.
 |
+| FROM THE LIBRARY (Plan A, Task 7). Given `library` (the answers, named as
+| the official files name their blanks), a form whose template has a version
+| in force is saved as Word from that version's own file, filled in on this
+| device (lib/formLibrary.ts), and the sheet's header shows that version's
+| revision. With none in force, everything is as before (ruling P1).
+|
 */
 
 export default function FormButtons({
@@ -27,6 +36,7 @@ export default function FormButtons({
   disabled = false,
   size = "md",
   printLabel = "Print",
+  library,
 }: {
   meta: DocMeta;
   blocks: Block[];
@@ -36,7 +46,11 @@ export default function FormButtons({
   disabled?: boolean;
   size?: "sm" | "md";
   printLabel?: string;
+  /** The answers for the official file; without it the form is never filled from the library. */
+  library?: FillData;
 }) {
+  const version = useLibraryVersion(library ? meta.code?.code : undefined);
+  const shown = libraryMeta(meta, version);
   const own = useRef<HTMLElement>(null);
   const [saving, setSaving] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -80,10 +94,18 @@ export default function FormButtons({
     setMenu(false);
     setSaving(true);
     try {
+      if (kind === "docx" && library && version) {
+        // The university's own file, filled here (it works offline from the kept copy).
+        const filled = await fillFromLibrary(version, library);
+        (await import("./formOutput")).downloadBlob(filled, `${fileName}.docx`);
+        void logOutput(version, "docx");
+        toast.success("Saved as a Word file in your downloads.");
+        return;
+      }
       const node = await sheetNow();
       if (!node) return;
-      if (kind === "pdf") await (await import("./formPdf")).saveFormPdf(meta, blocks, node, fileName, campus);
-      else await (await import("./formOutput")).saveFormDocx(meta, blocks, node, fileName, campus);
+      if (kind === "pdf") await (await import("./formPdf")).saveFormPdf(shown, blocks, node, fileName, campus);
+      else await (await import("./formOutput")).saveFormDocx(shown, blocks, node, fileName, campus);
       toast.success(kind === "pdf" ? "Saved as a PDF in your downloads." : "Saved as a Word file in your downloads.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The file could not be made.");
@@ -125,7 +147,7 @@ export default function FormButtons({
       {!sheet && laidOut && (
         // The form, laid out at A4 out of sight, for Print and Save to use.
         <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[10000px] w-[210mm] print:hidden" inert>
-          <FormSheet ref={own} meta={meta} blocks={blocks} campus={campus} />
+          <FormSheet ref={own} meta={shown} blocks={blocks} campus={campus} />
         </div>
       )}
     </div>
@@ -133,11 +155,27 @@ export default function FormButtons({
 }
 
 /** The form on a grey desk, at A4, scrolling sideways on a narrow screen. */
-export function FormPreview({ meta, blocks, sheet, campus, label = "Preview of the form" }: { meta: DocMeta; blocks: Block[]; sheet: RefObject<HTMLElement | null>; campus?: string; label?: string }) {
+export function FormPreview({
+  meta,
+  blocks,
+  sheet,
+  campus,
+  label = "Preview of the form",
+  library = false,
+}: {
+  meta: DocMeta;
+  blocks: Block[];
+  sheet: RefObject<HTMLElement | null>;
+  campus?: string;
+  label?: string;
+  /** Shows the revision of the version in force in the header (as FormButtons with `library` saves it). */
+  library?: boolean;
+}) {
+  const shown = libraryMeta(meta, useLibraryVersion(library ? meta.code?.code : undefined));
   return (
     <div tabIndex={0} role="region" aria-label={label} className="psu-preview overflow-x-auto rounded-2xl bg-slate-200/70 p-3 ring-1 ring-inset ring-(--role-hairline) sm:p-5">
       <div className="mx-auto w-[210mm] max-w-none shadow-raised">
-        <FormSheet ref={sheet} meta={meta} blocks={blocks} campus={campus} />
+        <FormSheet ref={sheet} meta={shown} blocks={blocks} campus={campus} />
       </div>
     </div>
   );
