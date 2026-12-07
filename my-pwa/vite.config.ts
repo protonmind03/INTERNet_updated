@@ -52,6 +52,19 @@ function killSwitch(): Plugin {
  * own. app.html is the app: every other address that is not a file. Vercel
  * does the same (vercel.json); this does it for `npm run dev` and `preview`.
  */
+/**
+ * forms-core (backend/src/forms-core): the form-filling code the app shares with the
+ * server, imported as @forms-core. Its own imports (docxtemplater, pizzip) resolve
+ * from this app's node_modules, so a build needs nothing from backend/node_modules
+ * (Vercel builds this folder alone). tsconfig.app.json maps the same paths for tsc.
+ */
+const unixPath = (p: string) => p.replace(/\\/g, '/')
+export const formsCoreAlias = [
+  { find: /^@forms-core$/, replacement: unixPath(path.resolve('../backend/src/forms-core/index.ts')) },
+  { find: /^@forms-core\/(.*)$/, replacement: `${unixPath(path.resolve('../backend/src/forms-core'))}/$1` },
+  { find: /^(docxtemplater|pizzip)(\/.*)?$/, replacement: `${unixPath(path.resolve('node_modules'))}/$1$2` },
+]
+
 const APP_VERSION = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) || 'local'
 
 /**
@@ -199,6 +212,7 @@ export default defineConfig(({ mode }) => {
       __APP_VERSION__: JSON.stringify(APP_VERSION),
     },
     plugins: [react(), tailwindcss(), landingPage(), serviceWorker, ...(phone ? [basicSsl()] : [])],
+    resolve: { alias: formsCoreAlias },
     build: {
       rollupOptions: {
         // The landing page (index.html) and the role pages share one script; the app (app.html) has its own.

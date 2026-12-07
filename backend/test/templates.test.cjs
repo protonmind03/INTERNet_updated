@@ -162,17 +162,16 @@ test("24 templates seeded, none published", async () => {
     assert.equal(row.campus_id, null, "for every campus");
     assert.equal(row.psu_revision, entry.psu_revision, `${entry.code} revision`);
     assert.equal(row.psu_revision_date, entry.psu_revision_date, `${entry.code} date`);
-    assert.equal(row.field_schema, null, "the placeholder parser (Task 3) fills it");
     assert.equal(row.purge_after, null, "nothing seeded is scheduled for deletion");
   }
 });
 
-/** The seeded rows once the server's start-up seeding has filled every file (it runs just after listen). */
+/** The seeded rows once the server's start-up seeding has filled every file and field_schema (it runs just after listen). */
 async function seededWithFiles() {
   let rows = [];
   for (let attempt = 0; attempt < 100; attempt += 1) {
     rows = await seeded();
-    if (rows.length === 24 && rows.every((r) => r.sha256 && r.source_key && r.size_bytes)) return rows;
+    if (rows.length === 24 && rows.every((r) => r.sha256 && r.source_key && r.size_bytes && r.field_schema !== null)) return rows;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   return rows;
@@ -194,6 +193,22 @@ test("the server stored each file in the private store with its hash, at start-u
     const stored = fs.readFileSync(path.join(uploads, row.source_key));
     assert.ok(stored.equals(bytes), `${row.code} stored copy is the seed file`);
   }
+});
+
+test("the server filled each version's field_schema from its file, at start-up (Task 3)", async () => {
+  const { parseFields } = require("../src/templates/fields");
+  let rows = [];
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    rows = await seeded();
+    if (rows.length === 24 && rows.every((r) => r.field_schema !== null)) break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  for (const row of rows) {
+    const entry = manifest.find((m) => m.code === row.code);
+    assert.deepEqual(row.field_schema, parseFields(fs.readFileSync(path.join(seedDir, entry.file))), `${row.code} field_schema`);
+  }
+  assert.ok(rows.find((r) => r.code === "FM-AA-INT-17").field_schema.some((f) => f.name === "days" && f.type === "loop"));
+  assert.deepEqual(rows.find((r) => r.code === "FM-AA-INT-05").field_schema, [], "a form with no placeholders has no fields");
 });
 
 test("seeding or migrating again changes nothing (the seeder is idempotent)", async () => {
@@ -267,12 +282,17 @@ test("migrate leaves the files to the seeder; the seeder skips bad files, wrong 
     let rows = await files();
     assert.equal(rows.filter((r) => r.sha256).length, 23);
     assert.equal(rows.find((r) => r.code === "FM-AA-INT-05").sha256, null);
+    const fm05Schema = await own(`SELECT v.field_schema FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id WHERE t.code = 'FM-AA-INT-05'`);
+    assert.equal(fm05Schema[0].field_schema, null, "no fields are read from a file that was refused");
 
     fs.copyFileSync(path.join(seedDir, "FM-AA-INT-05.docx"), path.join(seeds, "FM-AA-INT-05.docx"));
     result = runSeeder(env);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     rows = await files();
     assert.equal(rows.filter((r) => r.sha256).length, 24);
+    // The fields come with the file: none while FM-05's file was refused, all once it is stored.
+    const schemas = await own(`SELECT t.code, v.field_schema FROM form_templates t JOIN form_template_versions v ON v.template_id = t.id`);
+    assert.ok(schemas.every((r) => Array.isArray(r.field_schema)), "every stored version has its field_schema");
 
     // A missing file whose seed file is not the recorded one is reported, not replaced.
     const fm05 = rows.find((r) => r.code === "FM-AA-INT-05");

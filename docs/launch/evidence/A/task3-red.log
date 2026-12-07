@@ -1,0 +1,39 @@
+## node --test test/templates-fields.test.cjs (before implementation)
+Error: Cannot find module '../src/templates/fields'
+✖ test\templates-fields.test.cjs (99.1204ms)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+✖ test\templates-fields.test.cjs (99.1204ms)
+
+## bash run-api-tests.sh test/templates.test.cjs (before implementation)
+  - C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs
+      at node:internal/modules/cjs/loader:1475:15
+      at nextResolveSimple (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:23:1010)
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:22:4512
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:22:2830
+      at resolveTsPaths (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:23:762)
+      at Module._resolveFilename (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:23:1203)
+      at wrapResolveFilename (node:internal/modules/cjs/loader:1048:27)
+      at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1072:10)
+      at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1093:12)
+      at Module._load (node:internal/modules/cjs/loader:1261:25) {
+    code: 'MODULE_NOT_FOUND',
+    requireStack: [ 'C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates.test.cjs' ]
+  }
+
+test at test\templates.test.cjs:239:1
+✖ migrate leaves the files to the seeder; the seeder skips bad files, wrong files and purged versions (8544.6908ms)
+  AssertionError [ERR_ASSERTION]: every stored version has its field_schema
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates.test.cjs:295:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/345867555974/scratchpad/api-tests.log

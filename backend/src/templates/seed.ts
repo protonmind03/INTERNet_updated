@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Pool, PoolClient, Client } from "pg";
 import type { Express } from "express";
 import { inspectDocx } from "./guard";
+import { parseFields } from "./fields";
 import { readPrivateFile, savePrivateFile, newStoredFileName } from "../services/privateFileStore";
 
 // The files of the official forms (Plan A, Task 2; ruling R1).
@@ -26,9 +27,14 @@ import { readPrivateFile, savePrivateFile, newStoredFileName } from "../services
 // is reported. A purged version's file is gone on purpose and is left alone.
 // Each file passes the upload guard first, like any uploaded template. One
 // bad entry is reported and the rest carry on.
+//
+// Then (Task 3) each version's field_schema, still NULL for the seeded versions,
+// is read from its stored file by the placeholder parser (templates/fields.ts),
+// once: the immutability trigger lets NULL become a value exactly once. Only a
+// stored file whose sha256 matches the recorded one is read.
 
 export type SeedEntry = { code: string; file: string; version: string };
-export type SeedReport = { filled: string[]; restored: string[]; problems: string[] };
+export type SeedReport = { filled: string[]; restored: string[]; schemas: string[]; problems: string[] };
 type Db = Pick<Pool | PoolClient | Client, "query">;
 
 export function seedTemplatesDirectory(): string {
@@ -104,9 +110,31 @@ async function seedOne(db: Db, directory: string, entry: SeedEntry, report: Seed
   report.filled.push(entry.code);
 }
 
-/** Stores the files still missing and puts back any that went missing. Never throws for one entry. */
+/** Fills field_schema from the stored file where it is still NULL. */
+async function seedSchema(db: Db, entry: SeedEntry, report: SeedReport): Promise<void> {
+  const row = (
+    await db.query<{ id: number; status: string; source_key: string | null; sha256: string | null; field_schema: unknown }>(
+      `SELECT v.id, v.status, v.source_key, v.sha256, v.field_schema
+       FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+       WHERE t.code = $1 AND v.version = $2`,
+      [entry.code, entry.version]
+    )
+  ).rows[0];
+  if (!row || row.status === "purged" || row.field_schema !== null || !row.source_key || !row.sha256) return;
+  const stored = await storedFile(row.source_key);
+  // A missing or different file was reported by the file pass; nothing to read here.
+  if (!stored || sha256Of(stored) !== row.sha256) return;
+  const schema = parseFields(new Uint8Array(stored.buffer, stored.byteOffset, stored.byteLength));
+  const updated = await db.query(
+    `UPDATE form_template_versions SET field_schema = $2::jsonb WHERE id = $1 AND field_schema IS NULL`,
+    [row.id, JSON.stringify(schema)]
+  );
+  if (updated.rowCount) report.schemas.push(entry.code);
+}
+
+/** Stores the files still missing, puts back any that went missing and reads missing field schemas. Never throws for one entry. */
 export async function seedTemplateFiles(db: Db, directory = seedTemplatesDirectory()): Promise<SeedReport> {
-  const report: SeedReport = { filled: [], restored: [], problems: [] };
+  const report: SeedReport = { filled: [], restored: [], schemas: [], problems: [] };
   const ready = (await db.query<{ ok: boolean }>(`SELECT to_regclass('form_template_versions') IS NOT NULL AS ok`)).rows[0];
   if (!ready?.ok) return report;
 
@@ -117,6 +145,11 @@ export async function seedTemplateFiles(db: Db, directory = seedTemplatesDirecto
     } catch (error) {
       report.problems.push(`${entry.code} ${entry.version}: ${error instanceof Error ? error.message : String(error)}`);
     }
+    try {
+      await seedSchema(db, entry, report);
+    } catch (error) {
+      report.problems.push(`${entry.code} ${entry.version}: its fields could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   return report;
 }
@@ -126,6 +159,7 @@ export function describeSeedReport(report: SeedReport): string[] {
   const lines: string[] = [];
   if (report.filled.length) lines.push(`Stored ${report.filled.length} official form template file(s): ${report.filled.join(", ")}.`);
   if (report.restored.length) lines.push(`Stored again under the same key (the file was missing): ${report.restored.join(", ")}.`);
+  if (report.schemas.length) lines.push(`Read the fields of ${report.schemas.length} official form template(s): ${report.schemas.join(", ")}.`);
   for (const problem of report.problems) lines.push(`Form template seeding problem: ${problem}`);
   return lines;
 }

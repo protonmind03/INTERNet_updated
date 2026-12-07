@@ -6,7 +6,7 @@ import { validatedConnection } from "./migrate";
 dotenv.config();
 
 // npm run templates:seed: stores the official form templates' files and puts
-// back any that went missing (templates/seed.ts). The server does the same at
+// back any that went missing, and reads their fields (templates/seed.ts). The server does the same at
 // every start; this is for running it by hand where the file store is
 // mounted. Exits 1 when an entry could not be seeded.
 async function main() {
