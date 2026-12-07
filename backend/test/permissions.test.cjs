@@ -699,6 +699,53 @@ const PROBES = {
         return problems;
       },
     },
+    "requirement.create": {
+      // A coordinator's new requirement is asked of the programs inside their grant, never of every program
+      // (services/requirementScope.ts defaultTargets). Made retired, so nobody is told, and removed after.
+      routes: ["POST /api/coordinator/requirements"],
+      request: () => ({ method: "POST", path: "/api/coordinator/requirements", body: { name: `${PREFIX}matrix requirement (refused)`, sort_order: 990, is_active: false } }),
+      check: async (w, token) => {
+        const name = `${PREFIX}matrix requirement`;
+        await sql(`DELETE FROM ojt_requirements WHERE name = $1`, [name]);
+        try {
+          const added = await call(token, "POST", "/api/coordinator/requirements", { name, sort_order: 990, is_active: false });
+          if (added.response.status !== 201) return [`answered ${added.response.status} ${JSON.stringify(added.body).slice(0, 160)}`];
+          const row = (await sql(`SELECT applies_to FROM ojt_requirements WHERE id = $1`, [added.body.requirement.id]))[0];
+          const programs = row.applies_to?.program_ids ?? [];
+          return programs.length === 1 && programs[0] === w.fx.acBsitId ? [] : [`asked of ${JSON.stringify(row.applies_to)}, not the grant's one program`];
+        } finally {
+          await sql(`DELETE FROM ojt_requirements WHERE name = $1`, [name]);
+        }
+      },
+    },
+    "requirement.update": {
+      // One asked of the grant's program is changed; one asked only of a program outside it answers as one that does not exist.
+      routes: ["PUT /api/coordinator/requirements/:id"],
+      request: () => ({ method: "PUT", path: `/api/coordinator/requirements/${MISSING_RECORD}`, body: { name: `${PREFIX}matrix requirement (refused)`, sort_order: 991 } }),
+      check: async (w, token) => {
+        const made = async (label, programId) =>
+          (await sql(
+            `INSERT INTO ojt_requirements (name, sort_order, is_active, applies_to) VALUES ($1, 991, FALSE, $2::jsonb)
+             ON CONFLICT (name) DO UPDATE SET applies_to = EXCLUDED.applies_to RETURNING id`,
+            [`${PREFIX}matrix requirement ${label}`, JSON.stringify({ program_ids: [programId], block_ids: [] })]
+          ))[0].id;
+        const inside = await made("inside", w.fx.acBsitId);
+        const outside = await made("outside", w.fx.acBscsId);
+        try {
+          return await byId({
+            token,
+            method: "PUT",
+            route: (id) => `/api/coordinator/requirements/${id}`,
+            inside,
+            outside,
+            missing: MISSING_RECORD,
+            body: () => ({ name: `${PREFIX}matrix requirement inside`, sort_order: 991, is_active: false }),
+          });
+        } finally {
+          await sql(`DELETE FROM ojt_requirements WHERE id = ANY($1::int[])`, [[inside, outside]]);
+        }
+      },
+    },
     "deployment.read": {
       routes: ["GET /api/coordinator/clearance"],
       request: () => ({ method: "GET", path: `/api/coordinator/clearance?q=${PREFIX}S-` }),
@@ -1087,6 +1134,24 @@ test("RULES is the design's matrix (B §5), and can() reads it", () => {
     const [resource, action] = rest.split(".");
     assert.notEqual(can(role, resource, action), "none", key);
   }
+});
+
+test("the shared records: the Director adds and changes requirements over every program; the administrator never", () => {
+  // Every-program requirements and the FM-13 form are changed by staff covering every campus: the
+  // Director (a system grant) or a system-scope coordinator; a coordinator otherwise inside the grant.
+  assert.equal(can("director", "requirement", "create"), "system");
+  assert.equal(can("director", "requirement", "update"), "system");
+  assert.equal(can("director", "evaluation", "update"), "system");
+  assert.equal(can("coordinator", "requirement", "create"), "grant");
+  assert.equal(can("coordinator", "requirement", "update"), "grant");
+  for (const role of ["admin", "instructor", "student", "supervisor"]) {
+    assert.equal(can(role, "requirement", "create"), "none", role);
+    assert.equal(can(role, "requirement", "update"), "none", role);
+    assert.equal(can(role, "evaluation", "update"), "none", role);
+  }
+  assert.deepEqual(permissionFor("POST /api/coordinator/requirements", "director"), { resource: "requirement", action: "create" });
+  assert.deepEqual(permissionFor("PUT /api/coordinator/requirements/:id", "director"), { resource: "requirement", action: "update" });
+  assert.deepEqual(permissionFor("PUT /api/coordinator/requirements/:id/deliverable", "director"), { resource: "requirement", action: "update" });
 });
 
 test("every ROUTE_PERMISSIONS key is a registered route", () => {

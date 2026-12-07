@@ -14,6 +14,12 @@ import { defaultTargets, requirementAccess, requirementAudience } from "../servi
 | change which requirement is services/requirementScope.ts; a requirement's
 | due date, reviewer and reach are saved by routes/deliverables.ts.
 |
+| Who: a coordinator, inside their grant; and the OJT Director, whose system
+| grant covers every program. A requirement asked of every program is a
+| shared record: once a Director (or a system-scope coordinator) is active,
+| only staff covering every campus change it, so the Director must be able
+| to (auth/scope.ts sharedRecordsScope). The IT administrator never does.
+|
 */
 
 type Role = "student" | "supervisor" | "coordinator" | "director";
@@ -30,7 +36,6 @@ type Notification = {
 type Dependencies = {
   pool: Pool;
   requireRole: (roles: Role | Role[]) => express.RequestHandler;
-  requireCoordinator: express.RequestHandler;
   createNotification: (notification: Notification) => Promise<unknown>;
 };
 
@@ -48,7 +53,7 @@ function readRequirementInput(body: Record<string, unknown>) {
 }
 
 export function registerRequirementRoutes(app: express.Express, deps: Dependencies): void {
-  const { pool, requireRole, requireCoordinator, createNotification } = deps;
+  const { pool, requireRole, createNotification } = deps;
 
   // scope: a student reads their own row (s.student_id = $1, their id); everyone else reads the requirement definitions, which carry no trainee (homes.test.cjs).
   app.get(
@@ -58,7 +63,7 @@ export function registerRequirementRoutes(app: express.Express, deps: Dependenci
       try {
         const auth = (req as Authed).auth;
         const includeInactive =
-          auth?.role === "coordinator" && req.query.all === "1";
+          (auth?.role === "coordinator" || auth?.role === "director") && req.query.all === "1";
         if (auth?.role === "student") {
           // A student is shown the documents asked of them. A weekly
           // deliverable is not one document; its weeks are listed by
@@ -102,7 +107,8 @@ export function registerRequirementRoutes(app: express.Express, deps: Dependenci
   // scope: a requirement is asked of the programs inside the reader's grant (services/requirementScope.ts defaultTargets; a system grant: every program); only the trainees it is asked of are told, and no trainee is returned.
   app.post(
     "/api/coordinator/requirements",
-    requireCoordinator,
+    // The coordinators, and the Director (judged by their scope, a system grant, as a system-scope coordinator is).
+    requireRole(["coordinator", "director"]),
     async (req, res) => {
       const { name, description, sortOrder, isActive } = readRequirementInput(
         req.body || {}
@@ -171,7 +177,8 @@ export function registerRequirementRoutes(app: express.Express, deps: Dependenci
   // scope: requirementAccess: a requirement aimed only outside the reader's grant is 404, one asked of every program or beyond the grant 403 unless a system grant, checked before the body; only the trainees it is asked of are told.
   app.put(
     "/api/coordinator/requirements/:id",
-    requireCoordinator,
+    // The coordinators, and the Director (judged by their scope, a system grant, as a system-scope coordinator is).
+    requireRole(["coordinator", "director"]),
     async (req, res) => {
       // An office coordinator may change one asked of every program while no system-scope account is active (final review I2).
       const access = await sharedRecordsScope(pool, currentScope())

@@ -50,7 +50,7 @@ export function registerEvaluationFormRoutes(app: express.Express, deps: Depende
 
   app.get(
     "/api/evaluation-form",
-    requireRole(["student", "supervisor", "coordinator"]),
+    requireRole(["student", "supervisor", "coordinator", "director"]),
     async (_req, res) => {
       try {
         // can_edit: whether this account may revise the shared form (staff covering every campus; an

@@ -19,12 +19,13 @@ grant (a coordinator's live role grants), system (everything; for templates, the
 | supervisor profile | read (own) | update, read (own) | read (section) | read, verify (grant) | read (system) | none |
 | announcement / message | read, send (own) | send (supervised); read (own) | send (section) | send, read (grant) | send (system) | send (system) |
 | form template | read (system) | read (system) | read (system) | read (system); acknowledge (grant) | approve, read (system) | create, update, read (system) |
+| OJT requirements | none | none | none | create, update (grant) | create, update (system) | none |
 | audit log | none | none | none | read (grant) | read (system) | read (system) |
 | accounts | none | none | none | create (grant) | create (system) | read, create, update (system) |
 
 ## Notes on rules
 
-Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; a supervisor reads what is addressed to them; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked "addition" below.
+Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; a supervisor reads what is addressed to them; suspending or restoring a supervisor counts as supervisorProfile.verify; the OJT requirements (the Director edits those asked of every program, a shared record). Rows marked "addition" below.
 
 The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;
 transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;
@@ -40,7 +41,7 @@ all account ops = read, create, update.
 | supervisor | evaluation (FM-13) | read | supervised | addition: implied, a role that writes it reads it in the same scope |
 | coordinator | evaluation (FM-13) | create | grant | addition: a teacher's rating of a trainee in the grant (POST /api/evaluations) |
 | coordinator | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every campus uses (PUT /api/coordinator/evaluation-form); enforced: only a coordinator holding a system grant, a campus coordinator is refused 403 |
-| director | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every campus uses |
+| director | evaluation (FM-13) | update | system | addition: revising the one FM-13 form every campus uses (the Director portal's Final evaluation form) |
 | coordinator | deployment | update | grant | update and transfer |
 | coordinator | deployment | read | grant | addition: implied, a role that writes it reads it in the same scope |
 | student | company, department | read | own | own company |
@@ -68,6 +69,10 @@ all account ops = read, create, update.
 | admin | form template | create | system | upload, draft |
 | admin | form template | update | system | draft, publish after approval |
 | admin | form template | read | system | addition: implied, a role that writes it reads it in the same scope |
+| coordinator | OJT requirements | create | grant | addition: asked of the programs inside the grant (services/requirementScope.ts); every program only with a system grant, or while no system-scope account is active |
+| coordinator | OJT requirements | update | grant | addition: one asked only inside the grant; one asked of every program or beyond the grant needs a system grant (403), or the office fallback while no system-scope account is active |
+| director | OJT requirements | create | system | addition: the shared records' editor once a Director is active; a new requirement is asked of every program |
+| director | OJT requirements | update | system | addition: edits, retires and sets the deliverable of any requirement, every program's included |
 | coordinator | accounts | create | grant | students and supervisors |
 | director | accounts | create | system | coordinators and instructors |
 | admin | accounts | read | system | all account ops |
@@ -156,6 +161,9 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/coordinator/announcements` | announcement.read |  |
 | `POST /api/coordinator/announcements` | announcement.send |  |
 | `PUT /api/admin/notice` | announcement.send |  |
+| `POST /api/coordinator/requirements` | requirement.create |  |
+| `PUT /api/coordinator/requirements/:id` | requirement.update |  |
+| `PUT /api/coordinator/requirements/:id/deliverable` | requirement.update |  |
 | `GET /api/coordinator/audit` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
 | `POST /api/coordinator/supervisors` | account.create |  |

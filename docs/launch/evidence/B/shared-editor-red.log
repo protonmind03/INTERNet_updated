@@ -1,0 +1,338 @@
+RED: 184d90a + new tests only, 2026-12-07T06:18:51Z, TZ=UTC fresh DB
+✔ RULES is the design's matrix (B §5), and can() reads it (3.2021ms)
+✖ the shared records: the Director adds and changes requirements over every program; the administrator never (1.1589ms)
+✔ every ROUTE_PERMISSIONS key is a registered route (82.7754ms)
+✔ requirePermission refuses a role the matrix gives nothing, 403 (0.3728ms)
+✔ docs/launch/02-design/permission-matrix.md is what permissions.ts says (npm run docs:permissions) (2.6475ms)
+✔ cell student trainee.read (own) (1659.4922ms)
+✔ cell student trainee.update (own) (10.0043ms)
+✔ cell student attendance.create (own) (60.7205ms)
+✔ cell student attendance.read (own) (24.9641ms)
+✔ cell student attendance.approve (none) (2.1894ms)
+✔ cell student attendance.update (none) (0.1908ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell student journal.create (own) (22.5154ms)
+✔ cell student journal.read (own) (14.7656ms)
+✔ cell student journal.update (none) (2.2553ms)
+✔ cell student journal.approve (none) (1.662ms)
+✔ cell student evaluation.read (own) (8.7209ms)
+✔ cell student evaluation.create (own) (61.6426ms)
+✔ cell student evaluation.sign (none) (2.3098ms)
+✔ cell student evaluation.update (none) (1.6578ms)
+✔ cell student deployment.read (own) (11.731ms)
+✔ cell student deployment.create (none) (1.7844ms)
+✔ cell student deployment.update (none) (1.7331ms)
+✔ cell student company.read (own) (17.3808ms)
+✔ cell student company.update (none) (1.5323ms)
+✔ cell student company.create (none) (1.4808ms)
+✔ cell student supervisorProfile.read (own) (10.6904ms)
+✔ cell student supervisorProfile.update (none) (1.6322ms)
+✔ cell student supervisorProfile.verify (none) (2.5331ms)
+✔ cell student announcement.read (own) (4.5087ms)
+✔ cell student announcement.send (own) (19.3473ms)
+✔ cell student template.read (system) (0.117ms)
+ℹ can() only: form templates arrive with Plan A (/api/templates)
+✔ cell student template.acknowledge (none) (0.0859ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell student template.approve (none) (0.0683ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell student template.create (none) (0.0924ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell student template.update (none) (0.074ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell student audit.read (none) (2.2122ms)
+✔ cell student account.create (none) (2.7433ms)
+✔ cell student account.read (none) (1.1781ms)
+✔ cell student account.update (none) (1.4302ms)
+✔ cell supervisor trainee.read (supervised) (9.95ms)
+✔ cell supervisor trainee.update (none) (3.0815ms)
+✔ cell supervisor attendance.create (none) (4.2782ms)
+✔ cell supervisor attendance.read (supervised) (23.1422ms)
+✔ cell supervisor attendance.approve (supervised) (197.0359ms)
+✔ cell supervisor attendance.update (none) (0.199ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell supervisor journal.create (none) (1.6529ms)
+✔ cell supervisor journal.read (supervised) (11.241ms)
+✔ cell supervisor journal.update (supervised) (187.9177ms)
+✔ cell supervisor journal.approve (none) (1.5749ms)
+✔ cell supervisor evaluation.read (supervised) (8.4673ms)
+✔ cell supervisor evaluation.create (supervised) (44.257ms)
+✔ cell supervisor evaluation.sign (supervised) (61.9375ms)
+✔ cell supervisor evaluation.update (none) (2.4471ms)
+✔ cell supervisor deployment.read (supervised) (35.812ms)
+✔ cell supervisor deployment.create (none) (2.1106ms)
+✔ cell supervisor deployment.update (none) (2.6527ms)
+✔ cell supervisor company.read (own) (0.1592ms)
+ℹ can() only: the supervisor's own company profile arrives with migration 099 (B2)
+✔ cell supervisor company.update (own) (0.1197ms)
+ℹ can() only: the supervisor's own company profile arrives with migration 099 (B2)
+✔ cell supervisor company.create (none) (5.3583ms)
+✔ cell supervisor supervisorProfile.read (own) (23.6071ms)
+✔ cell supervisor supervisorProfile.update (own) (9.8214ms)
+✔ cell supervisor supervisorProfile.verify (none) (1.6401ms)
+✔ cell supervisor announcement.read (own) (4.8273ms)
+✔ cell supervisor announcement.send (supervised) (18.0615ms)
+✔ cell supervisor template.read (system) (0.1137ms)
+ℹ can() only: form templates arrive with Plan A (/api/templates)
+✔ cell supervisor template.acknowledge (none) (0.1352ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell supervisor template.approve (none) (0.105ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell supervisor template.create (none) (0.0729ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell supervisor template.update (none) (0.0736ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell supervisor audit.read (none) (1.817ms)
+✔ cell supervisor account.create (none) (2.874ms)
+✔ cell supervisor account.read (none) (1.2416ms)
+✔ cell supervisor account.update (none) (1.8089ms)
+✔ cell instructor trainee.read (section) (38.8934ms)
+✔ cell instructor trainee.update (none) (3.242ms)
+✔ cell instructor attendance.create (none) (1.3686ms)
+✔ cell instructor attendance.read (section) (13.5897ms)
+✔ cell instructor attendance.approve (none) (1.9672ms)
+✔ cell instructor attendance.update (none) (0.1501ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell instructor journal.create (none) (1.8466ms)
+✔ cell instructor journal.read (section) (10.4994ms)
+✔ cell instructor journal.update (none) (1.4013ms)
+✔ cell instructor journal.approve (section) (173.916ms)
+✔ cell instructor evaluation.read (section) (9.3062ms)
+✔ cell instructor evaluation.create (none) (6.2365ms)
+✔ cell instructor evaluation.sign (none) (2.3304ms)
+✔ cell instructor evaluation.update (none) (4.0112ms)
+✔ cell instructor deployment.read (section) (13.8536ms)
+✔ cell instructor deployment.create (none) (1.2675ms)
+✔ cell instructor deployment.update (none) (1.0842ms)
+✔ cell instructor company.read (section) (3.7112ms)
+✔ cell instructor company.update (none) (1.5776ms)
+✔ cell instructor company.create (none) (1.8571ms)
+✔ cell instructor supervisorProfile.read (section) (4.6229ms)
+✔ cell instructor supervisorProfile.update (none) (1.8547ms)
+✔ cell instructor supervisorProfile.verify (none) (1.2441ms)
+✔ cell instructor announcement.read (none) (2.7457ms)
+✔ cell instructor announcement.send (section) (47.8022ms)
+✔ cell instructor template.read (system) (0.1501ms)
+ℹ can() only: form templates arrive with Plan A (/api/templates)
+✔ cell instructor template.acknowledge (none) (0.093ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell instructor template.approve (none) (0.0811ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell instructor template.create (none) (0.0829ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell instructor template.update (none) (0.1224ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell instructor audit.read (none) (2.181ms)
+✔ cell instructor account.create (none) (2.4371ms)
+✔ cell instructor account.read (none) (0.8221ms)
+✔ cell instructor account.update (none) (1.0015ms)
+✔ cell coordinator trainee.read (grant) (48.5876ms)
+✔ cell coordinator trainee.update (grant) (30.8588ms)
+✔ cell coordinator attendance.create (none) (1.408ms)
+✔ cell coordinator attendance.read (grant) (18.9203ms)
+✔ cell coordinator attendance.approve (none) (0.1796ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell coordinator attendance.update (grant) (184.8734ms)
+✔ cell coordinator journal.create (none) (1.4975ms)
+✔ cell coordinator journal.read (grant) (9.7887ms)
+✔ cell coordinator journal.update (none) (1.4568ms)
+✔ cell coordinator journal.approve (none) (1.2562ms)
+✔ cell coordinator evaluation.read (grant) (6.7814ms)
+✔ cell coordinator evaluation.create (grant) (44.6676ms)
+✔ cell coordinator evaluation.sign (none) (2.1421ms)
+✔ cell coordinator evaluation.update (system) (269.0466ms)
+✔ cell coordinator deployment.read (grant) (9.978ms)
+✔ cell coordinator deployment.create (grant) (184.7831ms)
+✔ cell coordinator deployment.update (grant) (186.8821ms)
+✔ cell coordinator company.read (grant) (29.2707ms)
+✔ cell coordinator company.update (grant) (49.3441ms)
+✔ cell coordinator company.create (grant) (200.6017ms)
+✔ cell coordinator supervisorProfile.read (grant) (19.6498ms)
+✔ cell coordinator supervisorProfile.update (none) (2.3756ms)
+✔ cell coordinator supervisorProfile.verify (grant) (170.9567ms)
+✔ cell coordinator announcement.read (grant) (5.4668ms)
+✔ cell coordinator announcement.send (grant) (41.7484ms)
+✔ cell coordinator template.read (system) (0.1524ms)
+ℹ can() only: form templates arrive with Plan A (/api/templates)
+✔ cell coordinator template.acknowledge (grant) (0.0693ms)
+ℹ can() only: form templates arrive with Plan A (/api/templates/:code/versions/:v/acknowledge)
+✔ cell coordinator template.approve (none) (0.0916ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell coordinator template.create (none) (0.0915ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell coordinator template.update (none) (0.226ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell coordinator audit.read (grant) (24.7317ms)
+✔ cell coordinator account.create (grant) (349.1047ms)
+✔ cell coordinator account.read (none) (1.9669ms)
+✔ cell coordinator account.update (none) (1.576ms)
+✔ cell director trainee.read (system) (36.9102ms)
+✔ cell director trainee.update (none) (3.2142ms)
+✔ cell director attendance.create (none) (1.2842ms)
+✔ cell director attendance.read (system) (137.6933ms)
+✔ cell director attendance.approve (none) (2.2572ms)
+✔ cell director attendance.update (none) (0.1195ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell director journal.create (none) (1.3632ms)
+✔ cell director journal.read (system) (36.3448ms)
+✔ cell director journal.update (none) (2.4671ms)
+✔ cell director journal.approve (none) (2.0416ms)
+✔ cell director evaluation.read (system) (39.919ms)
+✔ cell director evaluation.create (none) (4.0234ms)
+✔ cell director evaluation.sign (none) (1.5807ms)
+✔ cell director evaluation.update (system) (37.8575ms)
+✔ cell director deployment.read (system) (36.1777ms)
+✔ cell director deployment.create (none) (1.9882ms)
+✔ cell director deployment.update (none) (1.6494ms)
+✔ cell director company.read (system) (38.3028ms)
+✔ cell director company.update (none) (2.2473ms)
+✔ cell director company.create (none) (1.6504ms)
+✔ cell director supervisorProfile.read (system) (39.7172ms)
+✔ cell director supervisorProfile.update (none) (2.1419ms)
+✔ cell director supervisorProfile.verify (none) (1.3353ms)
+✔ cell director announcement.read (none) (2.9864ms)
+✔ cell director announcement.send (system) (38.7684ms)
+✔ cell director template.read (system) (151.5184ms)
+✔ cell director template.acknowledge (none) (0.162ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell director template.approve (system) (35.5014ms)
+✔ cell director template.create (none) (0.2297ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell director template.update (none) (0.1129ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell director audit.read (system) (34.9435ms)
+✔ cell director account.create (system) (34.6698ms)
+✔ cell director account.read (none) (1.9584ms)
+✔ cell director account.update (none) (1.7076ms)
+✔ cell admin trainee.read (none) (4.4221ms)
+✔ cell admin trainee.update (none) (2.4397ms)
+✔ cell admin attendance.create (none) (1.1176ms)
+✔ cell admin attendance.read (none) (3.0237ms)
+✔ cell admin attendance.approve (none) (1.0626ms)
+✔ cell admin attendance.update (none) (0.117ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell admin journal.create (none) (1.5887ms)
+✔ cell admin journal.read (none) (3.5951ms)
+✔ cell admin journal.update (none) (1.253ms)
+✔ cell admin journal.approve (none) (1.2025ms)
+✔ cell admin evaluation.read (none) (7.3027ms)
+✔ cell admin evaluation.create (none) (4.7769ms)
+✔ cell admin evaluation.sign (none) (1.775ms)
+✔ cell admin evaluation.update (none) (1.4795ms)
+✔ cell admin deployment.read (none) (6.4909ms)
+✔ cell admin deployment.create (none) (1.2788ms)
+✔ cell admin deployment.update (none) (1.2763ms)
+✔ cell admin company.read (none) (2.5093ms)
+✔ cell admin company.update (none) (1.3605ms)
+✔ cell admin company.create (none) (1.3217ms)
+✔ cell admin supervisorProfile.read (none) (3.2646ms)
+✔ cell admin supervisorProfile.update (none) (0.9591ms)
+✔ cell admin supervisorProfile.verify (none) (1.0758ms)
+✔ cell admin announcement.read (none) (1.9771ms)
+✔ cell admin announcement.send (system) (148.5843ms)
+✔ cell admin template.read (system) (36.5563ms)
+✔ cell admin template.acknowledge (none) (0.2064ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell admin template.approve (none) (0.1181ms)
+ℹ no route does this (in this role's meaning) yet: nothing to refuse
+✔ cell admin template.create (system) (133.7417ms)
+✔ cell admin template.update (system) (30.7631ms)
+✔ cell admin audit.read (system) (31.4499ms)
+✔ cell admin account.create (system) (34.3239ms)
+✔ cell admin account.read (system) (131.4297ms)
+✔ cell admin account.update (system) (32.4813ms)
+✔ the failing cells are exactly KNOWN_GAPS (0.3544ms)
+✖ with an active Director, the Director adds a requirement asked of every program, edits it and retires it; the audit names the Director (388.476ms)
+✖ with an active Director, the Director changes a requirement asked of every program that a coordinator made (54.3104ms)
+✖ with an active Director, the Director revises the FM-13 form: saved under the Director's id, and the audit names the Director (56.1125ms)
+✔ with an active Director, a campus coordinator may not change the shared records (as before) (106.0788ms)
+✔ with no system-scope account active, the office coordinator still changes the shared records (as before) (73.9377ms)
+✔ the IT administrator never changes the shared records, even when active (163.3464ms)
+✔ an inactive Director changes nothing (56.5914ms)
+ℹ tests 217
+ℹ suites 0
+ℹ pass 213
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6710.7236
+
+✖ failing tests:
+
+test at test\permissions.test.cjs:1139:1
+✖ the shared records: the Director adds and changes requirements over every program; the administrator never (1.1589ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'none' !== 'system'
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\permissions.test.cjs:1142:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'none',
+    expected: 'system',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\shared-records.test.cjs:163:1
+✖ with an active Director, the Director adds a requirement asked of every program, edits it and retires it; the audit names the Director (388.476ms)
+  AssertionError [ERR_ASSERTION]: {"message":"coordinator access only."}
+  
+  403 !== 201
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\shared-records.test.cjs:175:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 403,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\shared-records.test.cjs:218:1
+✖ with an active Director, the Director changes a requirement asked of every program that a coordinator made (54.3104ms)
+  AssertionError [ERR_ASSERTION]: {"message":"coordinator access only."}
+  
+  403 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\shared-records.test.cjs:228:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 403,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\shared-records.test.cjs:240:1
+✖ with an active Director, the Director revises the FM-13 form: saved under the Director's id, and the audit names the Director (56.1125ms)
+  AssertionError [ERR_ASSERTION]: {"message":"student or supervisor or coordinator access only."}
+  
+  403 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\shared-records.test.cjs:246:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 403,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/345867555974/scratchpad/api-tests.log

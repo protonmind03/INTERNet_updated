@@ -24,6 +24,13 @@ import { Forbidden } from "../services/httpError";
 | update; "all account ops" = read/create/update; "account ops only" on a
 | supervisor profile = the account rows, not the profile.
 |
+| The shared records (the one FM-13 form; a requirement asked of every
+| program) are changed by staff covering every campus: the Director (a
+| system grant) or a system-scope coordinator; an office coordinator only
+| while neither is active (auth/scope.ts sharedRecordsScope). The
+| "requirement" rows are an addition to the design table: the OJT
+| requirements (ojt_requirements) and their deliverable settings.
+|
 | Additions to the design table (ruled, Plan B Task 3): reads implied by
 | writes (a role that writes a record reads it in the same scope); direct
 | messages a trainee or supervisor writes to their own supervisor, interns
@@ -57,6 +64,7 @@ export const RESOURCES = [
   "supervisorProfile",
   "announcement",
   "template",
+  "requirement",
   "audit",
   "account",
 ] as const;
@@ -110,7 +118,7 @@ export const RULES: readonly Rule[] = Object.freeze([
   { role: "coordinator", resource: "evaluation", action: "read", scope: "grant" },
   { role: "coordinator", resource: "evaluation", action: "create", scope: "grant", note: "addition: a teacher's rating of a trainee in the grant (POST /api/evaluations)" },
   { role: "coordinator", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every campus uses (PUT /api/coordinator/evaluation-form); enforced: only a coordinator holding a system grant, a campus coordinator is refused 403" },
-  { role: "director", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every campus uses" },
+  { role: "director", resource: "evaluation", action: "update", scope: "system", note: "addition: revising the one FM-13 form every campus uses (the Director portal's Final evaluation form)" },
   { role: "director", resource: "evaluation", action: "read", scope: "system" },
 
   // deployment
@@ -169,6 +177,36 @@ export const RULES: readonly Rule[] = Object.freeze([
   { role: "admin", resource: "template", action: "create", scope: "system", note: "upload, draft" },
   { role: "admin", resource: "template", action: "update", scope: "system", note: "draft, publish after approval" },
   { role: "admin", resource: "template", action: "read", scope: "system", note: WRITES_IMPLY_READ },
+
+  // OJT requirements (addition: not in the design table; ojt_requirements and their deliverable settings)
+  {
+    role: "coordinator",
+    resource: "requirement",
+    action: "create",
+    scope: "grant",
+    note: "addition: asked of the programs inside the grant (services/requirementScope.ts); every program only with a system grant, or while no system-scope account is active",
+  },
+  {
+    role: "coordinator",
+    resource: "requirement",
+    action: "update",
+    scope: "grant",
+    note: "addition: one asked only inside the grant; one asked of every program or beyond the grant needs a system grant (403), or the office fallback while no system-scope account is active",
+  },
+  {
+    role: "director",
+    resource: "requirement",
+    action: "create",
+    scope: "system",
+    note: "addition: the shared records' editor once a Director is active; a new requirement is asked of every program",
+  },
+  {
+    role: "director",
+    resource: "requirement",
+    action: "update",
+    scope: "system",
+    note: "addition: edits, retires and sets the deliverable of any requirement, every program's included",
+  },
 
   // audit log
   { role: "coordinator", resource: "audit", action: "read", scope: "grant" },
@@ -315,6 +353,11 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/coordinator/announcements": { resource: "announcement", action: "send" },
   "PUT /api/admin/notice": { resource: "announcement", action: "send" },
 
+  // OJT requirements: the coordinator inside the grant; the Director over every program (the shared records).
+  "POST /api/coordinator/requirements": { resource: "requirement", action: "create" },
+  "PUT /api/coordinator/requirements/:id": { resource: "requirement", action: "update" },
+  "PUT /api/coordinator/requirements/:id/deliverable": { resource: "requirement", action: "update" },
+
   // audit log
   "GET /api/coordinator/audit": { resource: "audit", action: "read" },
 
@@ -379,6 +422,7 @@ const RESOURCE_NAMES: Record<Resource, string> = {
   supervisorProfile: "supervisor profile",
   announcement: "announcement / message",
   template: "form template",
+  requirement: "OJT requirements",
   audit: "audit log",
   account: "accounts",
 };
@@ -419,7 +463,7 @@ export function permissionMatrixMarkdown(): string {
     "",
     "## Notes on rules",
     "",
-    "Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; a supervisor reads what is addressed to them; suspending or restoring a supervisor counts as supervisorProfile.verify. Rows marked \"addition\" below.",
+    "Additions to the design table (ruled in Plan B Task 3): reads implied by writes; direct messages from a trainee or supervisor to their own supervisor, interns or coordinator; a supervisor reads what is addressed to them; suspending or restoring a supervisor counts as supervisorProfile.verify; the OJT requirements (the Director edits those asked of every program, a shared record). Rows marked \"addition\" below.",
     "",
     "The design table's words map to actions as: note a journal = update; review a journal = approve; override attendance = update;",
     "transfer a deployment = update; upload/draft a template = create/update, publish after approval = update;",

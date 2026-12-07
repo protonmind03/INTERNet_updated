@@ -12,7 +12,7 @@ import { defaultTargets, requirementAccess, targetsInScope } from "../services/r
 |
 | What the rules mean is in services/deliverables.ts. Here:
 |
-|   the coordinator sets a requirement's due date or rule, its reviewer
+|   the coordinator (or the Director) sets a requirement's due date or rule, its reviewer
 |   and who it applies to (the name, description and order are still
 |   saved by the older requirement routes, untouched);
 |
@@ -21,20 +21,20 @@ import { defaultTargets, requirementAccess, targetsInScope } from "../services/r
 |
 */
 
-type Role = "student" | "supervisor" | "coordinator";
+type Role = "student" | "supervisor" | "coordinator" | "director";
 type Authed = express.Request & { auth?: { role: Role; id: string } };
 
 type Dependencies = {
   pool: Pool;
   requireRole: (roles: Role | Role[]) => express.RequestHandler;
-  requireCoordinator: express.RequestHandler;
 };
 
 export function registerDeliverableRoutes(app: express.Express, deps: Dependencies): void {
-  const { pool, requireRole, requireCoordinator } = deps;
+  const { pool, requireRole } = deps;
 
+  // The coordinators, and the Director (a system grant: every program; the shared records' editor).
   // scope: requirementAccess (services/requirementScope.ts) before the body: aimed only outside the grant 404, every program or beyond it 403 unless a system grant; the targets named must be inside the grant.
-  app.put("/api/coordinator/requirements/:id/deliverable", requireCoordinator, async (req, res) => {
+  app.put("/api/coordinator/requirements/:id/deliverable", requireRole(["coordinator", "director"]), async (req, res) => {
     try {
       // A requirement asked of every program is a shared record: an office coordinator may change it
       // while no system-scope account is active (auth/scope.ts sharedRecordsScope; final review I2).

@@ -10022,7 +10022,7 @@ async function getActiveRequirementNames(studentId?: string): Promise<string[]> 
   return result.rows.map((row) => row.name);
 }
 
-registerRequirementRoutes(app, { pool, requireRole, requireCoordinator, createNotification });
+registerRequirementRoutes(app, { pool, requireRole, createNotification });
 
 /*
 |--------------------------------------------------------------------------
@@ -10818,7 +10818,7 @@ registerInstitutionRoutes(app, { pool, requireCoordinator });
 registerPasskeyRoutes(app, { pool, requireRole });
 registerSupervisorDeskRoutes(app, { pool, requireRole, requireCoordinator, createNotification, notifyCoordinators });
 registerProgrammeRoutes(app, { pool, requireRole, requireCoordinator, createNotification });
-registerDeliverableRoutes(app, { pool, requireRole, requireCoordinator });
+registerDeliverableRoutes(app, { pool, requireRole });
 // Phase 1.2: the clearance board, the deployment gate's setting, and the student's own readiness.
 registerClearanceRoutes(app, { pool, requireRole, requireCoordinator, requireStaff, requireOffice, createNotification });
 // Phase 2.1: a company's point for the geofence, and the student's fence.
