@@ -46,8 +46,9 @@ function last() {
   return kept && kept.who === signedIn() ? kept : null;
 }
 
-function remember(notices: Notice[]) {
-  kept = { who: signedIn(), at: Date.now(), notices };
+/** Keeps a read as `who`'s: the sign-in noted before the read was sent. */
+function remember(who: string | null, notices: Notice[]) {
+  kept = { who, at: Date.now(), notices };
 }
 
 /** Drops one notice from what is kept, without counting as a fresh read. */
@@ -86,12 +87,16 @@ export default function TemplateNotice() {
 
   useEffect(() => {
     let live = true;
-    const read = () =>
+    const read = () => {
+      // Whose read this is, noted before it is sent: a sign-out and another sign-in on
+      // this tab while it is on its way must not get the previous person's notices.
+      const who = signedIn();
       void readNotices().then((next) => {
-        if (!next) return;
-        remember(next);
+        if (!next || signedIn() !== who) return;
+        remember(who, next);
         if (live) setNotices(next);
       });
+    };
     // Ten minutes after the last read, whichever page made it.
     const before = last();
     const wait = before ? Math.max(0, REFRESH_MS - (Date.now() - before.at)) : 0;

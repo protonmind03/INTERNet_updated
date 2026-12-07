@@ -1,0 +1,144 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+{"level":40,"time":1796676284556,"pid":20328,"hostname":"MSI","versionId":25,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused (2843.5207ms)
+✔ upload: the virus scan, when on, fails closed (12.7245ms)
+{"level":40,"time":1796676284765,"pid":20328,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ upload: the stored copy drops the local attachedTemplate link; its sha256 is the stored bytes' (153.5781ms)
+{"level":40,"time":1796676284809,"pid":20328,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676284847,"pid":20328,"hostname":"MSI","versionId":28,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ edit: text and field changes make a new draft and never change the version edited (79.0409ms)
+{"level":40,"time":1796676284878,"pid":20328,"hostname":"MSI","versionId":29,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ preview fills only fixture data and lists unknown sources (90.7251ms)
+{"level":40,"time":1796676284972,"pid":20328,"hostname":"MSI","versionId":30,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ uploader cannot approve (403) (49.0115ms)
+{"level":40,"time":1796676285016,"pid":20328,"hostname":"MSI","versionId":31,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ coordinator cannot approve (403) (22.8643ms)
+{"level":40,"time":1796676285042,"pid":20328,"hostname":"MSI","versionId":32,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ director approves with exact typed text (50.9719ms)
+{"level":40,"time":1796676285092,"pid":20328,"hostname":"MSI","versionId":33,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ wrong typed text → 400 (52.1756ms)
+{"level":40,"time":1796676285150,"pid":20328,"hostname":"MSI","versionId":34,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ admin approves only when no director is active and it is flagged (48.4ms)
+✔ approve refuses a version with no stored file (the seeder has not run) (20.4011ms)
+{"level":40,"time":1796676285211,"pid":20328,"hostname":"MSI","versionId":36,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285240,"pid":20328,"hostname":"MSI","versionId":37,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ publish archives the previous version (72.4445ms)
+{"level":40,"time":1796676285285,"pid":20328,"hostname":"MSI","versionId":38,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285319,"pid":20328,"hostname":"MSI","versionId":39,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285338,"pid":20328,"hostname":"MSI","versionId":40,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285433,"pid":20328,"hostname":"MSI","versionId":41,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ concurrent publish → one published, other 409 (203.8836ms)
+{"level":40,"time":1796676285487,"pid":20328,"hostname":"MSI","versionId":42,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285531,"pid":20328,"hostname":"MSI","versionId":43,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ effective date in the past publishes now (69.429ms)
+{"level":40,"time":1796676285556,"pid":20328,"hostname":"MSI","versionId":44,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285580,"pid":20328,"hostname":"MSI","versionId":45,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ scheduled version publishes when due (75.6771ms)
+{"level":40,"time":1796676285632,"pid":20328,"hostname":"MSI","versionId":46,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285663,"pid":20328,"hostname":"MSI","versionId":47,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ schedule: a date for a waiting version, and a new date (past: now) for an approved one (87.6136ms)
+{"level":40,"time":1796676285720,"pid":20328,"hostname":"MSI","versionId":48,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ reject: back to draft with a reason; it can be sent again (36.3214ms)
+{"level":40,"time":1796676285758,"pid":20328,"hostname":"MSI","versionId":49,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285792,"pid":20328,"hostname":"MSI","versionId":50,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ removed field in use blocks publish without mapping (139.2949ms)
+{"level":40,"time":1796676285903,"pid":20328,"hostname":"MSI","versionId":51,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285936,"pid":20328,"hostname":"MSI","versionId":52,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a guessed rename counts as removed: it blocks publish until a mapping confirms it (136.6774ms)
+{"level":40,"time":1796676286040,"pid":20328,"hostname":"MSI","versionId":53,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a tag the app cannot fill (raw XML) is refused at submit and at approval (28.3171ms)
+{"level":40,"time":1796676286058,"pid":20328,"hostname":"MSI","versionId":54,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286087,"pid":20328,"hostname":"MSI","versionId":55,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286114,"pid":20328,"hostname":"MSI","versionId":56,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a version sent before another was published must be sent again (409) (114.1212ms)
+{"level":40,"time":1796676286181,"pid":20328,"hostname":"MSI","versionId":57,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286206,"pid":20328,"hostname":"MSI","versionId":58,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ rollback re-publishes the previous version and is audited (97.2565ms)
+{"level":40,"time":1796676286272,"pid":20328,"hostname":"MSI","versionId":59,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286304,"pid":20328,"hostname":"MSI","versionId":60,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ every transition writes audit_log, in its own transaction (99.939ms)
+{"level":40,"time":1796676286379,"pid":20328,"hostname":"MSI","versionId":62,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a seeded version is never approved under the admin fallback: only the Director (I1) (39.6116ms)
+{"level":40,"time":1796676286413,"pid":20328,"hostname":"MSI","versionId":63,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286424,"pid":20328,"hostname":"MSI","versionId":64,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286477,"pid":20328,"hostname":"MSI","versionId":65,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ A uploads, B edits, A cannot approve: every maker of the unpublished chain is refused (I2) (95.4763ms)
+{"level":40,"time":1796676286513,"pid":20328,"hostname":"MSI","versionId":66,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286539,"pid":20328,"hostname":"MSI","versionId":67,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a blocked rollback gets through with mappings, and never uses the target's old ones (I3) (122.608ms)
+{"level":40,"time":1796676286632,"pid":20328,"hostname":"MSI","versionId":68,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ the fallback admin may not be an account the uploader made (I4) (40.5551ms)
+{"level":40,"time":1796676286669,"pid":20328,"hostname":"MSI","versionId":69,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ the fallback admin may not be an account made after the version was uploaded (I4) (20.7275ms)
+✔ a character reference that is not a character is a 400, not a 500 (M3) (1.454ms)
+{"level":40,"time":1796676287308,"pid":20328,"hostname":"MSI","versionId":70,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ an edit of the archived seed FM-10b, never approved, still needs the Director (N1) (637.9832ms)
+{"level":40,"time":1796676287330,"pid":20328,"hostname":"MSI","versionId":71,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676287342,"pid":20328,"hostname":"MSI","versionId":72,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ edited_from cannot change once a version has left draft (N6) (38.8859ms)
+{"level":40,"time":1796676287418,"pid":20328,"hostname":"MSI","versionId":73,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676287464,"pid":20328,"hostname":"MSI","versionId":74,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676287483,"pid":20328,"hostname":"MSI","versionId":75,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676287512,"pid":20328,"hostname":"MSI","versionId":76,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ history, diff and file: coordinators see what has been in force, for their campus only (203.1465ms)
+✔ the API: everyone signed in reads the library; only the admin uploads; a coordinator cannot approve (699.0632ms)
+{"level":40,"time":1796676288271,"pid":20328,"hostname":"MSI","versionId":77,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288296,"pid":20328,"hostname":"MSI","versionId":78,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288318,"pid":20328,"hostname":"MSI","versionId":79,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288361,"pid":20328,"hostname":"MSI","versionId":79,"code":"STALE","reason":"another version was published after it was approved","msg":"a scheduled form template version cannot be published; the job stops trying it"}
+✔ a scheduled version that can no longer go out is told once to its approver and the admins, and no longer tried (T4 M1) (108.2767ms)
+{"level":40,"time":1796676288380,"pid":20328,"hostname":"MSI","versionId":80,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288402,"pid":20328,"hostname":"MSI","versionId":81,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288424,"pid":20328,"hostname":"MSI","versionId":82,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288461,"pid":20328,"hostname":"MSI","versionId":82,"code":"STALE","reason":"another version was published after it was approved","msg":"a scheduled form template version cannot be published; the job stops trying it"}
+✔ the versions list shows a failed schedule and its reason, and a cleared one after it is sent back (T6 M8) (105.644ms)
+{"level":40,"time":1796676288488,"pid":20328,"hostname":"MSI","versionId":83,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288526,"pid":20328,"hostname":"MSI","versionId":84,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676288544,"pid":20328,"hostname":"MSI","versionId":84,"reason":"connection refused","msg":"a scheduled form template version was not published"}
+✔ a transient failure of the publish job is not marked failed: it is tried again next minute (T4 M1) (77.4822ms)
+✔ the API server schedules templates.publish_due every minute (143.4083ms)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+{"level":40,"time":1796676284698,"pid":25576,"hostname":"MSI","versionId":25,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676284826,"pid":25576,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ publish notifies exactly the in-scope coordinators and instructors (3109.7715ms)
+{"level":40,"time":1796676284896,"pid":25576,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676284944,"pid":25576,"hostname":"MSI","versionId":28,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ every publish path tells: a scheduled publish and a rollback (194.7428ms)
+{"level":40,"time":1796676285091,"pid":25576,"hostname":"MSI","versionId":29,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285123,"pid":25576,"hostname":"MSI","versionId":30,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a notice not yet sent when a newer version goes out is dropped, not sent late (91.7949ms)
+{"level":40,"time":1796676285185,"pid":25576,"hostname":"MSI","versionId":31,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285275,"pid":25576,"hostname":"MSI","versionId":32,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ acknowledge records once (108.9536ms)
+{"level":40,"time":1796676285292,"pid":25576,"hostname":"MSI","versionId":33,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ admin sees who has not acknowledged (66.5193ms)
+{"level":40,"time":1796676285368,"pid":25576,"hostname":"MSI","versionId":34,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ reminders go only to non-acknowledgers (260.7974ms)
+{"level":40,"time":1796676285618,"pid":25576,"hostname":"MSI","versionId":35,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285663,"pid":25576,"hostname":"MSI","versionId":36,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ no reminder once a newer version is in force (117.2035ms)
+{"level":40,"time":1796676285734,"pid":25576,"hostname":"MSI","versionId":37,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285790,"pid":25576,"hostname":"MSI","versionId":38,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a rollback is told to those who read the restored version before, and they acknowledge it again (181.445ms)
+{"level":40,"time":1796676285916,"pid":25576,"hostname":"MSI","versionId":39,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676285967,"pid":25576,"hostname":"MSI","versionId":40,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a rollback reminds someone who read the restored version only before it was withdrawn (160.6197ms)
+{"level":40,"time":1796676286077,"pid":25576,"hostname":"MSI","versionId":41,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ reminders go out only from 08:00 Manila time (71.9338ms)
+{"level":40,"time":1796676286148,"pid":25576,"hostname":"MSI","versionId":42,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ with email turned off the notice is still written in the app (44.9048ms)
+{"level":40,"time":1796676286192,"pid":25576,"hostname":"MSI","versionId":43,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ an account deactivated before the send is not told; its notice is cancelled (47.0105ms)
+{"level":40,"time":1796676286242,"pid":25576,"hostname":"MSI","versionId":44,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796676286282,"pid":25576,"hostname":"MSI","versionId":45,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ the admin's list does not show someone told only before a rollback, out of scope at it, as waiting (T6 N2) (121.4047ms)
+✔ the notify job is known, the routes are mapped, and an instructor may acknowledge (41.7688ms)
+ℹ tests 51
+ℹ suites 0
+ℹ pass 51
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64778.3198
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/265240602680/scratchpad/api-tests.log

@@ -346,9 +346,12 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
   const people = (
     await db.query<Person>(
       `WITH told AS (
-         SELECT TRIM(account_id) AS account_id, MIN(notified_at) FILTER (WHERE stage = 'published') AS told_at,
-                COUNT(*) FILTER (WHERE stage <> 'published' AND notified_at IS NOT NULL)::int AS reminders
-         FROM template_notices WHERE version_id = $1 AND account_kind = 'faculty' GROUP BY TRIM(account_id)
+         -- Told for the time in force now, the rule ACKNOWLEDGES counts by: someone told only
+         -- before a rollback, and out of scope at the rollback, is not waiting for anything.
+         SELECT TRIM(n.account_id) AS account_id, MIN(n.notified_at) FILTER (WHERE n.stage = 'published') AS told_at,
+                COUNT(*) FILTER (WHERE n.stage <> 'published' AND n.notified_at IS NOT NULL)::int AS reminders
+         FROM template_notices n JOIN form_template_versions v ON v.id = n.version_id AND n.published_at = v.published_at
+         WHERE n.version_id = $1 AND n.account_kind = 'faculty' GROUP BY TRIM(n.account_id)
        ), acks AS (
          -- Read since the version last went into force (a rollback is read again).
          SELECT TRIM(a.account_id) AS account_id, MAX(a.acknowledged_at) AS acknowledged_at
@@ -366,7 +369,9 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
   ).rows;
   const told = (
     await db.query<{ n: number }>(
-      `SELECT COUNT(DISTINCT TRIM(account_id))::int AS n FROM template_notices WHERE version_id = $1 AND account_kind = 'faculty' AND stage = 'published'`,
+      `SELECT COUNT(DISTINCT TRIM(n.account_id))::int AS n
+       FROM template_notices n JOIN form_template_versions v ON v.id = n.version_id AND n.published_at = v.published_at
+       WHERE n.version_id = $1 AND n.account_kind = 'faculty' AND n.stage = 'published'`,
       [row.id]
     )
   ).rows[0].n;
@@ -376,7 +381,7 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
     version: row.version,
     status: row.status,
     published_at: row.published_at,
-    /** How many faculty were (to be) told, over every time this version went into force. */
+    /** How many faculty were (to be) told for the time this version is (last was) in force. */
     told,
     acknowledged: done.length,
     waiting: people.filter((p) => p.acknowledged_at === null),

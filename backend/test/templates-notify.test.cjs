@@ -487,6 +487,27 @@ test("an account deactivated before the send is not told; its notice is cancelle
   }
 });
 
+test("the admin's list does not show someone told only before a rollback, out of scope at it, as waiting (T6 N2)", async () => {
+  const code = await publishedTemplate("AC");
+  await runJob();
+  assert.equal((await upload(code, formWithCompany(), "1.1")).status, 201);
+  await submitAndApprove(code, "1.1");
+  await runJob();
+  // T6-IN-AC loses the grant; v1.0 comes back into force without them.
+  await pool.query(`UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'test' WHERE account_id = 'T6-IN-AC'`);
+  try {
+    const rolled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { confirm_text: `ROLLBACK ${code} v1.0`, reason: "Back to the first one." });
+    assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
+    await runJob();
+    const list = await call(ADMIN, "GET", `/api/templates/${code}/versions/1.0/acknowledgements`);
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.deepEqual(list.body.waiting.map((w) => w.account_id).sort(), ["T6-CO-AC", "T6-CO-SYS"], "told for the time in force now");
+    assert.equal(list.body.told, 2);
+  } finally {
+    await pool.query(`UPDATE role_grants SET revoked_at = NULL, revoked_by = NULL WHERE account_id = 'T6-IN-AC'`);
+  }
+});
+
 // ---------------------------------------------------------------- wiring
 
 test("the notify job is known, the routes are mapped, and an instructor may acknowledge", async () => {

@@ -1269,7 +1269,40 @@ export async function listVersions(ctx: Ctx, code: string) {
       [template.id, staff]
     )
   ).rows;
-  return { template: { code: template.code, title: template.title, campus_id: template.campus_id }, versions: rows.map(versionView) };
+  if (!staff) return { template: { code: template.code, title: template.title, campus_id: template.campus_id }, versions: rows.map(versionView) };
+  // The last time the publish job gave up on each version's schedule (its audit row), for "cleared".
+  const lastFailure = new Map(
+    (
+      await db.query<{ entity_id: string; at: string; reason: string | null; code: string | null }>(
+        `SELECT DISTINCT ON (entity_id) entity_id, created_at AS at, details->>'reason' AS reason, details->>'code' AS code
+         FROM audit_log WHERE entity_type = 'form_template_version' AND action = 'template.schedule_failed' AND entity_id = ANY($1::text[])
+         ORDER BY entity_id, created_at DESC, id DESC`,
+        [rows.map((r) => String(r.id))]
+      )
+    ).rows.map((r) => [Number(r.entity_id), r])
+  );
+  return {
+    template: { code: template.code, title: template.title, campus_id: template.campus_id },
+    versions: rows.map((row) => ({ ...versionView(row), schedule: scheduleState(row, lastFailure.get(row.id) ?? null) })),
+  };
+}
+
+export type ScheduleState = {
+  /** scheduled: approved for a later time; failed: the job gave up (only a person can cure it); cleared: it had failed, then was sent back or given a new date. */
+  state: "scheduled" | "failed" | "cleared" | null;
+  effective_at: string | null;
+  failed_at: string | null;
+  reason: string | null;
+};
+
+/** A version's schedule as the template screen shows it (Task 9; T6 M8). */
+function scheduleState(row: VersionRow, lastFailure: { at: string; reason: string | null } | null): ScheduleState {
+  if (row.schedule_failed_at) return { state: "failed", effective_at: row.effective_at, failed_at: row.schedule_failed_at, reason: row.schedule_failure };
+  if (row.status === "pending_approval" && row.approved_at !== null) return { state: "scheduled", effective_at: row.effective_at, failed_at: null, reason: null };
+  if (lastFailure && row.status !== "published" && row.status !== "archived" && row.status !== "purged") {
+    return { state: "cleared", effective_at: row.effective_at, failed_at: lastFailure.at, reason: lastFailure.reason };
+  }
+  return { state: null, effective_at: row.effective_at, failed_at: null, reason: null };
 }
 
 /** A version's .docx: the admin and the Director any stored version; others the published and archived ones of a template their campus covers. */

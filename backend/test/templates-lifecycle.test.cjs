@@ -1017,6 +1017,35 @@ test("a scheduled version that can no longer go out is told once to its approver
   assert.equal(back.schedule_failure, null);
 });
 
+test("the versions list shows a failed schedule and its reason, and a cleared one after it is sent back (T6 M8)", async () => {
+  const code = await publishedTemplate();
+  const a = await pendingEdit(code, "1.0", [{ find: "Date: ", replace: "On: " }]);
+  const b = await pendingEdit(code, "1.0", [{ find: "Date: ", replace: "At: " }]);
+  const later = new Date(Date.now() + 3600e3).toISOString();
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${b}/approve`, { confirm_text: publishText(code, b), reason: REASON, effective_at: later })).status, 200);
+  const scheduleOf = async (as = ADMIN_1) => {
+    const list = await call(as, "GET", `/api/templates/${code}/versions`);
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    return list.body.versions.find((v) => v.version === b).schedule;
+  };
+  assert.equal((await scheduleOf()).state, "scheduled");
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${a}/approve`, { confirm_text: publishText(code, a), reason: REASON })).status, 200);
+  await pool.query(`UPDATE form_template_versions SET effective_at = NOW() - interval '1 second' WHERE id = $1`, [(await versionRow(code, b)).id]);
+  await publishDue(pool, { tell: async () => {} });
+
+  const failed = await scheduleOf();
+  assert.equal(failed.state, "failed");
+  assert.match(failed.reason, /another version/i);
+  assert.ok(failed.failed_at);
+  assert.equal((await scheduleOf(DIRECTOR)).state, "failed", "the Director sees it too");
+
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${b}/reject`, { reason: "Another version went out first." })).status, 200);
+  const cleared = await scheduleOf();
+  assert.equal(cleared.state, "cleared");
+  assert.match(cleared.reason, /another version/i, "why it had failed");
+  assert.ok(cleared.failed_at);
+});
+
 test("a transient failure of the publish job is not marked failed: it is tried again next minute (T4 M1)", async () => {
   const code = await publishedTemplate();
   const v = await pendingEdit(code);
