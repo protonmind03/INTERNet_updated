@@ -58,6 +58,8 @@ const PAGES: [string, string][] = [
   ["/director/programs", "Programs"],
   ["/director/coordinators", "Coordinators"],
   ["/director/rules", "Rules"],
+  ["/director/requirements", "Requirements"],
+  ["/director/evaluation-form", "Evaluation form"],
   ["/director/reports", "Reports"],
   ["/director/notifications", "Notifications"],
   ["/director/profile", "Profile"],
