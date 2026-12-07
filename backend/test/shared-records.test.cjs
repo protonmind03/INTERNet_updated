@@ -327,6 +327,37 @@ test("the IT administrator never changes the shared records, even when active", 
   }
 });
 
+test("an active Director whose system grant is revoked is refused on every write route and cannot edit the form", async () => {
+  const w = await world();
+  const app = await isolated();
+  try {
+    await app.directorActive(w.director.id);
+    await app.db.query(
+      `UPDATE role_grants SET revoked_at = NOW(), revoked_by = 'shared-records.test (rolled back)' WHERE account_kind = 'director' AND account_id = $1 AND revoked_at IS NULL`,
+      [w.director.id]
+    );
+    const everyone = (await app.db.query(
+      `INSERT INTO ojt_requirements (name, sort_order, is_active, applies_to) VALUES ($1, 977, FALSE, '{}'::jsonb) RETURNING id`,
+      [`${P}Grantless Director`]
+    )).rows[0];
+    // No grant is the empty scope: nothing to ask a new requirement of (403), no requirement found (404), no form edit (403).
+    const added = await app.call(w.director, "POST", "/api/coordinator/requirements", { name: `${P}By a grantless Director`, sort_order: 977 });
+    assert.equal(added.status, 403, JSON.stringify(added.body));
+    const edited = await app.call(w.director, "PUT", `/api/coordinator/requirements/${everyone.id}`, { name: `${P}Taken`, sort_order: 977 });
+    assert.equal(edited.status, 404, JSON.stringify(edited.body));
+    const deliverable = await app.call(w.director, "PUT", `/api/coordinator/requirements/${everyone.id}/deliverable`, {});
+    assert.equal(deliverable.status, 404, JSON.stringify(deliverable.body));
+    assert.equal((await app.call(w.director, "GET", "/api/evaluation-form")).body.can_edit, false);
+    const form = await app.call(w.director, "PUT", "/api/coordinator/evaluation-form", await formBody(app, w.campus));
+    assert.equal(form.status, 403, JSON.stringify(form.body));
+    assert.equal(form.body.code, "FORM_IS_SHARED");
+    assert.match(form.body.message, /IT administrator/);
+    assert.doesNotMatch(form.body.message, /OJT Director/);
+  } finally {
+    await app.close();
+  }
+});
+
 test("an inactive Director changes nothing", async () => {
   const w = await world();
   const app = await isolated();

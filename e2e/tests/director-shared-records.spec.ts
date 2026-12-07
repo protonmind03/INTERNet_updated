@@ -13,8 +13,9 @@ import { expectAccessible } from "./helpers";
 | so the Director has a page for each. A Director is made for the run with
 | the backend's script and deactivated at the end (an active Director takes
 | the office's powers from the coordinators, which other journeys use), as
-| director-portal.spec.ts does. The requirement it adds is retired again,
-| so no student's checklist changes; the form is opened, not saved.
+| director-portal.spec.ts does. The requirement it adds is retired during
+| the run and then deleted at the end, with the notifications it caused, so
+| nothing is left behind; the form is opened, not saved.
 |
 */
 
@@ -39,8 +40,29 @@ test.beforeAll(() => {
   expect(password, "the script prints a temporary password").not.toBe("");
 });
 
+// Removes the requirement this run made (its stamp is in every name it had) and the notifications it caused.
+const removeRequirement = () =>
+  execFileSync(
+    process.execPath,
+    [
+      "-e",
+      `const { Pool } = require("pg");
+       const pool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL });
+       const like = "%" + process.argv[1] + "%";
+       pool.query("DELETE FROM notifications WHERE message LIKE $1", [like])
+         .then(() => pool.query("DELETE FROM ojt_requirements WHERE name LIKE $1", [like]))
+         .then(() => pool.end());`,
+      requirement,
+    ],
+    { cwd: backend, env: process.env, encoding: "utf8" }
+  );
+
 test.afterAll(() => {
-  script("--email", email, "--deactivate");
+  try {
+    removeRequirement();
+  } finally {
+    script("--email", email, "--deactivate");
+  }
 });
 
 async function signInAsDirector(page: Page) {

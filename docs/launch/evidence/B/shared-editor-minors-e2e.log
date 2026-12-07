@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+◇ injected env (0) from .env
+  ok 1 [journeys] › tests\director-shared-records.spec.ts:77:5 › the Director opens Requirements from the menu, adds one for every program, renames it and retires it (9.9s)
+◇ injected env (0) from .env
+  ok 2 [journeys] › tests\director-shared-records.spec.ts:112:5 › the Director opens the FM-13 form from the menu and its editor (3.5s)
+
+  2 passed (18.1s)
+::notice title=🎭 Playwright Run Summary::  2 passed (18.1s)

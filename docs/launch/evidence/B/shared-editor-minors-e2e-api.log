@@ -1,0 +1,7 @@
+◇ injected env (0) from .env
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DATABASE_PUBLIC_URL exists: true
+Durable file storage is not configured; uploaded files currently use local disk.
+Backend running on port 5000
+Server timezone: Asia/Manila
+{"level":30,"time":1796634522916,"pid":15588,"hostname":"MSI","msg":"job queue started"}

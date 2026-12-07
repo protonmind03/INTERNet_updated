@@ -69,9 +69,11 @@ export function registerEvaluationFormRoutes(app: express.Express, deps: Depende
   app.put("/api/coordinator/evaluation-form", requireStaff, async (req, res) => {
     try {
       if (!seesEveryone(await sharedRecordsScope(pool, currentScope()))) {
+        // A Director who lands here has lost their system grant: the OJT Director cannot be the one to ask.
+        const ask = (req as Authed).auth?.role === "director" ? "Ask the IT administrator to check your access." : "Ask the OJT Director to change it.";
         return res.status(403).json({
           code: "FORM_IS_SHARED",
-          message: "The final evaluation form is shared by every campus. Ask the OJT Director to change it.",
+          message: `The final evaluation form is shared by every campus. ${ask}`,
         });
       }
       const input = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
