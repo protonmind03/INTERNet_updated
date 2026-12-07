@@ -1,0 +1,14 @@
+== tsc -b
+rc=0
+== eslint TemplateNotice.tsx
+rc=0
+== npm run build
+  - plugin vite-plugin-pwa:build closeBundle (100%, 5.4s, 1 call)
+Additional callback time came from the callbacks below and from callbacks under 1s.
+3 callbacks are listed without a time. Their calls overlapped, so the time inside one call includes work from other calls. To find their cost, profile the build with `node --cpu-prof`:
+  - plugin vite:css transform (8 calls)
+  - plugin vite:build-html transform (5 calls)
+  - plugin @tailwindcss/vite:generate:build transform (8 calls)
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m
+rc=0

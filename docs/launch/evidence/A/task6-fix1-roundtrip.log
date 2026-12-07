@@ -1,0 +1,21 @@
+== migrate (fresh)
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+== rollback --to 093
+Rolling back 095_role_grants.sql...
+Rolled back 095_role_grants.sql.
+Rolling back 094_campuses.sql...
+Rolled back 094_campuses.sql.
+t
+== migrate again
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+== acknowledgements key
+UNIQUE (version_id, published_at, account_kind, account_id)
+== diff (only pg_dump \restrict tokens expected)
+5c5
+---
+8403c8403
+---

@@ -1,0 +1,106 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+{"level":40,"time":1796674969072,"pid":26996,"hostname":"MSI","versionId":25,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674969179,"pid":26996,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ publish notifies exactly the in-scope coordinators and instructors (2546.4138ms)
+{"level":40,"time":1796674969238,"pid":26996,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674969279,"pid":26996,"hostname":"MSI","versionId":28,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ every publish path tells: a scheduled publish and a rollback (160.6465ms)
+{"level":40,"time":1796674969398,"pid":26996,"hostname":"MSI","versionId":29,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674969427,"pid":26996,"hostname":"MSI","versionId":30,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ a notice not yet sent when a newer version goes out is dropped, not sent late (80.9345ms)
+{"level":40,"time":1796674969488,"pid":26996,"hostname":"MSI","versionId":31,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674969556,"pid":26996,"hostname":"MSI","versionId":32,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ acknowledge records once (91.7112ms)
+{"level":40,"time":1796674969573,"pid":26996,"hostname":"MSI","versionId":33,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ admin sees who has not acknowledged (64.6059ms)
+{"level":40,"time":1796674969635,"pid":26996,"hostname":"MSI","versionId":34,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ reminders go only to non-acknowledgers (197.6088ms)
+{"level":40,"time":1796674969832,"pid":26996,"hostname":"MSI","versionId":35,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674969875,"pid":26996,"hostname":"MSI","versionId":36,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ no reminder once a newer version is in force (102.7541ms)
+{"level":40,"time":1796674969935,"pid":26996,"hostname":"MSI","versionId":37,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674969981,"pid":26996,"hostname":"MSI","versionId":38,"msg":"form template not backed up: no template backup store or key is configured"}
+✖ a rollback is told to those who read the restored version before, and they acknowledge it again (120.1203ms)
+{"level":40,"time":1796674970057,"pid":26996,"hostname":"MSI","versionId":39,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796674970092,"pid":26996,"hostname":"MSI","versionId":40,"msg":"form template not backed up: no template backup store or key is configured"}
+✖ a rollback reminds someone who read the restored version only before it was withdrawn (125.847ms)
+{"level":40,"time":1796674970183,"pid":26996,"hostname":"MSI","versionId":41,"msg":"form template not backed up: no template backup store or key is configured"}
+✖ reminders go out only from 08:00 Manila time (56.9189ms)
+{"level":40,"time":1796674970240,"pid":26996,"hostname":"MSI","versionId":42,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ with email turned off the notice is still written in the app (36.7637ms)
+{"level":40,"time":1796674970274,"pid":26996,"hostname":"MSI","versionId":43,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ an account deactivated before the send is not told; its notice is cancelled (41.2813ms)
+✔ the notify job is known, the routes are mapped, and an instructor may acknowledge (41.2238ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 10
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6747.045
+
+✖ failing tests:
+
+test at test\templates-notify.test.cjs:401:1
+✖ a rollback is told to those who read the restored version before, and they acknowledge it again (120.1203ms)
+  AssertionError [ERR_ASSERTION]: told, also the one who had read v1.0 before it was withdrawn
+  + actual - expected
+  
+    [
+  -   'T6-CO-AC',
+      'T6-CO-SYS',
+      'T6-IN-AC'
+    ]
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:416:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'T6-CO-SYS', 'T6-IN-AC' ],
+    expected: [ 'T6-CO-AC', 'T6-CO-SYS', 'T6-IN-AC' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:438:1
+✖ a rollback reminds someone who read the restored version only before it was withdrawn (125.847ms)
+  AssertionError [ERR_ASSERTION]: an acknowledgement from before the rollback does not count
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:448:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:451:1
+✖ reminders go out only from 08:00 Manila time (56.9189ms)
+  AssertionError [ERR_ASSERTION]: not at midnight
+  + actual - expected
+  
+  + [
+  +   'T6-CO-AC',
+  +   'T6-CO-SYS',
+  +   'T6-IN-AC'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:455:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'T6-CO-AC', 'T6-CO-SYS', 'T6-IN-AC' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/265240602680/scratchpad/api-tests.log

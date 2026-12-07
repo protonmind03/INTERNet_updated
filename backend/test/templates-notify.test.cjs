@@ -207,10 +207,17 @@ async function publishedTemplate(campusCode, summary = "First version of the for
 const versionId = async (code, version) =>
   (await pool.query(`SELECT v.id FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id WHERE t.code = $1 AND v.version = $2`, [code, version])).rows[0].id;
 
-/** The job, with a recorder for the in-app notification and the email. */
+/** The moment a Manila date and time names. */
+const manila = (day, time) => new Date(`${day}T${time}:00+08:00`);
+
+/**
+ * The job, with a recorder for the in-app notification and the email. A named day
+ * (`today`) runs at 10:00 Manila that day unless `now` says otherwise.
+ */
 async function runJob(options = {}) {
   const told = [];
   const emailed = [];
+  if (options.today && !options.now) options = { ...options, now: manila(options.today, "10:00") };
   const result = await sendTemplateNotices(pool, {
     tell: async (to, note) => {
       told.push({ to, note });
@@ -389,6 +396,95 @@ test("no reminder once a newer version is in force", async () => {
   // v1.1 went out the same day, so its own reminders are due too; v1.0's never are.
   assert.ok(!told.some((t) => t.note.title.includes(`${code} v1.0`)), JSON.stringify(told.map((t) => t.note.title)));
   assert.ok(told.some((t) => t.note.title.includes(`${code} v1.1`)), "the version in force is reminded");
+});
+
+test("a rollback is told to those who read the restored version before, and they acknowledge it again", async () => {
+  const code = await publishedTemplate("AC");
+  await runJob();
+  const ack = (as) => call(as, "POST", `/api/templates/${code}/versions/1.0/acknowledge`, {});
+  assert.equal((await ack("coordinator|T6-CO-AC")).status, 201, "read v1.0 the first time");
+  assert.equal((await upload(code, formWithCompany(), "1.1", "Added the company name")).status, 201);
+  await submitAndApprove(code, "1.1");
+  assert.deepEqual(toldIds((await runJob()).told, code), ["T6-CO-AC", "T6-CO-SYS", "T6-IN-AC"]);
+
+  const rolled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, {
+    confirm_text: `ROLLBACK ${code} v1.0`,
+    reason: "The company line confused trainees.",
+  });
+  assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
+  const back = await runJob();
+  assert.deepEqual(toldIds(back.told, code), ["T6-CO-AC", "T6-CO-SYS", "T6-IN-AC"], "told, also the one who had read v1.0 before it was withdrawn");
+  const mine = await call("coordinator|T6-CO-AC", "GET", `/api/templates/notices`);
+  assert.ok(mine.body.notices.some((n) => n.code === code && n.version === "1.0"), "the banner asks again");
+
+  const again = await ack("coordinator|T6-CO-AC");
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.equal(again.body.already, false, "a new acknowledgement for the new time in force");
+  assert.equal((await ack("coordinator|T6-CO-AC")).body.already, true, "and once only");
+  const rows = (await pool.query(`SELECT account_id FROM template_acknowledgements WHERE version_id = $1 ORDER BY acknowledged_at`, [await versionId(code, "1.0")])).rows;
+  assert.deepEqual(rows.map((r) => r.account_id), ["T6-CO-AC", "T6-CO-AC"], "both kept");
+  assert.deepEqual((await call("coordinator|T6-CO-AC", "GET", `/api/templates/notices`)).body.notices.filter((n) => n.code === code), []);
+
+  // The admin's list counts acknowledgements of the time in force now.
+  const list = await call(ADMIN, "GET", `/api/templates/${code}/versions/1.0/acknowledgements`);
+  assert.deepEqual(list.body.done.map((d) => d.account_id), ["T6-CO-AC"]);
+  assert.deepEqual(list.body.waiting.map((w) => w.account_id).sort(), ["T6-CO-SYS", "T6-IN-AC"]);
+
+  // Reminders after the rollback: the same rule, so only those who have not read it since.
+  const day3 = await runJob({ today: await dayAfterPublish(code, "1.0", 3) });
+  assert.deepEqual(toldIds(day3.told, code), ["T6-CO-SYS", "T6-IN-AC"]);
+});
+
+test("a rollback reminds someone who read the restored version only before it was withdrawn", async () => {
+  const code = await publishedTemplate("AC");
+  await runJob();
+  assert.equal((await call("coordinator|T6-CO-AC", "POST", `/api/templates/${code}/versions/1.0/acknowledge`, {})).status, 201);
+  assert.equal((await upload(code, formWithCompany(), "1.1")).status, 201);
+  await submitAndApprove(code, "1.1");
+  const rolled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { confirm_text: `ROLLBACK ${code} v1.0`, reason: "Back to the first one." });
+  assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
+  await runJob();
+  const day3 = await runJob({ today: await dayAfterPublish(code, "1.0", 3) });
+  assert.ok(toldIds(day3.told, code).includes("T6-CO-AC"), "an acknowledgement from before the rollback does not count");
+});
+
+test("reminders go out only from 08:00 Manila time", async () => {
+  const code = await publishedTemplate("AC");
+  await runJob();
+  const day3 = await dayAfterPublish(code, "1.0", 3);
+  assert.deepEqual(toldIds((await runJob({ today: day3, now: manila(day3, "00:02") })).told, code), [], "not at midnight");
+  assert.deepEqual(toldIds((await runJob({ today: day3, now: manila(day3, "07:59") })).told, code), [], "not before eight");
+  assert.deepEqual(toldIds((await runJob({ today: day3, now: manila(day3, "08:00") })).told, code), ["T6-CO-AC", "T6-CO-SYS", "T6-IN-AC"], "from eight");
+});
+
+test("with email turned off the notice is still written in the app", async () => {
+  const code = await publishedTemplate("AC");
+  const { told, emailed, result } = await runJob({ email: null });
+  assert.deepEqual(toldIds(told, code), ["T6-CO-AC", "T6-CO-SYS", "T6-IN-AC"]);
+  assert.deepEqual(emailed, []);
+  assert.equal(result.emailed, 0);
+  const rows = (await pool.query(`SELECT notified_at, emailed_at FROM template_notices WHERE version_id = $1`, [await versionId(code, "1.0")])).rows;
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((r) => r.notified_at && r.emailed_at === null), JSON.stringify(rows));
+});
+
+test("an account deactivated before the send is not told; its notice is cancelled", async () => {
+  const code = await publishedTemplate("AC");
+  await pool.query(`UPDATE coordinators SET is_active = FALSE WHERE coordinator_id = 'T6-CO-AC'`);
+  try {
+    const { told } = await runJob();
+    assert.deepEqual(toldIds(told, code), ["T6-CO-SYS", "T6-IN-AC"]);
+    const row = (
+      await pool.query(`SELECT notified_at, cancelled_at, cancel_reason FROM template_notices WHERE version_id = $1 AND account_id = 'T6-CO-AC'`, [
+        await versionId(code, "1.0"),
+      ])
+    ).rows[0];
+    assert.equal(row.notified_at, null);
+    assert.ok(row.cancelled_at);
+    assert.equal(row.cancel_reason, "inactive");
+  } finally {
+    await pool.query(`UPDATE coordinators SET is_active = TRUE WHERE coordinator_id = 'T6-CO-AC'`);
+  }
 });
 
 // ---------------------------------------------------------------- wiring

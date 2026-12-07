@@ -155,13 +155,17 @@ CREATE TABLE IF NOT EXISTS form_field_mappings (
   UNIQUE (version_id, from_field)
 );
 
+-- "I have read this", once per time a version is in force: published_at names that
+-- time (a rollback is a new one, read again). An acknowledgement counts for a notice
+-- only when acknowledged_at >= the notice's published_at.
 CREATE TABLE IF NOT EXISTS template_acknowledgements (
   id               SERIAL PRIMARY KEY,
   version_id       INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE CASCADE,
+  published_at     TIMESTAMPTZ NOT NULL,
   account_kind     TEXT NOT NULL,
   account_id       VARCHAR(50) NOT NULL,
   acknowledged_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  UNIQUE (version_id, account_kind, account_id)
+  UNIQUE (version_id, published_at, account_kind, account_id)
 );
 
 -- Who is told that a version went into force, and the reminders (Task 6; design A §8).

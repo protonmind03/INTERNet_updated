@@ -1,5 +1,5 @@
 import { logger } from "../services/logger";
-import { phSql, phToday } from "../services/phTime";
+import { phClock, phSql } from "../services/phTime";
 import { facultyAudience, facultySees, sees, visibleCampuses } from "./audience";
 import { audit, findVersion, inTransaction, manilaWhen, refuse, requireReviewer, type Ctx, type Db, type Tell, type Tx } from "./lifecycle";
 
@@ -27,8 +27,11 @@ export { facultyAudience };
 |                         newer version is in force, they acknowledged, the
 |                         account was deactivated) is cancelled, never sent late.
 |   acknowledge           "I have read this": the faculty member, for themself,
-|                         for the version in force of a template they see. Once:
-|                         the first time stands; audited.
+|                         for the version in force of a template they see. Once
+|                         per time in force: the first time stands; audited. A
+|                         rollback puts a version in force again, so it is read
+|                         again: an acknowledgement counts for a notice only when
+|                         acknowledged_at >= the notice's published_at.
 |   acknowledgements      who was told and who has not acknowledged (the IT
 |                         Administrator and the Director).
 |   myNotices             the versions a faculty member was told about and has
@@ -49,7 +52,9 @@ export type NoticeDeps = {
   tell: Tell;
   /** Absent (email not set up on this server): in the app only. */
   email?: Emailer | null;
-  /** The Manila date the reminders are worked out for (default today; tests name a day). */
+  /** The time now (default the clock; tests name one). Reminders start only from REMIND_FROM Manila time. */
+  now?: Date;
+  /** The Manila date the reminders are worked out for (default the date of `now`; tests name a day). */
   today?: string;
   /** At most this many rows sent in one run (default 500); the rest wait for the next. */
   limit?: number;
@@ -61,6 +66,11 @@ type Stage = "published" | "reminder_3" | "reminder_7";
 const MAX_ATTEMPTS = 5;
 /** Reminders are not started for a version in force longer than this (the job was down): told late is still told, but not weeks late. */
 const REMINDER_WINDOW_DAYS = 14;
+/** Reminders (push and email too) are not sent at night: from this Manila time on. */
+const REMIND_FROM = "08:00";
+
+/** SQL: `a` (template_acknowledgements) acknowledges notice `n` for that time in force. */
+const ACKNOWLEDGES = `a.version_id = n.version_id AND a.account_kind = n.account_kind AND TRIM(a.account_id) = TRIM(n.account_id) AND a.acknowledged_at >= n.published_at`;
 
 type Query = Pick<Tx, "query">;
 
@@ -101,8 +111,7 @@ async function planReminders(db: Query, today: string): Promise<number> {
         `SELECT n.account_id FROM template_notices n
          JOIN form_template_versions v ON v.id = n.version_id AND v.published_at = n.published_at
          WHERE n.version_id = $1 AND n.stage = 'published'
-           AND NOT EXISTS (SELECT 1 FROM template_acknowledgements a
-                            WHERE a.version_id = n.version_id AND a.account_kind = n.account_kind AND TRIM(a.account_id) = TRIM(n.account_id))
+           AND NOT EXISTS (SELECT 1 FROM template_acknowledgements a WHERE ${ACKNOWLEDGES})
            AND NOT EXISTS (SELECT 1 FROM template_notices r
                             WHERE r.version_id = n.version_id AND r.published_at = n.published_at
                               AND r.account_kind = n.account_kind AND r.account_id = n.account_id AND r.stage = $2)`,
@@ -144,8 +153,7 @@ async function noLongerApplies(db: Query, notice: NoticeRow): Promise<string | n
     await db.query<{ in_force: boolean; active: boolean | null; acknowledged: boolean; later_reminder: boolean }>(
       `SELECT (v.status = 'published' AND v.published_at = n.published_at) AS in_force,
               (SELECT c.is_active FROM coordinators c WHERE TRIM(c.coordinator_id) = TRIM(n.account_id)) AS active,
-              EXISTS (SELECT 1 FROM template_acknowledgements a
-                       WHERE a.version_id = v.id AND a.account_kind = n.account_kind AND TRIM(a.account_id) = TRIM(n.account_id)) AS acknowledged,
+              EXISTS (SELECT 1 FROM template_acknowledgements a WHERE ${ACKNOWLEDGES}) AS acknowledged,
               EXISTS (SELECT 1 FROM template_notices r
                        WHERE r.version_id = n.version_id AND r.published_at = n.published_at AND r.account_kind = n.account_kind
                          AND r.account_id = n.account_id AND r.stage = 'reminder_7') AS later_reminder
@@ -209,7 +217,8 @@ async function noticeText(db: Query, notice: NoticeRow): Promise<{ title: string
 /** The job templates.notify. */
 export async function sendTemplateNotices(db: Db, deps: NoticeDeps): Promise<NoticeRun> {
   const run: NoticeRun = { planned: 0, sent: 0, emailed: 0, cancelled: 0, failed: 0 };
-  run.planned = await planReminders(db, deps.today ?? phToday());
+  const clock = phClock(deps.now ?? new Date());
+  if (clock.time >= REMIND_FROM) run.planned = await planReminders(db, deps.today ?? clock.date);
   const failedNow: number[] = [];
   const limit = deps.limit ?? 500;
   for (let taken = 0; taken < limit; taken += 1) {
@@ -280,7 +289,10 @@ function requireFaculty(ctx: Ctx): void {
   if (ctx.actor.role !== "coordinator") throw refuse(403, "FORBIDDEN", "Coordinators and instructors acknowledge new form versions.");
 }
 
-/** "I have read this", for the version in force of a template the faculty member sees. Once; the first time stands. */
+/**
+ * "I have read this", for the version in force of a template the faculty member sees.
+ * Once per time in force (the first time stands); after a rollback, once more.
+ */
 export async function acknowledge(ctx: Ctx, code: string, version: string): Promise<{ acknowledged_at: string; already: boolean }> {
   requireFaculty(ctx);
   const db = ctx.db as unknown as Tx;
@@ -290,20 +302,27 @@ export async function acknowledge(ctx: Ctx, code: string, version: string): Prom
     throw refuse(409, "NOT_IN_FORCE", `${code} v${row.version} is not the version in use, so there is nothing to acknowledge.`);
   }
   return inTransaction(ctx.db, async (client) => {
+    // The time in force is read from the row itself (a JavaScript Date would drop its microseconds).
     const made = (
       await client.query<{ acknowledged_at: Date }>(
-        `INSERT INTO template_acknowledgements (version_id, account_kind, account_id) VALUES ($1, 'faculty', $2)
-         ON CONFLICT (version_id, account_kind, account_id) DO NOTHING RETURNING acknowledged_at`,
+        `INSERT INTO template_acknowledgements (version_id, published_at, account_kind, account_id)
+         SELECT v.id, v.published_at, 'faculty', $2 FROM form_template_versions v
+          WHERE v.id = $1 AND v.status = 'published' AND v.published_at IS NOT NULL
+         ON CONFLICT (version_id, published_at, account_kind, account_id) DO NOTHING RETURNING acknowledged_at`,
         [row.id, ctx.actor.id]
       )
     ).rows[0];
     if (!made) {
       const first = (
         await client.query<{ acknowledged_at: Date }>(
-          `SELECT acknowledged_at FROM template_acknowledgements WHERE version_id = $1 AND account_kind = 'faculty' AND account_id = $2`,
+          `SELECT a.acknowledged_at FROM template_acknowledgements a
+             JOIN form_template_versions v ON v.id = a.version_id AND v.status = 'published' AND v.published_at = a.published_at
+           WHERE a.version_id = $1 AND a.account_kind = 'faculty' AND a.account_id = $2`,
           [row.id, ctx.actor.id]
         )
       ).rows[0];
+      // A newer version went into force since the check above.
+      if (!first) throw refuse(409, "NOT_IN_FORCE", `${code} v${row.version} is not the version in use, so there is nothing to acknowledge.`);
       return { acknowledged_at: new Date(first.acknowledged_at).toISOString(), already: true };
     }
     // What was still to be sent to them about this version no longer is.
@@ -331,7 +350,11 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
                 COUNT(*) FILTER (WHERE stage <> 'published' AND notified_at IS NOT NULL)::int AS reminders
          FROM template_notices WHERE version_id = $1 AND account_kind = 'faculty' GROUP BY TRIM(account_id)
        ), acks AS (
-         SELECT TRIM(account_id) AS account_id, acknowledged_at FROM template_acknowledgements WHERE version_id = $1 AND account_kind = 'faculty'
+         -- Read since the version last went into force (a rollback is read again).
+         SELECT TRIM(a.account_id) AS account_id, MAX(a.acknowledged_at) AS acknowledged_at
+         FROM template_acknowledgements a JOIN form_template_versions v ON v.id = a.version_id
+         WHERE a.version_id = $1 AND a.account_kind = 'faculty' AND (v.published_at IS NULL OR a.acknowledged_at >= v.published_at)
+         GROUP BY TRIM(a.account_id)
        )
        SELECT COALESCE(t.account_id, a.account_id) AS account_id, c.name, c.is_active AS active,
               t.told_at, COALESCE(t.reminders, 0) AS reminders, a.acknowledged_at
@@ -372,8 +395,7 @@ export async function myNotices(ctx: Ctx) {
        JOIN form_template_versions v ON v.id = n.version_id AND v.status = 'published' AND v.published_at = n.published_at
        JOIN form_templates t ON t.id = v.template_id
        WHERE n.account_kind = 'faculty' AND TRIM(n.account_id) = TRIM($1) AND n.stage = 'published'
-         AND NOT EXISTS (SELECT 1 FROM template_acknowledgements a
-                          WHERE a.version_id = v.id AND a.account_kind = 'faculty' AND TRIM(a.account_id) = TRIM($1))
+         AND NOT EXISTS (SELECT 1 FROM template_acknowledgements a WHERE ${ACKNOWLEDGES})
        ORDER BY v.id`,
       [ctx.actor.id]
     )

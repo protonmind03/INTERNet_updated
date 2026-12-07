@@ -15,6 +15,12 @@ import { toast } from "../lib/toast";
 |
 | Read when the portal opens and again every ten minutes, quietly: no
 | "updated" stamp, nothing that blinks. Nothing to show, nothing drawn.
+|
+| Every coordinator and instructor page draws its own layout, so this is
+| mounted again on each page change. What was read last (and when) is kept
+| for the whole tab, outside the component: a new page draws the same banner
+| at once, in the same place, and asks the server only when ten minutes have
+| passed since the last read.
 */
 
 type Notice = {
@@ -30,6 +36,26 @@ const REFRESH_MS = 10 * 60_000;
 const keyOf = (notice: Notice) => `${notice.code} v${notice.version}`;
 const path = (notice: Notice) => `/api/templates/${encodeURIComponent(notice.code)}/versions/${encodeURIComponent(notice.version)}`;
 
+/** The last read, for the whole tab (every mount shares it), and whose it was. */
+let kept: { who: string | null; at: number; notices: Notice[] } | null = null;
+
+const signedIn = () => localStorage.getItem("coordinator_token");
+
+/** The last read, when it was this person's (another sign-in on the tab starts over). */
+function last() {
+  return kept && kept.who === signedIn() ? kept : null;
+}
+
+function remember(notices: Notice[]) {
+  kept = { who: signedIn(), at: Date.now(), notices };
+}
+
+/** Drops one notice from what is kept, without counting as a fresh read. */
+function forget(key: string) {
+  const now = last();
+  if (now) kept = { ...now, notices: now.notices.filter((item) => keyOf(item) !== key) };
+}
+
 /** The new versions this person has not read yet, or null when they cannot be read now (kept as shown). */
 async function readNotices(): Promise<Notice[] | null> {
   try {
@@ -43,35 +69,72 @@ async function readNotices(): Promise<Notice[] | null> {
   }
 }
 
+/** After the last notice is read the banner is gone: the keyboard goes on to the page itself. */
+function focusPage() {
+  const main = document.querySelector("main");
+  const target = main?.querySelector<HTMLElement>("h1") ?? main;
+  if (!target) return;
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
+}
+
 export default function TemplateNotice() {
-  const [notices, setNotices] = useState<Notice[]>([]);
+  // What this tab read last, drawn at once: no gap, then a banner pushing the page down.
+  const [notices, setNotices] = useState<Notice[]>(() => last()?.notices ?? []);
   const [busy, setBusy] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     let live = true;
-    const read = () => void readNotices().then((next) => live && next && setNotices(next));
-    read();
-    const timer = window.setInterval(read, REFRESH_MS);
+    const read = () =>
+      void readNotices().then((next) => {
+        if (!next) return;
+        remember(next);
+        if (live) setNotices(next);
+      });
+    // Ten minutes after the last read, whichever page made it.
+    const before = last();
+    const wait = before ? Math.max(0, REFRESH_MS - (Date.now() - before.at)) : 0;
+    let timer: number | undefined;
+    const first = window.setTimeout(() => {
+      read();
+      timer = window.setInterval(read, REFRESH_MS);
+    }, wait);
     return () => {
       live = false;
-      window.clearInterval(timer);
+      window.clearTimeout(first);
+      if (timer !== undefined) window.clearInterval(timer);
     };
   }, []);
+
+  /** Takes one notice off the banner (and off what the tab keeps), keeping the keyboard's place. */
+  const drop = (notice: Notice) => {
+    const key = keyOf(notice);
+    forget(key);
+    // The tab's copy is the newest (a quiet read may have landed while this was saving).
+    const left = last()?.notices ?? notices.filter((item) => keyOf(item) !== key);
+    setNotices(left);
+    // The button is gone: the heading when the banner stays, the page when it does not.
+    window.requestAnimationFrame(() => (left.length ? heading.current?.focus() : focusPage()));
+  };
 
   const acknowledge = async (notice: Notice) => {
     setBusy(keyOf(notice));
     try {
       const response = await fetch(`${API_URL}${path(notice)}/acknowledge`, withCoordinatorAuth({ method: "POST" }));
-      if (!response.ok && response.status !== 409) {
+      if (response.status === 409) {
+        // A newer version replaced it: nothing was recorded, and there is nothing left to read.
+        drop(notice);
+        toast.info(`${keyOf(notice)} is no longer in force. A newer version is in use now.`);
+        return;
+      }
+      if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as { message?: string };
         toast.error(body.message || "That did not go through. Try again.");
         return;
       }
-      setNotices((list) => list.filter((item) => keyOf(item) !== keyOf(notice)));
+      drop(notice);
       toast.success(`Thank you. ${keyOf(notice)} is marked as read.`);
-      // The button is gone: keep the keyboard's place in the notice.
-      window.requestAnimationFrame(() => heading.current?.focus());
     } catch {
       toast.error("You seem to be offline. Try again when you are back.");
     } finally {
