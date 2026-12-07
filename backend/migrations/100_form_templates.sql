@@ -13,6 +13,7 @@
 --   form_field_mappings        how a used field that a new version removes
 --                              or renames maps to the new one.
 --   template_acknowledgements  who has acknowledged a new version.
+--   template_notices           who was told a version went into force, and reminded.
 --   form_template_backups      the encrypted off-site copy of each file.
 --
 -- At most one published version per template (partial unique index). A
@@ -162,6 +163,39 @@ CREATE TABLE IF NOT EXISTS template_acknowledgements (
   acknowledged_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (version_id, account_kind, account_id)
 );
+
+-- Who is told that a version went into force, and the reminders (Task 6; design A §8).
+-- The publish (approve, the scheduled job, a rollback) writes one 'published' row per
+-- faculty member in scope, in its own transaction; the job templates.notify sends them
+-- (in the app, push, email) and adds 'reminder_3' and 'reminder_7' rows on the third and
+-- seventh Manila day for those who have not acknowledged and are still in scope.
+-- published_at names the time the version went into force (a rollback is a new one), so
+-- the unique key makes every send happen once, whichever replica or retry gets there.
+-- A row not yet sent when it no longer applies (a newer version went out, the person
+-- acknowledged or left) is cancelled, never sent late.
+CREATE TABLE IF NOT EXISTS template_notices (
+  id                   SERIAL PRIMARY KEY,
+  version_id           INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE CASCADE,
+  published_at         TIMESTAMPTZ NOT NULL,
+  -- The version in force before it (the field counts of the message are against it).
+  replaced_version_id  INTEGER REFERENCES form_template_versions (id) ON DELETE SET NULL,
+  account_kind         TEXT NOT NULL CHECK (account_kind = 'faculty'),
+  account_id           VARCHAR(50) NOT NULL,
+  stage                TEXT NOT NULL CHECK (stage IN ('published', 'reminder_3', 'reminder_7')),
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  notified_at          TIMESTAMPTZ,
+  emailed_at           TIMESTAMPTZ,
+  cancelled_at         TIMESTAMPTZ,
+  cancel_reason        TEXT,
+  -- Sends that failed (tried again on the next run, behind the others; 5 at most).
+  attempts             SMALLINT NOT NULL DEFAULT 0,
+  UNIQUE (version_id, published_at, account_kind, account_id, stage)
+);
+-- The job's question every few minutes: what is still to be sent.
+CREATE INDEX IF NOT EXISTS template_notices_waiting
+  ON template_notices (id) WHERE notified_at IS NULL AND cancelled_at IS NULL;
+-- A faculty member's own notices (the "I have read this" banner).
+CREATE INDEX IF NOT EXISTS template_notices_account ON template_notices (account_kind, account_id, version_id);
 
 INSERT INTO ojt_settings (key, value) VALUES ('template_retention_days', '30'), ('template_approver', 'director')
 ON CONFLICT (key) DO NOTHING;

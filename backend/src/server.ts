@@ -10,7 +10,7 @@ import http from "node:http";
 import { createPool } from "./services/db";
 import type { JobName } from "./jobs/registry";
 import { httpError, NotFound } from "./services/httpError";
-import { startQueue, stopQueue, registerWorker, enqueue, listJobs } from "./jobs/queue";
+import { startQueue, stopQueue, registerWorker, enqueue, listJobs, tryEnqueue } from "./jobs/queue";
 import { serverTimeouts } from "./services/httpTimeouts";
 import multer from "multer";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -157,6 +157,7 @@ import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./servic
 import { describeSeedReport, seedTemplateFiles } from "./templates/seed";
 import { publishDue, type Tell } from "./templates/lifecycle";
 import { backupAlerts, purgeDue, verifyBackups } from "./templates/retention";
+import { NOTICE_TYPE, sendTemplateNotices, type Emailer } from "./templates/notify";
 import { registerTemplateRoutes } from "./routes/templates";
 import {
   correctedTime,
@@ -10883,7 +10884,9 @@ registerAdminRoutes(app, {
 // Revisions, November 2026: the trainee's feedback form, progress reports and narrative drafts.
 registerTraineeRecordRoutes(app, { pool, requireRole, notifyCoordinators });
 // Plan A Task 4: the form template library, its versions and their approval (routes/templates.ts).
-registerTemplateRoutes(app, { pool, requireRole });
+// Plan A Task 6: faculty are told about a new form version straight after a publish.
+const startTemplateNotices = () => void tryEnqueue("templates.notify", {}, { singletonKey: "templates.notify" });
+registerTemplateRoutes(app, { pool, requireRole, onPublished: startTemplateNotices });
 /** Tells one person about a form template, through the app's notifications (push follows their settings). */
 const tellAboutTemplate: Tell = (to, note) =>
   createNotification({
@@ -10901,6 +10904,7 @@ registerWorker(
   async () => {
     const { published, skipped, failed } = await publishDue(pool, { tell: tellAboutTemplate });
     if (published.length || skipped.length || failed.length) logger.info({ published, skipped, failed }, "scheduled form template versions");
+    if (published.length) startTemplateNotices();
   },
   { policy: "short", cron: "* * * * *", retryLimit: 0 }
 );
@@ -10961,6 +10965,23 @@ registerWorker(
     }
   },
   { policy: "short", cron: "0 19 * * *", retryLimit: 0 }
+);
+// Plan A Task 6: faculty told about new form versions (in the app, push, and email when set up),
+// and reminded on the 3rd and 7th Manila day until they acknowledge (templates/notify.ts).
+const templateNoticeEmail: Emailer = async (to, subject, text) => {
+  const person = (await pool.query<{ email: string | null }>(`SELECT email FROM coordinators WHERE coordinator_id = $1`, [to.id])).rows[0];
+  if (!person?.email) return false;
+  if (!(await allowsChannel(pool, "coordinator", to.id, categoryOf(NOTICE_TYPE), "email"))) return false;
+  await sendEmail({ to: person.email, subject, text });
+  return true;
+};
+registerWorker(
+  "templates.notify",
+  async () => {
+    const run = await sendTemplateNotices(pool, { tell: tellAboutTemplate, email: isEmailConfigured() ? templateNoticeEmail : null });
+    if (run.planned || run.sent || run.cancelled || run.failed) logger.info(run, "form template notices");
+  },
+  { policy: "short", cron: "*/5 * * * *", retryLimit: 0 }
 );
 
 registerExtensionRoutes(app, {

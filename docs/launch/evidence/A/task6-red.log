@@ -1,0 +1,213 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+{"level":40,"time":1796673249551,"pid":26144,"hostname":"MSI","versionId":25,"msg":"form template not backed up: no template backup store or key is configured"}
+✖ publish notifies exactly the in-scope coordinators and instructors (2895.4577ms)
+{"level":40,"time":1796673249696,"pid":26144,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673249729,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:276:3)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+{"level":40,"time":1796673249746,"pid":26144,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673249771,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:280:29)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+{"level":50,"time":1796673249792,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:283:21)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+✖ every publish path tells: a scheduled publish and a rollback (168.3816ms)
+{"level":40,"time":1796673249808,"pid":26144,"hostname":"MSI","versionId":28,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796673249853,"pid":26144,"hostname":"MSI","versionId":29,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673249886,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:301:28)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+✖ a notice not yet sent when a newer version goes out is dropped, not sent late (93.7695ms)
+{"level":40,"time":1796673249903,"pid":26144,"hostname":"MSI","versionId":30,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673249922,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:311:3)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+✖ acknowledge records once (38.4239ms)
+{"level":40,"time":1796673249939,"pid":26144,"hostname":"MSI","versionId":31,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673249955,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:344:3)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+✖ admin sees who has not acknowledged (31.7615ms)
+{"level":40,"time":1796673249970,"pid":26144,"hostname":"MSI","versionId":32,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673249991,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:361:3)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+✖ reminders go only to non-acknowledgers (35.3014ms)
+{"level":40,"time":1796673250010,"pid":26144,"hostname":"MSI","versionId":33,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":50,"time":1796673250040,"pid":26144,"hostname":"MSI","err":{"type":"DatabaseError","message":"pg error 42P01","stack":"error: pg error 42P01\n    at C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\node_modules\\pg\\lib\\client.js:694:17\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async sendTemplateNotices (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\src\\templates\\notify.ts:221:9)\n    at async runJob (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:214:18)\n    at async TestContext.<anonymous> (C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-notify.test.cjs:384:3)\n    at async Test.run (node:internal/test_runner/test:1208:7)\n    at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)","code":"42P01","routine":"parserOpenTable"},"msg":"a form template notice could not be sent"}
+{"level":40,"time":1796673250052,"pid":26144,"hostname":"MSI","versionId":34,"msg":"form template not backed up: no template backup store or key is configured"}
+✖ no reminder once a newer version is in force (91.8381ms)
+✖ the notify job is known, the routes are mapped, and an instructor may acknowledge (2.1197ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 0
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7349.3027
+
+✖ failing tests:
+
+test at test\templates-notify.test.cjs:242:1
+✖ publish notifies exactly the in-scope coordinators and instructors (2895.4577ms)
+  error: relation "template_notices" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg-pool\index.js:45:11
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:246:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    length: 115,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '24',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates-notify.test.cjs:274:1
+✖ every publish path tells: a scheduled publish and a rollback (168.3816ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   'T6-CO-AC',
+  -   'T6-CO-SYS',
+  -   'T6-IN-AC'
+  - ]
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:284:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ 'T6-CO-AC', 'T6-CO-SYS', 'T6-IN-AC' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:297:1
+✖ a notice not yet sent when a newer version goes out is dropped, not sent late (93.7695ms)
+  AssertionError [ERR_ASSERTION]: only v1.1, once each
+  + actual - expected
+  
+  + []
+  - [
+  -   'T6-CO-AC',
+  -   'T6-CO-SYS',
+  -   'T6-IN-AC'
+  - ]
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:303:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ 'T6-CO-AC', 'T6-CO-SYS', 'T6-IN-AC' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:309:1
+✖ acknowledge records once (38.4239ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  404 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:313:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:342:1
+✖ admin sees who has not acknowledged (31.7615ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  404 !== 201
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:345:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:359:1
+✖ reminders go only to non-acknowledgers (35.3014ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  404 !== 201
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:362:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 404,
+    expected: 201,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-notify.test.cjs:382:1
+✖ no reminder once a newer version is in force (91.8381ms)
+  error: relation "template_notices" does not exist
+      at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\pg-pool\index.js:45:11
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async planReminders (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\notify.ts:100:7)
+      at async sendTemplateNotices (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\notify.ts:212:17)
+      at async runJob (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:214:18)
+      at async TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:388:20)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    length: 115,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '26',
+    internalPosition: undefined,
+    internalQuery: undefined,
+    where: undefined,
+    schema: undefined,
+    table: undefined,
+    column: undefined,
+    dataType: undefined,
+    constraint: undefined,
+    file: 'parse_relation.c',
+    line: '1501',
+    routine: 'parserOpenTable'
+  }
+
+test at test\templates-notify.test.cjs:396:1
+✖ the notify job is known, the routes are mapped, and an instructor may acknowledge (2.1197ms)
+  AssertionError [ERR_ASSERTION]: false == true
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-notify.test.cjs:397:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/265240602680/scratchpad/api-tests.log

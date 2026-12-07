@@ -79,6 +79,8 @@ export const ENTITY_ROUTES: Record<NotificationRole, Record<string, (id: string)
     message: (id) => `${HOME.student}?thread=${encodeURIComponent(id)}`,
     // change1108: the trainee's own FM-AA-INT-20.
     feedback_form: () => "/student/resolution?tab=evaluation",
+    // Plan A Task 6: a new form version is told to faculty only; home, should one ever reach a trainee.
+    form_template_version: () => HOME.student,
   },
   supervisor: {
     // Every log, decided or not; the page opens the log's detail.
@@ -94,6 +96,8 @@ export const ENTITY_ROUTES: Record<NotificationRole, Record<string, (id: string)
     message: (id) => `${HOME.supervisor}?thread=${encodeURIComponent(id)}`,
     // The supervisor does not read the trainee's feedback form; the intern's page is the nearest.
     feedback_form: (id) => `/supervisor/interns/${encodeURIComponent(id)}`,
+    // Plan A Task 6: told to faculty only; home, should one ever reach a supervisor.
+    form_template_version: () => HOME.supervisor,
   },
   coordinator: {
     attendance: () => "/coordinator/monitoring",
@@ -107,6 +111,8 @@ export const ENTITY_ROUTES: Record<NotificationRole, Record<string, (id: string)
     message: (id) => `${HOME.coordinator}?thread=${encodeURIComponent(id)}`,
     // The student record's Reports tab holds the FM-AA-INT-20.
     feedback_form: (id) => `/coordinator/students/${encodeURIComponent(id)}?tab=journals`,
+    // Plan A Task 6: a new form version; the notice with "I have read this" is at the top of the portal.
+    form_template_version: () => HOME.coordinator,
   },
 };
 
@@ -121,6 +127,7 @@ const ENTITY_ICON: Record<string, IconName> = {
   student: "user",
   message: "mail",
   feedback_form: "clipboard",
+  form_template_version: "document",
 };
 
 /** For notifications written before links and records were stored: what the title says. */

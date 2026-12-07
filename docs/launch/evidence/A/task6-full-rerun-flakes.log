@@ -1,0 +1,78 @@
+✔ the scoped audit page answers 5,000 entries through indexes, never a scan per entry (2473.4555ms)
+ℹ first page + count: 377.4 ms cold; warm 221.1, 57.5, 115.4 ms; total 3002
+ℹ Limit, loops=1
+ℹ Index Scan on audit_log using idx_audit_log_created_at, loops=1
+ℹ Subquery Scan, loops=99
+ℹ Index Scan on message_threads using message_threads_pkey, loops=0
+ℹ Result, loops=99
+ℹ Aggregate, loops=0
+ℹ Function Scan, loops=0
+ℹ Aggregate, loops=0
+ℹ Function Scan, loops=0
+ℹ Index Scan on attendance using attendance_pkey, loops=0
+ℹ Index Scan on attendance_appeals using attendance_appeals_pkey, loops=0
+ℹ Index Scan on absences using absences_pkey, loops=0
+ℹ Index Scan on documents using documents_pkey, loops=0
+ℹ Index Scan on journals using journals_pkey, loops=0
+ℹ Index Scan on tasks using tasks_pkey, loops=0
+ℹ Index Scan on complaints using complaints_pkey, loops=0
+ℹ Aggregate, loops=0
+ℹ Index Scan on tasks using idx_tasks_group_task_id, loops=0
+ℹ Limit, loops=0
+ℹ Index Scan on attendance using idx_attendance_image_url, loops=0
+ℹ Limit, loops=0
+ℹ Index Scan on documents using documents_file_path_key, loops=0
+ℹ Index Scan on site_visits using site_visits_pkey, loops=0
+ℹ Index Scan on message_threads using message_threads_pkey, loops=0
+ℹ Function Scan, loops=99
+ℹ Seq Scan on students, loops=1
+ℹ Seq Scan on programs, loops=1
+ℹ Aggregate, loops=1
+ℹ Seq Scan on audit_log, loops=1
+ℹ Subquery Scan, loops=5002
+ℹ Index Scan on message_threads using message_threads_pkey, loops=0
+ℹ Result, loops=5002
+ℹ Aggregate, loops=0
+ℹ Function Scan, loops=0
+ℹ Aggregate, loops=0
+ℹ Function Scan, loops=0
+ℹ Index Scan on attendance using attendance_pkey, loops=2000
+ℹ Index Scan on attendance_appeals using attendance_appeals_pkey, loops=0
+ℹ Index Scan on absences using absences_pkey, loops=0
+ℹ Index Scan on documents using documents_pkey, loops=1000
+ℹ Index Scan on journals using journals_pkey, loops=0
+ℹ Index Scan on tasks using tasks_pkey, loops=0
+ℹ Index Scan on complaints using complaints_pkey, loops=0
+ℹ Aggregate, loops=0
+ℹ Index Scan on tasks using idx_tasks_group_task_id, loops=0
+ℹ Limit, loops=1000
+ℹ Index Scan on attendance using idx_attendance_image_url, loops=1000
+ℹ Limit, loops=0
+ℹ Index Scan on documents using documents_file_path_key, loops=0
+ℹ Index Scan on site_visits using site_visits_pkey, loops=0
+ℹ Index Scan on message_threads using message_threads_pkey, loops=0
+ℹ Function Scan, loops=5000
+ℹ Seq Scan on students, loops=1
+ℹ Seq Scan on programs, loops=1
+✔ coordinator creates an instructor only inside its grant (2831.2041ms)
+✔ instructor sees only their sections (1580.3633ms)
+✔ only sections in an open term count, inside the grant (scope resolver) (779.1422ms)
+✔ a coordinator-instructor switches role and scope changes (564.9324ms)
+✔ switching to a role without a grant is refused (1059.1741ms)
+✔ director revokes a grant and the next request is refused (1505.0422ms)
+✔ an account with no live grant has no role: it does not sign in, and a coordinator whose grant was revoked loses the office (1996.3712ms)
+✔ only a live coordinator grant makes a recipient: messages, the profile's coordinator and the weekly digest (2280.0893ms)
+✔ a section of a closed term paired with an open term is refused, and is not taught (949.9765ms)
+✔ the last active coordinator is guarded: an active instructor does not count as one (8383.236ms)
+✔ the Instructor home counts exactly the trainees of their program without a section (own data) (1256.8241ms)
+✔ a coordinator sees a trainee with no section: listed and opened (Review Focus 2) (896.9559ms)
+✔ the instructors list is paged (at most 100), with a total, and refuses a bad page (942.8445ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 25831.7649
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/265240602680/scratchpad/api-tests.log

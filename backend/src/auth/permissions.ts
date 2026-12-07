@@ -172,6 +172,7 @@ export const RULES: readonly Rule[] = Object.freeze([
   { role: "instructor", resource: "template", action: "read", scope: "system", note: "published" },
   { role: "coordinator", resource: "template", action: "read", scope: "system", note: "published" },
   { role: "coordinator", resource: "template", action: "acknowledge", scope: "grant" },
+  { role: "instructor", resource: "template", action: "acknowledge", scope: "grant", note: "design A §9: a new form version, for themself" },
   { role: "director", resource: "template", action: "approve", scope: "system", note: "D-03" },
   { role: "director", resource: "template", action: "read", scope: "system", note: WRITES_IMPLY_READ },
   { role: "admin", resource: "template", action: "create", scope: "system", note: "upload, draft" },
@@ -380,6 +381,11 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/templates/settings": { resource: "template", action: "update" },
   "PUT /api/templates/settings": { resource: "template", action: "update" },
   "PUT /api/templates/:code/settings": { resource: "template", action: "update" },
+  // Task 6: notices and acknowledgements (templates/notify.ts). A faculty member acknowledges
+  // for themself; the IT Administrator and the Director read who has not.
+  "POST /api/templates/:code/versions/:v/acknowledge": { resource: "template", action: "acknowledge" },
+  "GET /api/templates/notices": { resource: "template", action: "acknowledge" },
+  "GET /api/templates/:code/versions/:v/acknowledgements": { resource: "template", action: "read" },
 
   // audit log
   "GET /api/coordinator/audit": { resource: "audit", action: "read" },

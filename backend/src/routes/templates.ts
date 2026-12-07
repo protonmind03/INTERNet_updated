@@ -21,6 +21,7 @@ import {
   versionView,
   type Ctx,
 } from "../templates/lifecycle";
+import { acknowledge, acknowledgements, myNotices } from "../templates/notify";
 import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSettings, templateSettings } from "../templates/retention";
 
 /*
@@ -45,6 +46,13 @@ import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSetti
 |   GET  /api/templates/settings                     retention, legal holds, backup store set? admin
 |   PUT  /api/templates/settings                     {retention_days, reason?}                admin
 |   PUT  /api/templates/:code/settings               {retention_days?, legal_hold?, reason?}  admin
+|   POST /api/templates/:code/versions/:v/acknowledge      "I have read this", for themself   coordinator, instructor
+|   GET  /api/templates/:code/versions/:v/acknowledgements who was told, who has not acknowledged   admin, Director
+|   GET  /api/templates/notices                      the new versions they have not acknowledged   coordinator, instructor
+|
+| Task 6: every publish writes down which faculty to tell; the job templates.notify
+| (templates/notify.ts) tells them and reminds them. onPublished (server.ts) starts
+| that job at once rather than at its next 5-minute run.
 |
 | Retention, purge and restore (Task 5) are in templates/retention.ts and the
 | encrypted backup in templates/backup.ts. A shorter retention, or lifting a
@@ -59,7 +67,12 @@ import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSetti
 
 type Authed = express.Request & { auth?: { role: string; id: string; activeRole?: string } };
 type RouteRole = "student" | "supervisor" | "coordinator" | "instructor" | "director" | "admin";
-type Dependencies = { pool: Pool; requireRole: (roles: RouteRole | RouteRole[]) => express.RequestHandler };
+type Dependencies = {
+  pool: Pool;
+  requireRole: (roles: RouteRole | RouteRole[]) => express.RequestHandler;
+  /** Called after a request put a version in force (server.ts: start templates.notify now). */
+  onPublished?: () => void;
+};
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
@@ -83,6 +96,16 @@ const param = (req: express.Request, name: string) => String(req.params[name] ??
 
 export function registerTemplateRoutes(app: express.Express, deps: Dependencies): void {
   const { pool, requireRole } = deps;
+  /** The faculty are told without waiting for the job's next run; a failure here never fails the request. */
+  const published = (row: { status: string }) => {
+    if (row.status === "published") {
+      try {
+        deps.onPublished?.();
+      } catch {
+        // The job's own schedule picks it up.
+      }
+    }
+  };
   // Each route names its roles inline: the route sweep (api.test.cjs) reads them there.
 
   /** The version named by the route, as the actor's context sees it. */
@@ -91,6 +114,14 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   app.get("/api/templates", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
     try {
       return res.json({ templates: await listTemplates(contextOf(pool, req)) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/notices", requireRole(["coordinator", "instructor"]), async (req, res, next) => {
+    try {
+      return res.json({ notices: await myNotices(contextOf(pool, req)) });
     } catch (error) {
       return answerError(res, next, error);
     }
@@ -229,6 +260,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
         reason: req.body?.reason,
         effectiveAt: req.body?.effective_at,
       });
+      published(row);
       return res.json({ version: versionView(row) });
     } catch (error) {
       return answerError(res, next, error);
@@ -251,6 +283,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
         reason: req.body?.reason,
         effectiveAt: req.body?.effective_at,
       });
+      published(row);
       return res.json({ version: versionView(row) });
     } catch (error) {
       return answerError(res, next, error);
@@ -266,6 +299,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
         // Fields the version in force has and the target lacks, mapped like a submission's.
         mappings: req.body?.mappings ?? req.body?.fieldMappings,
       });
+      published(row);
       return res.json({ version: versionView(row) });
     } catch (error) {
       return answerError(res, next, error);
@@ -277,6 +311,23 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
       const as = req.body?.as;
       const row = await restoreFromBackup(contextOf(pool, req), await versionId(req), as, req.body?.reason);
       return res.status(as === "draft" ? 201 : 200).json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/acknowledge", requireRole(["coordinator", "instructor"]), async (req, res, next) => {
+    try {
+      const answer = await acknowledge(contextOf(pool, req), param(req, "code"), param(req, "v"));
+      return res.status(answer.already ? 200 : 201).json(answer);
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/:code/versions/:v/acknowledgements", requireRole(["admin", "director"]), async (req, res, next) => {
+    try {
+      return res.json(await acknowledgements(contextOf(pool, req), param(req, "code"), param(req, "v")));
     } catch (error) {
       return answerError(res, next, error);
     }

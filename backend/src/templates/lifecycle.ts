@@ -11,6 +11,7 @@ import { cleanId, sameId } from "../services/ids";
 import { logger } from "../services/logger";
 import { phClock, phSql } from "../services/phTime";
 import { deletePrivateFile, newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
+import { facultyAudience, sees, visibleCampuses } from "./audience";
 import { backupVersion } from "./backup";
 import { describeDiff, diffVersions, headerFacts, type DiffReport } from "./diff";
 import { parseFields, readDocx } from "./fields";
@@ -703,7 +704,7 @@ async function changeReport(base: VersionRow | null, row: VersionRow): Promise<C
   return { against: { id: base.id, version: base.version }, report, lines: describeDiff(report) };
 }
 
-function requireReviewer(actor: Actor): void {
+export function requireReviewer(actor: Actor): void {
   if (!isAdmin(actor) && !isDirector(actor)) throw refuse(403, "FORBIDDEN", "Only the IT Administrator and the OJT Director see this.");
 }
 
@@ -924,7 +925,28 @@ async function publishLocked(client: Tx, actor: Actor, template: { id: number; r
     `UPDATE form_template_versions SET status = 'published', published_at = NOW(), archived_at = NULL, purge_after = NULL WHERE id = $1`,
     [row.id]
   );
-  await audit(client, actor, "template.publish", row.id, { code: row.code, version: row.version, replaces: current?.version ?? null, ...details });
+  const told = await planNotices(client, row, current && current.id !== row.id ? current.id : null);
+  await audit(client, actor, "template.publish", row.id, { code: row.code, version: row.version, replaces: current?.version ?? null, faculty_to_tell: told, ...details });
+}
+
+/**
+ * Design A §8: who is told that `row` is in force, written down in the publish's own
+ * transaction (so every publish path tells, and only a publish that commits does): one
+ * 'published' row per faculty member in scope (audience.ts). The job templates.notify
+ * sends them. Returns how many.
+ */
+async function planNotices(client: Tx, row: VersionRow, replacedId: number | null): Promise<number> {
+  const audience = await facultyAudience(client, row.campus_id);
+  if (!audience.length) return 0;
+  const planned = await client.query(
+    `INSERT INTO template_notices (version_id, published_at, replaced_version_id, account_kind, account_id, stage)
+     SELECT v.id, v.published_at, $2, 'faculty', who, 'published'
+       FROM form_template_versions v, unnest($3::text[]) AS who
+      WHERE v.id = $1
+     ON CONFLICT DO NOTHING`,
+    [row.id, replacedId, audience.map((member) => member.id)]
+  );
+  return planned.rowCount ?? 0;
 }
 
 type Decision = { confirmText?: unknown; reason?: unknown; effectiveAt?: unknown };
@@ -1199,31 +1221,8 @@ async function tellScheduleFailed(db: Pick<Db, "query">, tell: Tell, row: Versio
 
 // ---------------------------------------------------------------- reading for the API
 
-/** The campuses whose templates the actor sees: "all", or a list (templates with no campus are for everyone). */
-export async function visibleCampuses(db: Tx, actor: Actor, scope?: Scope): Promise<"all" | number[]> {
-  // The administrator keeps the library; the Director approves every campus's forms.
-  if (isAdmin(actor) || isDirector(actor)) return "all";
-  if (actor.role === "student") {
-    return (await db.query<{ campus_id: number }>(`SELECT campus_id FROM students WHERE student_id = $1`, [actor.id])).rows.map((r) => r.campus_id);
-  }
-  if (actor.role === "supervisor") {
-    return (
-      await db.query<{ campus_id: number }>(`SELECT DISTINCT campus_id FROM students WHERE supervisor_id = $1 AND campus_id IS NOT NULL`, [actor.id])
-    ).rows.map((r) => r.campus_id);
-  }
-  if (!scope || scope.kind !== "grants") return [];
-  if (scope.system) return "all";
-  const rows = await db.query<{ campus_id: number }>(
-    `SELECT unnest($1::int[]) AS campus_id
-     UNION SELECT campus_id FROM colleges WHERE id = ANY($2::int[]) AND campus_id IS NOT NULL
-     UNION SELECT campus_id FROM programs WHERE id = ANY($3::int[]) AND campus_id IS NOT NULL
-     UNION SELECT p.campus_id FROM blocks b JOIN programs p ON p.id = b.program_id WHERE b.id = ANY($4::int[]) AND p.campus_id IS NOT NULL`,
-    [scope.campuses, scope.colleges, scope.programs, scope.sections]
-  );
-  return rows.rows.map((r) => Number(r.campus_id));
-}
-
-const sees = (campuses: "all" | number[], campusId: number | null) => campusId === null || campuses === "all" || campuses.includes(campusId);
+// visibleCampuses and sees moved to audience.ts (Task 6), which the notices share.
+export { visibleCampuses };
 
 /** Every template the actor's campus covers, with its version in force; admin and Director also see what waits. */
 export async function listTemplates(ctx: Ctx) {

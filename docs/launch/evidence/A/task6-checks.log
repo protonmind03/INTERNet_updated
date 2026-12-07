@@ -1,0 +1,10 @@
+Wrote docs/launch/02-design/permission-matrix.md.
+Wrote docs\ARCHITECTURE.md.
+== lint
+Every date the backend formats names its time zone.
+== route-tests
+All 399 routes are named by a test.
+== scope
+All 399 routes are in the permission map and scoped (287 allowlisted).
+== arch
+docs/ARCHITECTURE.md matches the code.

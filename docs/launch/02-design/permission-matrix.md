@@ -18,7 +18,7 @@ grant (a coordinator's live role grants), system (everything; for templates, the
 | company, department | read (own) | read, update (own) | read (section) | create, update, read (grant) | read (system) | none |
 | supervisor profile | read (own) | update, read (own) | read (section) | read, verify (grant) | read (system) | none |
 | announcement / message | read, send (own) | send (supervised); read (own) | send (section) | send, read (grant) | send (system) | send (system) |
-| form template | read (system) | read (system) | read (system) | read (system); acknowledge (grant) | approve, read (system) | create, update, read (system) |
+| form template | read (system) | read (system) | read (system); acknowledge (grant) | read (system); acknowledge (grant) | approve, read (system) | create, update, read (system) |
 | OJT requirements | none | none | none | create, update (grant) | create, update (system) | none |
 | audit log | none | none | none | read (grant) | read (system) | read (system) |
 | accounts | none | none | none | create (grant) | create (system) | read, create, update (system) |
@@ -64,6 +64,7 @@ all account ops = read, create, update.
 | supervisor | form template | read | system | published |
 | instructor | form template | read | system | published |
 | coordinator | form template | read | system | published |
+| instructor | form template | acknowledge | grant | design A §9: a new form version, for themself |
 | director | form template | approve | system | D-03 |
 | director | form template | read | system | addition: implied, a role that writes it reads it in the same scope |
 | admin | form template | create | system | upload, draft |
@@ -181,6 +182,9 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/templates/settings` | template.update |  |
 | `PUT /api/templates/settings` | template.update |  |
 | `PUT /api/templates/:code/settings` | template.update |  |
+| `POST /api/templates/:code/versions/:v/acknowledge` | template.acknowledge |  |
+| `GET /api/templates/notices` | template.acknowledge |  |
+| `GET /api/templates/:code/versions/:v/acknowledgements` | template.read |  |
 | `GET /api/coordinator/audit` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
 | `POST /api/coordinator/supervisors` | account.create |  |

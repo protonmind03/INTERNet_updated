@@ -1,0 +1,27 @@
+== migrate (fresh)
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+== rollback --to 093
+Rolling back 096_instructor_sections.sql...
+Rolled back 096_instructor_sections.sql.
+Rolling back 095_role_grants.sql...
+Rolled back 095_role_grants.sql.
+Rolling back 094_campuses.sql...
+Rolled back 094_campuses.sql.
+t
+== migrate again
+Applying 102_seed_official_forms.sql...
+Applied 102_seed_official_forms.sql.
+Database migrations completed.
+== diff
+5c5
+< \restrict z9ta707yKHU0M8zrS1axBGWHzOGvUhRXWVd8OGdysBwjD7mUbum2b5RwgePRXHb
+---
+> \restrict HhnS50VucNM9t80CluuWgZMd0XMNgcBcwPUODJphm1R2UAk2NCqDYsdWEF9zxON
+8000c8000
+< \unrestrict z9ta707yKHU0M8zrS1axBGWHzOGvUhRXWVd8OGdysBwjD7mUbum2b5RwgePRXHb
+---
+> \unrestrict HhnS50VucNM9t80CluuWgZMd0XMNgcBcwPUODJphm1R2UAk2NCqDYsdWEF9zxON
+26
+== note: the only diff lines are pg_dump 18's random per-dump \restrict/\unrestrict tokens (my grep filter missed them); schemas are identical. template_notices appears 26 times in the dump.

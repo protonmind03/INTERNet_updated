@@ -1,6 +1,7 @@
--- Undoes 100_form_templates.sql: the template library's tables (and the backup manifest), the
+-- Undoes 100_form_templates.sql: the template library's tables (and the backup manifest and the notices), the
 -- immutability trigger and its function, and the two ojt_settings keys.
 
+DROP TABLE IF EXISTS template_notices;
 DROP TABLE IF EXISTS form_template_backups;
 DROP TABLE IF EXISTS template_acknowledgements;
 DROP TABLE IF EXISTS form_field_mappings;

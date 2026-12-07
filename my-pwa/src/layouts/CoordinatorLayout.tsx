@@ -9,6 +9,7 @@ import NotificationBell from "../components/NotificationBell";
 import RoleShell, { type SideItem } from "../components/RoleShell";
 import type { DockGroup, DockItem } from "../components/RoleDock";
 import ScreenHelp from "../components/ScreenHelp";
+import TemplateNotice from "../components/TemplateNotice";
 import { Button, ConfirmDialog } from "../components/ui";
 import { getInitials, firstNameOf } from "../lib/format";
 import { useNavCounts } from "../lib/navCounts";
@@ -273,6 +274,8 @@ export default function CoordinatorLayout({
         <div className="mx-auto w-full max-w-7xl animate-page-in px-4 pb-32 pt-4 md:px-8 md:pb-12 md:pt-6 print:max-w-none print:p-0">
           {!hideHeading && actions && <div className="mb-4 flex flex-wrap justify-end gap-2 print:hidden">{actions}</div>}
           {hub && <HubNav hub={hub.hub} tab={hub.tab} />}
+          {/* Plan A Task 6: a new version of an official form, until they have read it. */}
+          <TemplateNotice />
           {recordStudentId && (
             <div className="mb-3 flex justify-end print:hidden">
               <Button variant="secondary" icon="mail" onClick={() => setWriting(true)}>

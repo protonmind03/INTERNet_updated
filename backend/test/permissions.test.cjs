@@ -68,6 +68,7 @@ const NO_ROUTE_YET = {
   "coordinator template.read": "form templates arrive with Plan A (/api/templates)",
   "coordinator template.acknowledge": "form templates arrive with Plan A (/api/templates/:code/versions/:v/acknowledge)",
   "instructor template.read": "form templates arrive with Plan A (/api/templates)",
+  "instructor template.acknowledge": "Plan A Task 6: probed in templates-notify.test.cjs, on a database with templates (/api/templates/:code/versions/:v/acknowledge)",
   "supervisor company.read": "the supervisor's own company profile arrives with migration 099 (B2)",
   "supervisor company.update": "the supervisor's own company profile arrives with migration 099 (B2)",
 };

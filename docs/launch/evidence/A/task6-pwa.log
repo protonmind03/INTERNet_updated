@@ -1,0 +1,8 @@
+== typecheck (after notificationTargets fix)
+rc=0
+== eslint changed files
+rc=0
+== build
+rc=0
+[32m✓ built in 5.75s[39m
+[32m✓ built in 140ms[39m

@@ -4,6 +4,7 @@ import { useRoleTheme } from "../../brand/useRoleTheme";
 import RoleShell, { type SideItem } from "../../components/RoleShell";
 import RoleSwitcher from "../../components/RoleSwitcher";
 import SavedDataNotice from "../../components/SavedDataNotice";
+import TemplateNotice from "../../components/TemplateNotice";
 import type { DockItem } from "../../components/RoleDock";
 import { ConfirmDialog } from "../../components/ui";
 import { actsAsInstructor } from "../../lib/activeRole";
@@ -79,6 +80,8 @@ export default function InstructorLayout({ title, subtitle, children }: { title:
       >
         <div className="mx-auto w-full max-w-5xl animate-page-in px-4 pb-32 pt-4 md:px-8 md:pb-12 md:pt-6">
           <SavedDataNotice />
+          {/* Plan A Task 6: a new version of an official form, until they have read it. */}
+          <TemplateNotice />
           {children}
         </div>
       </RoleShell>
