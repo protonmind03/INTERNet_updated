@@ -35,7 +35,8 @@ export type GuardReason =
   | "path_traversal"
   | "wrong_content_type"
   | "dtd"
-  | "bad_xml";
+  | "bad_xml"
+  | "script_in_image";
 
 export type GuardResult = { ok: true; entries: string[] } | { ok: false; reason: GuardReason; detail: string };
 
@@ -98,16 +99,24 @@ function readZip(bytes: Uint8Array): ZipEntry[] {
   }
   if (eocd < 0) reject("not_zip", "no end-of-central-directory record");
   const count = u16(bytes, eocd + 10);
-  let at = u32(bytes, eocd + 16);
+  const directorySize = u32(bytes, eocd + 12);
+  const directoryStart = u32(bytes, eocd + 16);
+  const commentLength = u16(bytes, eocd + 20);
+  let at = directoryStart;
   if (u16(bytes, eocd + 4) !== 0 || u16(bytes, eocd + 6) !== 0 || u16(bytes, eocd + 8) !== count) {
     reject("not_zip", "multi-disk zips are not accepted");
   }
-  if (count === 0xffff || at === 0xffffffff) reject("not_zip", "zip64 is not accepted");
+  if (count === 0xffff || directoryStart === 0xffffffff || directorySize === 0xffffffff) reject("not_zip", "zip64 is not accepted");
+  // The end record must close the file, and the directory must end where the end record begins:
+  // no trailing data, and no bytes between the directory and the end record.
+  if (eocd + 22 + commentLength !== bytes.length) reject("not_zip", "there is data after the end of the zip");
+  if (directoryStart + directorySize !== eocd) reject("not_zip", "the central directory does not end at the end record");
   if (count > GUARD_LIMITS.maxEntries) reject("too_many_entries", `${count} entries, the limit is ${GUARD_LIMITS.maxEntries}`);
   if (count === 0) reject("not_zip", "the zip has no entries");
 
   const entries: ZipEntry[] = [];
   for (let i = 0; i < count; i++) {
+    if (at + 46 > eocd) reject("not_zip", "the central directory holds fewer records than the end record says");
     if (u32(bytes, at) !== 0x02014b50) reject("not_zip", "a central directory record is damaged");
     const flags = u16(bytes, at + 8);
     const method = u16(bytes, at + 10);
@@ -137,6 +146,10 @@ function readZip(bytes: Uint8Array): ZipEntry[] {
 
     entries.push({ name, method, crc, size, originalSize, dataStart });
     at += 46 + nameLength + u16(bytes, at + 30) + u16(bytes, at + 32);
+  }
+  // Records past the count (a hidden entry) or a short directory both leave `at` off the end.
+  if (at !== directoryStart + directorySize) {
+    reject("not_zip", `the central directory holds records the entry count (${count}) does not cover`);
   }
   return entries;
 }
@@ -302,6 +315,34 @@ export function readXml(bytes: Uint8Array, part: string): { elements: XmlElement
   return { elements, text: text.join("") };
 }
 
+// ---------------------------------------------------------------- pictures
+
+/**
+ * Pictures are not read as document XML (an SVG logo may carry a DOCTYPE, and Word does
+ * not expand a picture's entities into the document). But a picture that is text, which
+ * in practice means SVG, must not carry script: <script>, <foreignObject>, an on* event
+ * handler, a javascript: link, or an entity whose value holds markup (a way to build a
+ * <script> tag the plain search would miss). Returns what was found, or null.
+ */
+function scriptInPicture(bytes: Uint8Array): string | null {
+  let text: string;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) text = new TextDecoder("utf-16le").decode(bytes);
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = new TextDecoder("utf-16be").decode(bytes);
+  else text = new TextDecoder("utf-8").decode(bytes);
+  if (!/^\s*</.test(text.replace(/^﻿/, ""))) return null; // a binary picture (PNG, JPEG, EMF...)
+  const found =
+    /<\s*(?:[\w.-]+:)?(?:script|foreignObject)\b/i.exec(text) ??
+    /\son[a-z]+\s*=/i.exec(text) ??
+    /javascript\s*:/i.exec(text);
+  if (found) return JSON.stringify(found[0].slice(0, 40));
+  // Entities: a plain internal value (Illustrator's <!ENTITY ns_svg "http://...">) is fine;
+  // one holding markup or another reference, or an external (SYSTEM/PUBLIC) entity, is not.
+  for (const entity of text.matchAll(/<!ENTITY\s+(%\s+)?[^\s"']+\s+(SYSTEM\b|PUBLIC\b)?[^"']*(["'])([^"']*)\3/gi)) {
+    if (entity[2] || /[<&]/.test(entity[4])) return JSON.stringify(entity[0].slice(0, 60));
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- the guard
 
 function check(bytes: Uint8Array): string[] {
@@ -357,20 +398,28 @@ function check(bytes: Uint8Array): string[] {
   const mainPart = (mains[0].attrs.PartName ?? "").trim().replace(/^\//, "");
   if (!mainPart || !data.has(mainPart.toLowerCase())) reject("wrong_content_type", `the main document part ${mainPart || "(unnamed)"} is missing`);
 
-  // Which parts are XML: by name, by an Override, or by a Default for their extension.
-  const xmlOverride = new Set<string>();
-  const xmlExtension = new Set<string>();
+  // Each part's content type: its Override, else the Default for its extension.
+  const overrideType = new Map<string, string>();
+  const defaultType = new Map<string, string>();
   for (const t of types) {
-    if (!/xml$/i.test((t.attrs.ContentType ?? "").trim())) continue;
-    if (t.local === "Override") xmlOverride.add((t.attrs.PartName ?? "").trim().replace(/^\//, "").toLowerCase());
-    else xmlExtension.add((t.attrs.Extension ?? "").trim().toLowerCase());
+    const ct = (t.attrs.ContentType ?? "").trim().toLowerCase();
+    if (t.local === "Override") overrideType.set((t.attrs.PartName ?? "").trim().replace(/^\//, "").toLowerCase(), ct);
+    else defaultType.set((t.attrs.Extension ?? "").trim().toLowerCase(), ct);
   }
+  // Which parts are XML: .rels always; pictures (image/*) never, though an SVG picture is
+  // searched for script; other parts by name (.xml) or by an XML content type.
   const parsed = new Map<string, { elements: XmlElement[]; text: string }>();
   for (const entry of entries) {
     const key = entry.name.toLowerCase();
     if (!data.has(key)) continue;
     const extension = key.includes(".") ? key.slice(key.lastIndexOf(".") + 1) : "";
-    if (/\.(xml|rels)$/.test(key) || xmlOverride.has(key) || xmlExtension.has(extension)) {
+    const contentType = overrideType.get(key) ?? defaultType.get(extension) ?? "";
+    if (key.endsWith(".rels")) {
+      parsed.set(entry.name, readXml(data.get(key)!, entry.name));
+    } else if (contentType.startsWith("image/")) {
+      const script = scriptInPicture(data.get(key)!);
+      if (script) reject("script_in_image", `${entry.name} (${contentType}) contains ${script}`);
+    } else if (key.endsWith(".xml") || /xml$/.test(contentType)) {
       parsed.set(entry.name, readXml(data.get(key)!, entry.name));
     }
   }

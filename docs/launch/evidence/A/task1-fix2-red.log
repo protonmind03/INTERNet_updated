@@ -1,0 +1,209 @@
+{"level":40,"time":1796635718991,"pid":8996,"hostname":"MSI","TEMPLATE_AV_SCAN":"yes","msg":"TEMPLATE_AV_SCAN is neither on nor off; scanning as if on"}
+▶ inspectDocx
+  ✔ accepts a small clean .docx and lists its entries (8.9699ms)
+  ✔ rejects a .docm content type (2.0205ms)
+  ✔ rejects word/vbaProject.bin (1.3115ms)
+  ✔ rejects word/embeddings/oleObject1.bin (1.5231ms)
+  ✔ rejects word/activeX/activeX1.xml (1.1229ms)
+  ✔ rejects an external image (TargetMode="External", no hyperlink) (2.0489ms)
+  ✔ rejects an attachedTemplate pointing to http:// (2.7347ms)
+  ✔ rejects w:altChunk (2.2944ms)
+  ✔ rejects customXml carrying a script (2.2602ms)
+  ✔ rejects an 11 MB file (52.5988ms)
+  ✔ rejects 501 entries (73.8551ms)
+  ✔ rejects a 1 KB entry expanding to 200 KB (ratio about 200) (7.3669ms)
+  ✔ rejects an entry named ../evil.xml (1.791ms)
+  ✔ rejects a PNG renamed .docx (0.3425ms)
+  ✔ the 24 official forms pass the guard (730.2092ms)
+✔ inspectDocx (900.3968ms)
+▶ inspectDocx reads XML as XML (review round 1, C1/I1)
+  ✔ decodes character references: TargetMode="Ext&#101;rnal" (1.6282ms)
+  ✔ respects quotes: a '>' inside Target before TargetMode (1.2511ms)
+  ✔ trims the value: TargetMode=" External " (1.9607ms)
+  ✔ rejects a UTF-16 part (2.2159ms)
+  ✔ rejects a part that declares an encoding other than UTF-8 (1.9416ms)
+  ✔ rejects <!DOCTYPE> / <!ENTITY> (1.5824ms)
+  ✔ rejects an undefined entity reference (1.5609ms)
+  ✔ rejects an attribute given twice (1.6735ms)
+  ✔ reads every part whose content type is XML, whatever its name (1.6278ms)
+  ✔ requires _rels/.rels to point the office document at the main part (1.6296ms)
+✔ inspectDocx reads XML as XML (review round 1, C1/I1) (17.4802ms)
+▶ inspectDocx checks the zip itself (review round 1, I2/M6)
+  ✔ rejects an entry that inflates past its declared size (68.0849ms)
+  ✔ rejects an entry whose CRC does not match (1.0812ms)
+  ✔ rejects two entries with the same name (0.7181ms)
+  ✔ rejects names that differ only in case (0.7734ms)
+  ✔ rejects a backslash in a name (0.6702ms)
+  ✔ rejects an absolute name (0.771ms)
+  ✔ rejects more than 50 MB uncompressed in all (669.3779ms)
+  ✔ rejects a compression method other than stored or deflate (0.7467ms)
+  ✔ rejects Word/VBAPROJECT.BIN (any case) (0.7468ms)
+  ✔ rejects a vbaProject content type (1.3757ms)
+  ✔ rejects an attachedTemplate at file://host/ (2.3319ms)
+  ✔ rejects an attachedTemplate on a UNC share (1.8112ms)
+✔ inspectDocx checks the zip itself (review round 1, I2/M6) (748.8749ms)
+▶ inspectDocx, review round 2 (N1/N2)
+  ✖ rejects a directory record hidden by lowering the entry count (6.1418ms)
+  ✖ rejects data after the end of the zip (1.68ms)
+  ✖ accepts an SVG picture with a DOCTYPE (pictures are not read as document XML) (1.8148ms)
+  ✖ rejects an SVG picture with <script> (2.0811ms)
+  ✖ rejects an SVG picture with <foreignObject> (1.9358ms)
+  ✖ rejects an SVG picture with an event handler (1.3382ms)
+✖ inspectDocx, review round 2 (N1/N2) (15.2419ms)
+▶ scanFile
+  ✔ treats an unset TEMPLATE_AV_SCAN as off (0.517ms)
+  ✔ treats any value other than on/off as on (fails closed) (6.24ms)
+  ✔ returns skipped when TEMPLATE_AV_SCAN=off (0.1835ms)
+  ✔ fails closed when on and no scanner is available (0.2264ms)
+  ✔ passes the scanner's answer through when on (0.1298ms)
+✔ scanFile (7.4845ms)
+{"level":40,"time":1796635718993,"pid":8996,"hostname":"MSI","TEMPLATE_AV_SCAN":"yes","msg":"TEMPLATE_AV_SCAN is neither on nor off; scanning as if on"}
+ℹ tests 48
+ℹ suites 5
+ℹ pass 42
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1895.9814
+
+✖ failing tests:
+
+test at test\templates-guard.test.cjs:97:3
+✖ rejects a directory record hidden by lowering the entry count (6.1418ms)
+  AssertionError [ERR_ASSERTION]: expected not_zip, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:97:77)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at node:internal/test_runner/test:1617:71
+      at node:internal/per_context/primordials:466:82
+      at new Promise (<anonymous>)
+      at new SafePromise (node:internal/per_context/primordials:435:3)
+      at node:internal/per_context/primordials:466:9 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:98:3
+✖ rejects data after the end of the zip (1.68ms)
+  AssertionError [ERR_ASSERTION]: expected not_zip, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:98:53)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1619:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:99:3
+✖ accepts an SVG picture with a DOCTYPE (pictures are not read as document XML) (1.8148ms)
+  AssertionError [ERR_ASSERTION]: word/media/image1.svg declares a DOCTYPE or ENTITY
+  
+  false !== true
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:101:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:103:3
+✖ rejects an SVG picture with <script> (2.0811ms)
+  AssertionError [ERR_ASSERTION]: expected script_in_image, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:103:52)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:104:3
+✖ rejects an SVG picture with <foreignObject> (1.9358ms)
+  AssertionError [ERR_ASSERTION]: expected script_in_image, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:105:5)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-guard.test.cjs:106:3
+✖ rejects an SVG picture with an event handler (1.3382ms)
+  AssertionError [ERR_ASSERTION]: expected script_in_image, the guard accepted the file
+  
+  true !== false
+  
+      at rejects (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:13:10)
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-guard.test.cjs:106:60)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

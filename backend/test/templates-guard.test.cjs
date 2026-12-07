@@ -93,6 +93,19 @@ describe("inspectDocx checks the zip itself (review round 1, I2/M6)", () => {
   it("rejects an attachedTemplate on a UNC share", () => rejects(fx.uncTemplate(), "remote_template"));
 });
 
+describe("inspectDocx, review round 2 (N1/N2)", () => {
+  it("rejects a directory record hidden by lowering the entry count", () => rejects(fx.hiddenRecord(), "not_zip"));
+  it("rejects data after the end of the zip", () => rejects(fx.trailingData(), "not_zip"));
+  it("accepts an SVG picture with a DOCTYPE (pictures are not read as document XML)", () => {
+    const result = inspectDocx(fx.svgPicture(fx.SVG_WITH_DOCTYPE));
+    assert.equal(result.ok, true, result.detail);
+  });
+  it("rejects an SVG picture with <script>", () => rejects(fx.svgPicture(fx.SVG_WITH_SCRIPT), "script_in_image"));
+  it("rejects an SVG picture with <foreignObject>", () =>
+    rejects(fx.svgPicture(fx.SVG_WITH_FOREIGN_OBJECT), "script_in_image"));
+  it("rejects an SVG picture with an event handler", () => rejects(fx.svgPicture(fx.SVG_WITH_ONLOAD), "script_in_image"));
+});
+
 describe("scanFile", () => {
   it("treats an unset TEMPLATE_AV_SCAN as off", async () => {
     assert.equal(await scanFile(fx.cleanDocx(), { env: {} }), "skipped");
