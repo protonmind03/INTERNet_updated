@@ -1,0 +1,30 @@
+▶ inspectDocx
+  ✔ accepts a small clean .docx and lists its entries (5.4385ms)
+  ✔ rejects a .docm content type (1.466ms)
+  ✔ rejects word/vbaProject.bin (1.1404ms)
+  ✔ rejects word/embeddings/oleObject1.bin (2.1354ms)
+  ✔ rejects word/activeX/activeX1.xml (0.7692ms)
+  ✔ rejects an external image (TargetMode="External", no hyperlink) (0.9765ms)
+  ✔ rejects an attachedTemplate pointing to http:// (1.657ms)
+  ✔ rejects w:altChunk (1.0118ms)
+  ✔ rejects customXml carrying a script (1.18ms)
+  ✔ rejects an 11 MB file (45.5501ms)
+  ✔ rejects 501 entries (49.1294ms)
+  ✔ rejects a 1 KB entry expanding to 200 KB (ratio about 200) (7.505ms)
+  ✔ rejects an entry named ../evil.xml (0.7811ms)
+  ✔ rejects a PNG renamed .docx (0.1613ms)
+  ✔ the 24 official forms pass the guard (71.0448ms)
+✔ inspectDocx (191.6313ms)
+▶ scanFile
+  ✔ returns skipped when TEMPLATE_AV_SCAN=off (0.1817ms)
+  ✔ fails closed when on and no scanner is available (0.1997ms)
+  ✔ passes the scanner's answer through when on (0.1213ms)
+✔ scanFile (0.6151ms)
+ℹ tests 18
+ℹ suites 2
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 320.6056
