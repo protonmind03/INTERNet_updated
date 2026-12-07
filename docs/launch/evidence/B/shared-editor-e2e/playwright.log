@@ -1,0 +1,28 @@
+
+Running 15 tests using 1 worker
+
+◇ injected env (0) from .env
+  ok  1 [journeys] › tests\director-portal.spec.ts:70:7 › at 1280 px: every page opens, fits the screen and is axe clean (13.9s)
+  ok  2 [journeys] › tests\director-portal.spec.ts:70:7 › at 390 px: every page opens, fits the screen and is axe clean (10.6s)
+  ok  3 [journeys] › tests\director-portal.spec.ts:96:5 › the college marks scope the overview, and the choice is in the address (2.3s)
+  ok  4 [journeys] › tests\director-portal.spec.ts:113:5 › a coordinator's colleges are chosen with the value now and after shown before saving (4.2s)
+  ok  5 [journeys] › tests\director-portal.spec.ts:136:5 › Approvals: an agency's change and a section's release say the value now and after; each part is axe clean (6.5s)
+  ok  6 [journeys] › tests\director-portal.spec.ts:181:5 › a new coordinator's ID is given by the system: the year, the campus chosen and its next number (3.6s)
+◇ injected env (0) from .env
+  ok  7 [journeys] › tests\director-portal.spec.ts:202:5 › a new Director's first sign-in opens Set your own password, and the new one leads to the portal (3.7s)
+◇ injected env (0) from .env
+  ok  8 [journeys] › tests\director-shared-records.spec.ts:55:5 › the Director opens Requirements from the menu, adds one for every program, renames it and retires it (9.1s)
+◇ injected env (0) from .env
+  ok  9 [journeys] › tests\director-shared-records.spec.ts:90:5 › the Director opens the FM-13 form from the menu and its editor (3.4s)
+  ok 10 [journeys] › tests\role-homes.spec.ts:97:5 › each role lands on its home: the trainee sees their placement (2.7s)
+  ok 11 [journeys] › tests\role-homes.spec.ts:106:5 › each role lands on its home: the supervisor sees where their interns are placed, then their profile (2.5s)
+  ok 12 [journeys] › tests\role-homes.spec.ts:134:5 › each role lands on its home: the coordinator is asked for departments and supervisor checks (2.5s)
+  ok 13 [journeys] › tests\role-homes.spec.ts:142:5 › each role lands on its home: the instructor sees their sections (3.0s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 14 [journeys] › tests\role-homes.spec.ts:174:5 › each role lands on its home: the Director reviews the access coordinators gave (3.6s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 15 [journeys] › tests\role-homes.spec.ts:189:5 › each role lands on its home: the administrator opens on the accounts (3.6s)
+
+  15 passed (1.4m)

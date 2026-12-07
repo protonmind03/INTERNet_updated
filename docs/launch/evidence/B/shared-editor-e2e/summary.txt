@@ -1,0 +1,7 @@
+commit 2bbb775 2026-12-07T08:54:49Z TZ=UTC CI=1 fresh-db
+migrate exit=0
+seed exit=0
+frontend-build exit=0
+api up
+site up
+playwright exit=0

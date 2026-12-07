@@ -1,0 +1,17 @@
+backend static checks at 2bbb775
+--- check:scope
+All 379 routes are in the permission map and scoped (287 allowlisted).
+exit=0
+--- check:route-tests
+All 379 routes are named by a test.
+exit=0
+--- lint
+Every date the backend formats names its time zone.
+exit=0
+--- docs:architecture --check
+docs/ARCHITECTURE.md matches the code.
+exit=0
+--- docs:permissions (regenerated, git diff must be empty)
+Wrote docs/launch/02-design/permission-matrix.md.
+warning: in the working copy of 'docs/launch/02-design/permission-matrix.md', LF will be replaced by CRLF the next time Git touches it
+exit=0
