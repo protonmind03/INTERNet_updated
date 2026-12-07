@@ -39,3 +39,38 @@ CREATE INDEX IF NOT EXISTS form_outputs_version ON form_outputs (version_id);
 -- that unpublished chain is one of its makers and may not approve it (D-03).
 ALTER TABLE form_template_versions ADD COLUMN IF NOT EXISTS edited_from INTEGER NULL REFERENCES form_template_versions (id) ON DELETE RESTRICT;
 CREATE INDEX IF NOT EXISTS form_template_versions_edited_from ON form_template_versions (edited_from) WHERE edited_from IS NOT NULL;
+
+-- The version a draft was made from is part of who made it (D-03), so it is as
+-- fixed as the file once the version leaves draft (Task 4 re-review N6): the
+-- immutability trigger of 100, with edited_from added. Never filled later: a
+-- version that leaves draft keeps the edited_from it was made with.
+CREATE OR REPLACE FUNCTION form_template_version_immutable() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = 'draft' AND OLD.status NOT IN ('draft', 'pending_approval') THEN
+    RAISE EXCEPTION 'form template version %: a % version cannot go back to draft', OLD.id, OLD.status USING ERRCODE = '55000';
+  END IF;
+  IF OLD.status <> 'draft' THEN
+    -- A NULL column may be filled once (the seeder); nothing else moves.
+    IF OLD.source_key IS NOT NULL AND NEW.source_key IS DISTINCT FROM OLD.source_key THEN
+      RAISE EXCEPTION 'form template version %: source_key cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF OLD.sha256 IS NOT NULL AND NEW.sha256 IS DISTINCT FROM OLD.sha256 THEN
+      RAISE EXCEPTION 'form template version %: sha256 cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF OLD.size_bytes IS NOT NULL AND NEW.size_bytes IS DISTINCT FROM OLD.size_bytes THEN
+      RAISE EXCEPTION 'form template version %: size_bytes cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF OLD.field_schema IS NOT NULL AND NEW.field_schema IS DISTINCT FROM OLD.field_schema THEN
+      RAISE EXCEPTION 'form template version %: field_schema cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF NEW.edited_from IS DISTINCT FROM OLD.edited_from THEN
+      RAISE EXCEPTION 'form template version %: edited_from cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF NEW.version IS DISTINCT FROM OLD.version THEN
+      RAISE EXCEPTION 'form template version %: version cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;

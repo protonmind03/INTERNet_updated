@@ -217,9 +217,11 @@ async function activeDirectorExists(db: Tx): Promise<boolean> {
 type Maker = { kind: string | null; id: string | null; uploaded_at: Date };
 
 /**
- * The makers of a version: its own uploader, and the uploader of every unpublished
- * draft it was edited from (edited_from), back to the last version that was in force
- * (published, archived or purged), which a second person has already approved.
+ * The makers of a version: its own uploader, and the uploader of every version it was
+ * made from (edited_from) that was never in force, back to the last one that was
+ * (published_at set), which a second person has already approved. The walk goes by
+ * published_at, not status: a version can be archived without ever having been in
+ * force (FM-10b, seeded archived), and its maker still counts (Task 4 re-review N1).
  */
 async function makersOf(db: Tx, versionId: number): Promise<Maker[]> {
   return (
@@ -230,7 +232,7 @@ async function makersOf(db: Tx, versionId: number): Promise<Maker[]> {
          UNION ALL
          SELECT p.id, p.edited_from, p.uploaded_by_kind, p.uploaded_by_id, p.uploaded_at, c.depth + 1
            FROM form_template_versions p JOIN chain c ON p.id = c.edited_from
-          WHERE p.status IN ('draft', 'pending_approval') AND c.depth < 500
+          WHERE p.published_at IS NULL AND c.depth < 500
        )
        SELECT uploaded_by_kind AS kind, uploaded_by_id AS id, uploaded_at FROM chain`,
       [versionId]

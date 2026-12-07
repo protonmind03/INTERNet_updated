@@ -13,6 +13,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
+const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { after, before, test } = require("node:test");
@@ -29,6 +30,7 @@ const { registerTemplateRoutes } = require("../src/routes/templates.ts");
 const { publishDue, openRowsPinnedTo, readinessProblems, applyTextPatches, TemplateError } = require("../src/templates/lifecycle.ts");
 const { JOB_NAMES } = require("../src/jobs/registry.ts");
 const { SAMPLE_RECORDS } = require("../src/forms-core/sample.ts");
+const { seedTemplateFiles } = require("../src/templates/seed.ts");
 
 const backendDir = path.join(__dirname, "..");
 const seedDir = path.join(backendDir, "seed-templates");
@@ -859,6 +861,47 @@ test("a character reference that is not a character is a 400, not a 500 (M3)", (
     () => applyTextPatches(bytes, [{ find: "Company", replace: "Agency" }]),
     (error) => error instanceof TemplateError && error.status === 400 && error.code === "BAD_XML"
   );
+});
+
+// ---------------------------------------------------------------- Task 4 re-review N1, N6 (carried into Task 5)
+
+test("an edit of the archived seed FM-10b, never approved, still needs the Director (N1)", async () => {
+  // Store FM-10b's seed file, as the server does at start (only that one form).
+  const entry = JSON.parse(fs.readFileSync(path.join(seedDir, "MANIFEST.json"), "utf8")).find((e) => e.code === "FM-AA-INT-10b");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "t4-n1-"));
+  fs.copyFileSync(path.join(seedDir, entry.file), path.join(dir, entry.file));
+  fs.writeFileSync(path.join(dir, "MANIFEST.json"), JSON.stringify([entry]));
+  const report = await seedTemplateFiles(pool, dir);
+  assert.deepEqual(report.problems, []);
+  const seed = await versionRow("FM-AA-INT-10b", "1.0");
+  assert.equal(seed.status, "archived");
+  assert.equal(seed.published_at, null, "seeded archived, never approved");
+
+  await setDirector(false);
+  const edited = await call(ADMIN_1, "POST", `/api/templates/FM-AA-INT-10b/versions/1.0/edit`, { schema_patch: {}, change_summary: "Reissued the old MOA" });
+  assert.equal(edited.status, 201, JSON.stringify(edited.body));
+  const v = edited.body.version.version;
+  assert.equal(edited.body.version.edited_from, seed.id);
+  assert.equal((await call(ADMIN_1, "POST", `/api/templates/FM-AA-INT-10b/versions/${v}/submit`, {})).status, 200);
+  const byB = await call(ADMIN_2, "POST", `/api/templates/FM-AA-INT-10b/versions/${v}/approve`, { confirm_text: publishText("FM-AA-INT-10b", v), reason: REASON });
+  assert.equal(byB.status, 403, JSON.stringify(byB.body));
+  assert.equal(byB.body.code, "DIRECTOR_APPROVES_SEED", "the chain walks past an archived version that was never in force");
+  await setDirector(true);
+});
+
+test("edited_from cannot change once a version has left draft (N6)", async () => {
+  const code = await newTemplate();
+  assert.equal((await upload(ADMIN_1, code, FORM_V1())).status, 201);
+  const edited = await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.0/edit`, { text_patches: [{ find: "Date: ", replace: "On: " }], change_summary: "A label" });
+  assert.equal(edited.status, 201);
+  const row = await versionRow(code, "1.1");
+  // A draft may still be relinked (nothing has been decided on it).
+  await pool.query(`UPDATE form_template_versions SET edited_from = edited_from WHERE id = $1`, [row.id]);
+  assert.equal((await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.1/submit`, {})).status, 200);
+  await assert.rejects(pool.query(`UPDATE form_template_versions SET edited_from = NULL WHERE id = $1`, [row.id]), (error) => error.code === "55000");
+  const other = await versionRow(code, "1.0");
+  await pool.query(`UPDATE form_template_versions SET status = 'pending_approval' WHERE id = $1`, [other.id]);
+  await assert.rejects(pool.query(`UPDATE form_template_versions SET edited_from = $2 WHERE id = $1`, [other.id, row.id]), (error) => error.code === "55000");
 });
 
 // ---------------------------------------------------------------- reading, scope
