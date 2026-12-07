@@ -694,6 +694,51 @@ test("a failed new copy of a version that has a copy is not tried again every ni
   assert.equal(await manifestCount(row.id), before + 1);
 });
 
+// ---------------------------------------------------------------- carried into Task 6 (T5 N3)
+
+test("a version with no good backup is told to the admins once over two nights of both jobs (T5 N3)", async () => {
+  // No copy yet, due for deletion, and a store that cannot be read back (write-only credentials):
+  // the purge answers 'no_backup' and the backup check another reason, night after night.
+  const { row } = await archivedTemplate({ backup: false });
+  await makeDue(row);
+  const raised = [];
+  const reasons = new Set();
+  await withReads(
+    async () => {
+      throw new Error("AccessDenied");
+    },
+    async () => {
+      for (let night = 0; night < 2; night += 1) {
+        const purge = await purgeDue(pool, { dryRun: false });
+        const purgeSkip = skippedOf(purge, row);
+        assert.ok(purgeSkip, "kept, not purged");
+        reasons.add(purgeSkip.reason);
+        raised.push(...(await backupAlerts(pool, purge.skipped, purge.purged, "purge")).raised.filter((r) => r.id === row.id));
+        const verify = await verifyBackups(pool);
+        const verifyFail = verify.failed.find((f) => f.id === row.id);
+        assert.ok(verifyFail, JSON.stringify(verify.failed));
+        reasons.add(verifyFail.reason);
+        const healthy = [...verify.verified, ...verify.backedUp, ...verify.rebackedUp, ...verify.rekeyed];
+        raised.push(...(await backupAlerts(pool, verify.failed, healthy, "verify")).raised.filter((r) => r.id === row.id));
+      }
+    }
+  );
+  assert.ok(reasons.size >= 2, `the two jobs give two reasons (${[...reasons]}), the case this guards`);
+  assert.equal(raised.length, 1, `told once, not every night: ${JSON.stringify(raised)}`);
+  // The other order (the check first) is told once too.
+  const other = (await archivedTemplate({ backup: false })).row;
+  await pool.query(`UPDATE form_template_versions SET backup_alert = NULL, backup_alert_by = NULL WHERE id = $1`, [other.id]);
+  const order = [];
+  order.push(...(await backupAlerts(pool, [{ id: other.id, reason: "error" }], [], "verify")).raised);
+  order.push(...(await backupAlerts(pool, [{ id: other.id, reason: "no_backup" }], [], "purge")).raised);
+  order.push(...(await backupAlerts(pool, [{ id: other.id, reason: "error" }], [], "verify")).raised);
+  assert.equal(order.length, 1, JSON.stringify(order));
+  // A new reason from the backup check itself is still told (M6 unchanged).
+  assert.equal((await backupAlerts(pool, [{ id: other.id, reason: "decrypt_failed" }], [], "verify")).raised.length, 1);
+  // Cleared by either job when it is healthy again.
+  assert.deepEqual((await backupAlerts(pool, [], [other.id], "purge")).cleared, [other.id]);
+});
+
 test("the test store hook and the local store are refused on any Railway environment (hardening)", () => {
   const env = { TEMPLATE_BACKUP_DIR: BUCKET, TEMPLATE_BACKUP_KEYS: `t5k1:${KEY_1}` };
   for (const name of ["RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT_ID"]) {

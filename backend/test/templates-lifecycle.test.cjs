@@ -451,7 +451,8 @@ test("publish archives the previous version", async () => {
   assert.equal(current.status, "published");
   assert.equal(old.status, "archived");
   assert.ok(old.archived_at);
-  const expected = new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
+  // The Manila date of archiving + 30 (T5 M3): UTC + 8 hours, whatever the test machine's clock zone.
+  const expected = new Date(Date.now() + 8 * 3600e3 + 30 * 86400e3).toISOString().slice(0, 10);
   assert.equal(old.purge_day, expected, "kept 30 days (template_retention_days)");
   const published = (await pool.query(`SELECT COUNT(*)::int AS n FROM form_template_versions WHERE template_id = $1 AND status = 'published'`, [current.template_id])).rows[0].n;
   assert.equal(published, 1);
@@ -967,6 +968,71 @@ test("the API: everyone signed in reads the library; only the admin uploads; a c
   assert.deepEqual(history.body.versions, [], "the seeded versions await approval: nothing in force yet");
   assert.equal((await jsonRequest("/api/templates/FM-AA-INT-01/versions", { headers: authHeaders(student.token) })).response.status, 403);
   assert.equal((await jsonRequest("/api/templates/FM-AA-INT-01/versions/1.0/file", asCoordinator)).response.status, 404, "not published");
+});
+
+// ---------------------------------------------------------------- carried into Task 6 (T4 M1)
+
+test("a scheduled version that can no longer go out is told once to its approver and the admins, and no longer tried (T4 M1)", async () => {
+  const code = await publishedTemplate();
+  const a = await pendingEdit(code, "1.0", [{ find: "Date: ", replace: "On: " }]);
+  const b = await pendingEdit(code, "1.0", [{ find: "Date: ", replace: "At: " }]);
+  const later = new Date(Date.now() + 3600e3).toISOString();
+  const scheduled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${b}/approve`, { confirm_text: publishText(code, b), reason: REASON, effective_at: later });
+  assert.equal(scheduled.status, 200, JSON.stringify(scheduled.body));
+  // Another version goes out first: b's change report is now against the wrong version.
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${a}/approve`, { confirm_text: publishText(code, a), reason: REASON })).status, 200);
+  const rowB = await versionRow(code, b);
+  await pool.query(`UPDATE form_template_versions SET effective_at = NOW() - interval '1 second' WHERE id = $1`, [rowB.id]);
+
+  const told = [];
+  const tell = async (to, note) => {
+    told.push({ to, note });
+  };
+  const first = await publishDue(pool, { tell });
+  assert.ok(first.failed.some((f) => f.id === rowB.id && f.code === "STALE"), JSON.stringify(first));
+  const failedRow = await versionRow(code, b);
+  assert.ok(failedRow.schedule_failed_at, "the schedule is marked failed");
+  assert.match(failedRow.schedule_failure, /another version/i);
+  assert.equal(failedRow.status, "pending_approval", "still waiting for the approver to decide");
+
+  const admins = (await pool.query(`SELECT admin_id FROM system_admins WHERE is_active ORDER BY admin_id`)).rows.map((r) => `admin|${r.admin_id}`);
+  assert.deepEqual(told.map((t) => `${t.to.role}|${t.to.id}`).sort(), ["director|T4-DIR", ...admins].sort(), "the approver and every active admin, once each");
+  assert.ok(told.every((t) => t.note.title && t.note.message.includes(code)), JSON.stringify(told[0]));
+
+  // The next minutes: not tried again, nobody told again.
+  for (let minute = 0; minute < 2; minute += 1) {
+    const next = await publishDue(pool, { tell });
+    assert.ok(!next.failed.some((f) => f.id === rowB.id) && !next.skipped.some((s) => s.id === rowB.id), JSON.stringify(next));
+  }
+  assert.equal(told.length, admins.length + 1);
+  const trail = (await audits(rowB.id)).filter((x) => x.action === "template.schedule_failed");
+  assert.equal(trail.length, 1, "audited once");
+  assert.equal(trail[0].details.code, "STALE");
+
+  // Sent back by the approver: the failure is cleared with the approval.
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${b}/reject`, { reason: "Another version went out first." })).status, 200);
+  const back = await versionRow(code, b);
+  assert.equal(back.status, "draft");
+  assert.equal(back.schedule_failed_at, null);
+  assert.equal(back.schedule_failure, null);
+});
+
+test("a transient failure of the publish job is not marked failed: it is tried again next minute (T4 M1)", async () => {
+  const code = await publishedTemplate();
+  const v = await pendingEdit(code);
+  const later = new Date(Date.now() + 3600e3).toISOString();
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${v}/approve`, { confirm_text: publishText(code, v), reason: REASON, effective_at: later })).status, 200);
+  const row = await versionRow(code, v);
+  await pool.query(`UPDATE form_template_versions SET effective_at = NOW() - interval '1 second' WHERE id = $1`, [row.id]);
+  // A database that drops every connection: nothing is decided about the version.
+  const broken = { query: pool.query.bind(pool), connect: async () => { throw new Error("connection refused"); } };
+  const told = [];
+  const result = await publishDue(broken, { tell: async (to) => told.push(to) });
+  assert.ok(result.skipped.some((s) => s.id === row.id), JSON.stringify(result));
+  assert.ok(!result.failed.some((f) => f.id === row.id));
+  assert.equal(told.length, 0);
+  assert.equal((await versionRow(code, v)).schedule_failed_at, null);
+  assert.ok((await publishDue(pool)).published.includes(row.id), "published once the database is back");
 });
 
 test("the API server schedules templates.publish_due every minute", async () => {

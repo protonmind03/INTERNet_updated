@@ -70,8 +70,17 @@ CREATE TABLE IF NOT EXISTS form_template_versions (
   purged_at              TIMESTAMPTZ,
   backup_key             TEXT,
   backup_verified_at     TIMESTAMPTZ,
-  -- The backup problem last told to the admins (NULL: none), so a standing one is told once.
+  -- The backup problem last told to the admins (NULL: none), so a standing one is told once,
+  -- and which job told it: the purge and the backup check see one missing backup under two
+  -- reasons, and the admins hear of it once (Task 6, carried T5 N3).
   backup_alert           TEXT,
+  backup_alert_by        TEXT CHECK (backup_alert_by IN ('purge', 'verify')),
+  -- A scheduled publish that can no longer go out (another version went out first, the
+  -- file or fields are not ready, a field in use would be dropped): when the job found it
+  -- and why. The job stops trying it; the approver gives it a new date or sends it back
+  -- (Task 6, carried T4 M1).
+  schedule_failed_at     TIMESTAMPTZ,
+  schedule_failure       TEXT,
   UNIQUE (template_id, version)
 );
 

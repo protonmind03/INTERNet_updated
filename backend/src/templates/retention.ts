@@ -289,27 +289,51 @@ const NOT_ALERTED = new Set(["changed", "legal_hold", "in_use"]);
 
 /**
  * Which problems the admins have not been told about yet, and which conditions have
- * cleared (M6). form_template_versions.backup_alert remembers the reason last told;
- * each change is one conditional UPDATE, so two replicas never both tell.
+ * cleared (M6). form_template_versions.backup_alert remembers the reason last told and
+ * backup_alert_by the job that told it; each change is one conditional UPDATE under the
+ * row's lock, so two replicas never both tell.
+ *
+ * The two jobs see one missing backup under two reasons (the purge: 'no_backup'; the
+ * check: why its new copy failed), so they never take turns telling it (T5 N3):
+ *   - the purge ("purge") tells a problem only when none is on record, and never
+ *     overwrites one;
+ *   - the backup check ("verify") takes over a problem the purge told without telling it
+ *     again, and tells a change of its own reason (M6) as before.
+ * Either job clears it once the version is healthy.
  */
 export async function backupAlerts(
   db: Pick<Db, "query">,
   problems: { id: number; reason: string }[],
-  healthy: number[]
+  healthy: number[],
+  by: "purge" | "verify" = "verify"
 ): Promise<{ raised: { id: number; reason: string }[]; cleared: number[] }> {
   const raised: { id: number; reason: string }[] = [];
   for (const problem of problems) {
     if (NOT_ALERTED.has(problem.reason)) continue;
-    const changed = await db.query(
-      `UPDATE form_template_versions SET backup_alert = $2 WHERE id = $1 AND backup_alert IS DISTINCT FROM $2`,
+    if (by === "purge") {
+      const told = await db.query(
+        `UPDATE form_template_versions SET backup_alert = $2, backup_alert_by = 'purge' WHERE id = $1 AND backup_alert IS NULL`,
+        [problem.id, problem.reason]
+      );
+      if (told.rowCount) raised.push({ id: problem.id, reason: problem.reason });
+      continue;
+    }
+    const changed = await db.query<{ was: string | null; was_by: string | null }>(
+      `WITH old AS (SELECT id, backup_alert, backup_alert_by FROM form_template_versions WHERE id = $1 FOR UPDATE)
+       UPDATE form_template_versions v SET backup_alert = $2, backup_alert_by = 'verify'
+         FROM old
+        WHERE v.id = old.id AND (old.backup_alert IS DISTINCT FROM $2 OR old.backup_alert_by IS DISTINCT FROM 'verify')
+       RETURNING old.backup_alert AS was, old.backup_alert_by AS was_by`,
       [problem.id, problem.reason]
     );
-    if (changed.rowCount) raised.push({ id: problem.id, reason: problem.reason });
+    const before = changed.rows[0];
+    // A problem the purge already told is the same missing backup: taken over quietly.
+    if (before && (before.was === null || before.was_by !== "purge")) raised.push({ id: problem.id, reason: problem.reason });
   }
   const cleared = healthy.length
     ? (
         await db.query<{ id: number }>(
-          `UPDATE form_template_versions SET backup_alert = NULL WHERE id = ANY($1::int[]) AND backup_alert IS NOT NULL RETURNING id`,
+          `UPDATE form_template_versions SET backup_alert = NULL, backup_alert_by = NULL WHERE id = ANY($1::int[]) AND backup_alert IS NOT NULL RETURNING id`,
           [healthy]
         )
       ).rows.map((r) => r.id)

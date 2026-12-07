@@ -9,7 +9,7 @@ import { sampleFillData } from "../forms-core/sample";
 import type { FieldSchema, FieldType } from "../forms-core/sources";
 import { cleanId, sameId } from "../services/ids";
 import { logger } from "../services/logger";
-import { phSql } from "../services/phTime";
+import { phClock, phSql } from "../services/phTime";
 import { deletePrivateFile, newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
 import { backupVersion } from "./backup";
 import { describeDiff, diffVersions, headerFacts, type DiffReport } from "./diff";
@@ -120,6 +120,8 @@ export type VersionRow = {
   legal_hold: boolean;
   backup_key: string | null;
   backup_verified_at: string | null;
+  schedule_failed_at: string | null;
+  schedule_failure: string | null;
 };
 
 const VERSION_COLUMNS = `v.id, v.template_id, t.code, t.title, t.campus_id, v.version, v.psu_revision,
@@ -127,7 +129,7 @@ const VERSION_COLUMNS = `v.id, v.template_id, t.code, t.title, t.campus_id, v.ve
   v.field_schema, v.change_summary, v.supersedes_version_id, v.edited_from, v.uploaded_by_kind, v.uploaded_by_id, v.uploaded_at,
   v.submitted_at, v.approved_by_kind, v.approved_by_id, v.approved_at, v.approval_reason, v.approval_fallback,
   v.effective_at, v.published_at, v.archived_at, to_char(v.purge_after, 'YYYY-MM-DD') AS purge_after, v.purged_at,
-  t.legal_hold, v.backup_key, v.backup_verified_at`;
+  t.legal_hold, v.backup_key, v.backup_verified_at, v.schedule_failed_at, v.schedule_failure`;
 
 /**
  * A version as the API shows it: never its store or backup key. purge_after is the
@@ -963,7 +965,8 @@ async function decide(ctx: Ctx, id: number, decision: Decision, mode: "approve" 
     const now = (await client.query<{ now: Date }>(`SELECT NOW() AS now`)).rows[0].now;
     const publishNow = !when || when.getTime() <= now.getTime();
     if (approved) {
-      await client.query(`UPDATE form_template_versions SET effective_at = $2 WHERE id = $1`, [id, when]);
+      // A new date is a new try: a schedule the job had given up on (schedule_failed_at) is live again.
+      await client.query(`UPDATE form_template_versions SET effective_at = $2, schedule_failed_at = NULL, schedule_failure = NULL WHERE id = $1`, [id, when]);
       await audit(client, ctx.actor, "template.schedule", id, { code: row.code, version: row.version, effective_at: when?.toISOString() ?? null, reason, approval_fallback: fallback });
     } else {
       await client.query(
@@ -1001,7 +1004,7 @@ export async function rejectVersion(ctx: Ctx, id: number, reason: unknown): Prom
     await client.query(
       `UPDATE form_template_versions
        SET status = 'draft', submitted_at = NULL, approved_by_kind = NULL, approved_by_id = NULL, approved_at = NULL,
-           approval_reason = NULL, approval_fallback = FALSE, effective_at = NULL
+           approval_reason = NULL, approval_fallback = FALSE, effective_at = NULL, schedule_failed_at = NULL, schedule_failure = NULL
        WHERE id = $1`,
       [id]
     );
@@ -1046,30 +1049,97 @@ export async function rollback(
   });
 }
 
+/** Someone told about a form template, in the app (and by push and email where set up): server.ts createNotification. */
+export type Recipient = { role: "coordinator" | "director" | "admin"; id: string };
+export type Note = { title: string; message: string; link?: string; type?: string; entity?: { type: string; id: string | number } };
+export type Tell = (to: Recipient, note: Note) => Promise<void>;
+
+/** The actor of the publish job's own audit rows (audit_log allows only real roles). */
+const PUBLISH_JOB: Actor = { role: "admin", id: "system:templates.publish_due" };
+
+/**
+ * Why a scheduled publish can no longer go out by itself: another version went out
+ * first (STALE), the file or fields are not ready (NOT_READY), or a field in use would
+ * be dropped (FIELDS_IN_USE). Only a person can cure these (send it back, give mappings,
+ * a new date), so trying again every minute only repeats them (T4 M1).
+ */
+const FINAL_SCHEDULE_FAILURES: ReadonlySet<string> = new Set(["STALE", "NOT_READY", "FIELDS_IN_USE"]);
+
+/**
+ * Gives up on a scheduled publish: marks it (schedule_failed_at, schedule_failure) under
+ * the template's lock, with its audit row. Returns the version when this call marked it,
+ * null when it was decided meanwhile or another worker marked it first, so it is told once.
+ */
+async function markScheduleFailed(db: Db, id: number, code: string, reason: string): Promise<VersionRow | null> {
+  return inTransaction(db, async (client) => {
+    const first = await versionById(client, id);
+    await findTemplate(client, first.code, true);
+    const row = await versionById(client, id, true);
+    if (row.status !== "pending_approval" || row.approved_at === null || row.schedule_failed_at !== null) return null;
+    await client.query(`UPDATE form_template_versions SET schedule_failed_at = NOW(), schedule_failure = $2 WHERE id = $1`, [id, reason]);
+    await audit(client, PUBLISH_JOB, "template.schedule_failed", id, {
+      code,
+      version: row.version,
+      effective_at: row.effective_at ? new Date(row.effective_at).toISOString() : null,
+      reason,
+      approved_by: row.approved_by_id,
+    });
+    return row;
+  });
+}
+
+/** The approver of a version and every active administrator, once each. */
+async function approverAndAdmins(db: Pick<Db, "query">, row: VersionRow): Promise<Recipient[]> {
+  const admins = (await db.query<{ admin_id: string }>(`SELECT admin_id FROM system_admins WHERE is_active ORDER BY admin_id`)).rows;
+  const out: Recipient[] = [];
+  if (row.approved_by_kind === "director" && row.approved_by_id) out.push({ role: "director", id: row.approved_by_id });
+  for (const admin of admins) out.push({ role: "admin", id: admin.admin_id });
+  if (row.approved_by_kind === "admin" && row.approved_by_id && !admins.some((a) => sameId(a.admin_id, row.approved_by_id))) {
+    out.push({ role: "admin", id: row.approved_by_id });
+  }
+  return out;
+}
+
+export type PublishDueResult = {
+  published: number[];
+  /** Not published this minute, tried again next minute (a database or file read that failed). */
+  skipped: { id: number; reason: string }[];
+  /** Given up on this run, told once and not tried again until a person decides (T4 M1). */
+  failed: { id: number; code: string; reason: string }[];
+};
+
 /**
  * The job templates.publish_due (every minute): approved versions whose effective date
  * has come are published, each in its own transaction, by their approver. One that can
- * no longer be published (a newer version went out, a field came into use) stays
- * waiting and is reported; the Director sends it back or reschedules it.
+ * no longer be published by itself (a newer version went out, it is not ready, a field
+ * in use would be dropped) is marked failed and audited, its approver and the active
+ * administrators are told once (`tell`), and the job stops trying it; the approver sends
+ * it back or gives it a new date. Anything else (the database, a file read) is only
+ * logged and tried again next minute.
  */
-export async function publishDue(db: Db): Promise<{ published: number[]; skipped: { id: number; reason: string }[] }> {
+export async function publishDue(db: Db, options: { tell?: Tell } = {}): Promise<PublishDueResult> {
   const due = (
     await db.query<{ id: number }>(
       `SELECT id FROM form_template_versions
-       WHERE status = 'pending_approval' AND approved_at IS NOT NULL AND effective_at <= NOW()
+       WHERE status = 'pending_approval' AND approved_at IS NOT NULL AND effective_at <= NOW() AND schedule_failed_at IS NULL
        ORDER BY effective_at, id`
     )
   ).rows;
-  const published: number[] = [];
-  const skipped: { id: number; reason: string }[] = [];
+  const result: PublishDueResult = { published: [], skipped: [], failed: [] };
   for (const { id } of due) {
     try {
       const done = await inTransaction(db, async (client) => {
         const first = await versionById(client, id);
         const template = await findTemplate(client, first.code, true);
         const row = await versionById(client, id, true);
-        // Decided meanwhile (published by another worker, sent back): nothing to do.
-        if (row.status !== "pending_approval" || row.approved_at === null || !row.effective_at || new Date(row.effective_at) > (await client.query<{ now: Date }>(`SELECT NOW() AS now`)).rows[0].now) {
+        // Decided meanwhile (published by another worker, sent back, given up on): nothing to do.
+        if (
+          row.status !== "pending_approval" ||
+          row.approved_at === null ||
+          row.schedule_failed_at !== null ||
+          !row.effective_at ||
+          new Date(row.effective_at) > (await client.query<{ now: Date }>(`SELECT NOW() AS now`)).rows[0].now
+        ) {
           return false;
         }
         requireReady(row);
@@ -1082,14 +1152,49 @@ export async function publishDue(db: Db): Promise<{ published: number[]; skipped
         await publishLocked(client, approver, template, row, { scheduled: true, effective_at: new Date(row.effective_at).toISOString(), approval_fallback: row.approval_fallback });
         return true;
       });
-      if (done) published.push(id);
+      if (done) result.published.push(id);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      skipped.push({ id, reason });
+      if (error instanceof TemplateError && FINAL_SCHEDULE_FAILURES.has(error.code)) {
+        try {
+          const marked = await markScheduleFailed(db, id, error.code, reason);
+          if (marked) {
+            result.failed.push({ id, code: error.code, reason });
+            logger.warn({ versionId: id, code: error.code, reason }, "a scheduled form template version cannot be published; the job stops trying it");
+            if (options.tell) await tellScheduleFailed(db, options.tell, marked, reason);
+          }
+          continue;
+        } catch (markError) {
+          logger.error({ err: markError, versionId: id }, "a failed scheduled form template version could not be marked");
+        }
+      }
+      result.skipped.push({ id, reason });
       logger.warn({ versionId: id, reason }, "a scheduled form template version was not published");
     }
   }
-  return { published, skipped };
+  return result;
+}
+
+/** "2026-12-08 14:30", the Manila date and time of a moment. */
+export function manilaWhen(at: Date): string {
+  const { date, time } = phClock(at);
+  return `${date} ${time.slice(0, 5)}`;
+}
+
+/** One notification each to the approver and the administrators; a failure to tell one never stops the others. */
+async function tellScheduleFailed(db: Pick<Db, "query">, tell: Tell, row: VersionRow, reason: string): Promise<void> {
+  const when = row.effective_at ? manilaWhen(new Date(row.effective_at)) : "its date";
+  const note: Note = {
+    title: "A scheduled form version did not go out",
+    message: `${row.code} v${row.version} was due on ${when} (Manila time) but cannot be published: ${reason}. Send it back to draft or give it a new date.`,
+    type: "system",
+    entity: { type: "form_template_version", id: row.id },
+  };
+  for (const to of await approverAndAdmins(db, row)) {
+    await tell(to, { ...note, link: to.role === "director" ? "/director/approvals" : "/admin/templates" }).catch((err) =>
+      logger.warn({ err, versionId: row.id }, "someone could not be told about a failed scheduled form template version")
+    );
+  }
 }
 
 // ---------------------------------------------------------------- reading for the API

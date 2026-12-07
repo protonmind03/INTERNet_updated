@@ -155,7 +155,7 @@ import { cleanId, sameId, sqlSameId } from "./services/ids";
 import { isLivenessPrompt, pickLivenessPrompts, requiredPrompts, syncLivenessStrict, type LivenessLevel, type LivenessPrompt } from "./services/liveness";
 import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./services/photoRedo";
 import { describeSeedReport, seedTemplateFiles } from "./templates/seed";
-import { publishDue } from "./templates/lifecycle";
+import { publishDue, type Tell } from "./templates/lifecycle";
 import { backupAlerts, purgeDue, verifyBackups } from "./templates/retention";
 import { registerTemplateRoutes } from "./routes/templates";
 import {
@@ -10884,12 +10884,23 @@ registerAdminRoutes(app, {
 registerTraineeRecordRoutes(app, { pool, requireRole, notifyCoordinators });
 // Plan A Task 4: the form template library, its versions and their approval (routes/templates.ts).
 registerTemplateRoutes(app, { pool, requireRole });
+/** Tells one person about a form template, through the app's notifications (push follows their settings). */
+const tellAboutTemplate: Tell = (to, note) =>
+  createNotification({
+    ...(to.role === "coordinator" ? { coordinatorId: to.id } : to.role === "director" ? { directorId: to.id } : { adminId: to.id }),
+    title: note.title,
+    message: note.message,
+    type: note.type,
+    link: note.link,
+    entity: note.entity,
+  });
 // Approved template versions whose effective date has come are published, checked every minute.
+// One that can no longer go out by itself is given up on, and its approver and the admins told once.
 registerWorker(
   "templates.publish_due",
   async () => {
-    const { published, skipped } = await publishDue(pool);
-    if (published.length || skipped.length) logger.info({ published, skipped }, "scheduled form template versions");
+    const { published, skipped, failed } = await publishDue(pool, { tell: tellAboutTemplate });
+    if (published.length || skipped.length || failed.length) logger.info({ published, skipped, failed }, "scheduled form template versions");
   },
   { policy: "short", cron: "* * * * *", retryLimit: 0 }
 );
@@ -10911,7 +10922,7 @@ registerWorker(
     const { purged, skipped } = await purgeDue(pool, { dryRun: false });
     if (purged.length || skipped.length) logger.info({ purged, skipped }, "form template purge");
     // A legal hold, a version in use or a lock race is expected (never told); the rest once each.
-    const { raised } = await backupAlerts(pool, skipped, purged);
+    const { raised } = await backupAlerts(pool, skipped, purged, "purge");
     if (raised.length) {
       await tellAdminsAboutTemplateBackups(
         "Old form template files were kept",
@@ -10935,7 +10946,7 @@ registerWorker(
       "form template backup check"
     );
     const healthy = [...report.verified, ...report.backedUp, ...report.rebackedUp, ...report.rekeyed];
-    const { raised, cleared } = await backupAlerts(pool, report.failed, healthy);
+    const { raised, cleared } = await backupAlerts(pool, report.failed, healthy, "verify");
     if (raised.length) {
       await tellAdminsAboutTemplateBackups(
         "A form template backup failed its check",
