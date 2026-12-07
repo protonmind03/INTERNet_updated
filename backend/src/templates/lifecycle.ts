@@ -7,6 +7,7 @@ import type { Scope } from "../auth/scope";
 import { fillTemplate, UnsupportedTagError } from "../forms-core/fill";
 import { sampleFillData } from "../forms-core/sample";
 import type { FieldSchema, FieldType } from "../forms-core/sources";
+import { cleanId, sameId } from "../services/ids";
 import { logger } from "../services/logger";
 import { deletePrivateFile, newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
 import { backupVersion } from "./backup";
@@ -36,9 +37,12 @@ import { inspectDocx, scanFile } from "./guard";
 |   publishDue      the job (templates.publish_due, every minute) that
 |                   publishes approved versions whose date has come
 |
-| Who approves (D-03): the Director. An administrator only while no Director
-| account is active, and never their own upload; such an approval is flagged
-| approval_fallback. Nobody approves a version they uploaded.
+| Who approves (D-03): the Director. Nobody approves a version they uploaded
+| or edited, or one edited from a draft they uploaded (the edited_from chain
+| back to the last version in force). An administrator only while no Director
+| account is active, never for a seeded version, and never from an account
+| one of the makers made or made after the version was uploaded; such an
+| approval is flagged approval_fallback.
 |
 | Publishing is refused when
 |   - the version has no file or fields yet (the seeder has not run, or
@@ -97,6 +101,7 @@ export type VersionRow = {
   field_schema: FieldSchema | null;
   change_summary: string;
   supersedes_version_id: number | null;
+  edited_from: number | null;
   uploaded_by_kind: string | null;
   uploaded_by_id: string | null;
   uploaded_at: string;
@@ -115,7 +120,7 @@ export type VersionRow = {
 
 const VERSION_COLUMNS = `v.id, v.template_id, t.code, t.title, t.campus_id, v.version, v.psu_revision,
   to_char(v.psu_revision_date, 'YYYY-MM-DD') AS psu_revision_date, v.status, v.source_key, v.sha256, v.size_bytes,
-  v.field_schema, v.change_summary, v.supersedes_version_id, v.uploaded_by_kind, v.uploaded_by_id, v.uploaded_at,
+  v.field_schema, v.change_summary, v.supersedes_version_id, v.edited_from, v.uploaded_by_kind, v.uploaded_by_id, v.uploaded_at,
   v.submitted_at, v.approved_by_kind, v.approved_by_id, v.approved_at, v.approval_reason, v.approval_fallback,
   v.effective_at, v.published_at, v.archived_at, to_char(v.purge_after, 'YYYY-MM-DD') AS purge_after, v.purged_at`;
 
@@ -208,17 +213,81 @@ async function activeDirectorExists(db: Tx): Promise<boolean> {
   return (await db.query<{ ok: boolean }>(`SELECT EXISTS (SELECT 1 FROM directors WHERE is_active) AS ok`)).rows[0].ok;
 }
 
+/** One maker of a version: who uploaded or edited it, and when. */
+type Maker = { kind: string | null; id: string | null; uploaded_at: Date };
+
 /**
- * D-03: the Director approves; nobody approves a version they uploaded; an administrator
- * only while no Director account is active (approval_fallback). Returns the fallback flag.
+ * The makers of a version: its own uploader, and the uploader of every unpublished
+ * draft it was edited from (edited_from), back to the last version that was in force
+ * (published, archived or purged), which a second person has already approved.
  */
-async function approverCheck(db: Tx, actor: Actor, uploader: { kind: string | null; id: string | null }): Promise<boolean> {
-  if (uploader.kind && uploader.kind === actor.role && uploader.id === actor.id) {
-    throw refuse(403, "OWN_UPLOAD", "You uploaded this version, so someone else must approve it.");
+async function makersOf(db: Tx, versionId: number): Promise<Maker[]> {
+  return (
+    await db.query<Maker>(
+      `WITH RECURSIVE chain AS (
+         SELECT id, edited_from, uploaded_by_kind, uploaded_by_id, uploaded_at, 0 AS depth
+           FROM form_template_versions WHERE id = $1
+         UNION ALL
+         SELECT p.id, p.edited_from, p.uploaded_by_kind, p.uploaded_by_id, p.uploaded_at, c.depth + 1
+           FROM form_template_versions p JOIN chain c ON p.id = c.edited_from
+          WHERE p.status IN ('draft', 'pending_approval') AND c.depth < 500
+       )
+       SELECT uploaded_by_kind AS kind, uploaded_by_id AS id, uploaded_at FROM chain`,
+      [versionId]
+    )
+  ).rows;
+}
+
+/**
+ * The administrator approving under the fallback must be a real second person:
+ * not an account one of the makers made (its admin grant's granted_by, or the
+ * account.create audit row), and not one made after the work began (D-03, review I4).
+ */
+async function fallbackAccountCheck(db: Tx, actor: Actor, makers: Maker[]): Promise<void> {
+  const account = (
+    await db.query<{ made_at: Date | null; granted_by: string[]; created_by: string[] }>(
+      `SELECT COALESCE(
+                (SELECT MIN(g.granted_at) FROM role_grants g
+                  WHERE g.account_kind = 'admin' AND g.role = 'admin' AND TRIM(g.account_id) = TRIM(a.admin_id)),
+                a.created_at::timestamptz) AS made_at,
+              ARRAY(SELECT COALESCE(g.granted_by, '') FROM role_grants g
+                     WHERE g.account_kind = 'admin' AND TRIM(g.account_id) = TRIM(a.admin_id)) AS granted_by,
+              ARRAY(SELECT l.actor_id FROM audit_log l
+                     WHERE l.action = 'account.create' AND l.entity_type = 'admin' AND TRIM(l.entity_id) = TRIM(a.admin_id)) AS created_by
+         FROM system_admins a WHERE TRIM(a.admin_id) = $1`,
+      [cleanId(actor.id)]
+    )
+  ).rows[0];
+  if (!account || !account.made_at) throw refuse(403, "FORBIDDEN", "Your administrator account was not found.");
+  const makerIds = makers.filter((m) => m.kind === "admin").map((m) => m.id);
+  if ([...account.granted_by, ...account.created_by].some((by) => makerIds.some((id) => sameId(by, id)))) {
+    throw refuse(403, "FALLBACK_SAME_PERSON", "Your account was made by someone who uploaded or edited this version, so only the OJT Director can approve it.");
+  }
+  const started = Math.min(...makers.map((m) => new Date(m.uploaded_at).getTime()));
+  if (new Date(account.made_at).getTime() > started) {
+    throw refuse(403, "FALLBACK_ACCOUNT_TOO_NEW", "Your account was made after this version was uploaded, so only the OJT Director can approve it.");
+  }
+}
+
+/**
+ * D-03: the Director approves; nobody approves a version they uploaded or edited (or a
+ * draft it was made from); an administrator only while no Director account is active,
+ * only for a version people made (a seeded one waits for the Director), and only from
+ * an account none of its makers made, older than the work (approval_fallback).
+ * Returns the fallback flag.
+ */
+async function approverCheck(db: Tx, actor: Actor, versionId: number): Promise<boolean> {
+  const makers = await makersOf(db, versionId);
+  if (makers.some((m) => m.kind === actor.role && sameId(m.id, actor.id))) {
+    throw refuse(403, "OWN_UPLOAD", "You uploaded or edited this version (or a draft it was made from), so someone else must approve it.");
   }
   if (isDirector(actor)) return false;
   if (isAdmin(actor)) {
     if (await activeDirectorExists(db)) throw refuse(403, "DIRECTOR_APPROVES", "The OJT Director approves form templates.");
+    if (makers.some((m) => m.kind !== "admin")) {
+      throw refuse(403, "DIRECTOR_APPROVES_SEED", "This version came with the app, not from a person, so only the OJT Director can approve it.");
+    }
+    await fallbackAccountCheck(db, actor, makers);
     return true;
   }
   throw refuse(403, "FORBIDDEN", "Only the OJT Director approves form templates.");
@@ -368,7 +437,7 @@ async function createDraft(
   ctx: Ctx,
   code: string,
   prepared: Prepared,
-  options: { version?: unknown; changeSummary: unknown; schema?: FieldSchema; action: string; details: Record<string, unknown> }
+  options: { version?: unknown; changeSummary: unknown; schema?: FieldSchema; editedFrom?: number; action: string; details: Record<string, unknown> }
 ): Promise<VersionRow> {
   requireAdmin(ctx.actor);
   const changeSummary = checkSummary(options.changeSummary);
@@ -390,8 +459,8 @@ async function createDraft(
         await client.query<{ id: number }>(
           `INSERT INTO form_template_versions
              (template_id, version, psu_revision, psu_revision_date, status, source_key, sha256, size_bytes, field_schema,
-              change_summary, supersedes_version_id, uploaded_by_kind, uploaded_by_id)
-           VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8::jsonb, $9, $10, $11, $12) RETURNING id`,
+              change_summary, supersedes_version_id, uploaded_by_kind, uploaded_by_id, edited_from)
+           VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13) RETURNING id`,
           [
             template.id,
             version,
@@ -405,6 +474,7 @@ async function createDraft(
             published?.id ?? null,
             ctx.actor.role,
             ctx.actor.id,
+            options.editedFrom ?? null,
           ]
         )
       ).rows[0].id;
@@ -447,9 +517,14 @@ const XML_TEXT_RUN = /(<w:t\b[^>]*>)([^<]*)(<\/w:t>)/g;
 const XML_PARAGRAPH = /<w:p\b[^>]*?(?:\/>|>[\s\S]*?<\/w:p>)/g;
 const NAMED: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
 const decodeXml = (text: string) =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi, (_m, ref: string) =>
-    ref[0] === "#" ? String.fromCodePoint(ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10)) : NAMED[ref.toLowerCase()]
-  );
+  text.replace(/&(#x[0-9a-f]+|#\d+|lt|gt|amp|quot|apos);/gi, (_m, ref: string) => {
+    if (ref[0] !== "#") return NAMED[ref.toLowerCase()];
+    const point = ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+    if (!Number.isInteger(point) || point < 0 || point > 0x10ffff) {
+      throw refuse(400, "BAD_XML", `The form's text has a character reference that is not a character (&${ref.slice(0, 12)};).`);
+    }
+    return String.fromCodePoint(point);
+  });
 const encodeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Replaces `find` with `replace` in one paragraph's text, across its runs. Returns the paragraph and how many were replaced. */
@@ -584,6 +659,7 @@ export async function editVersion(
   return createDraft(ctx, code, prepared, {
     changeSummary,
     schema,
+    editedFrom: from.id,
     action: "template.edit",
     details: { from_version: from.version, text_changes: patches.length },
   });
@@ -698,15 +774,16 @@ export function automationFieldsOf(_code: string): string[] {
 }
 
 /** Whether publishing `next` over `current` would drop a field still in use with no mapping. */
-export async function publishBlock(db: Tx, current: VersionRow, next: VersionRow): Promise<PublishBlock> {
+/** `mapped`: the old field names mapped for this publish; by default those stored for `next` at its submit. */
+export async function publishBlock(db: Tx, current: VersionRow, next: VersionRow, mapped?: ReadonlySet<string>): Promise<PublishBlock> {
   const { report } = await changeReport(current, next);
   if (!report) return NO_BLOCK;
   const atRisk = [...new Set([...report.fieldsRemoved, ...report.fieldsRenamed.map((r) => r.from)])];
   if (!atRisk.length) return NO_BLOCK;
-  const mapped = new Set(
-    (await db.query<{ from_field: string }>(`SELECT from_field FROM form_field_mappings WHERE version_id = $1`, [next.id])).rows.map((r) => r.from_field)
-  );
-  const unmapped = atRisk.filter((field) => !mapped.has(field));
+  const covered =
+    mapped ??
+    new Set((await db.query<{ from_field: string }>(`SELECT from_field FROM form_field_mappings WHERE version_id = $1`, [next.id])).rows.map((r) => r.from_field));
+  const unmapped = atRisk.filter((field) => !covered.has(field));
   if (!unmapped.length) return NO_BLOCK;
   const openRows = await openRowsPinnedTo(db, current.id);
   const automations = automationFieldsOf(current.code);
@@ -720,7 +797,7 @@ function requireNoBlock(block: PublishBlock, row: VersionRow): void {
   throw refuse(
     422,
     "FIELDS_IN_USE",
-    `${row.code} v${row.version} removes or renames fields still in use (${block.fields.map((f) => `{{${f}}}`).join(", ")}). Map each to a field of the new version, or to nothing, when sending it for approval.`,
+    `${row.code} v${row.version} removes or renames fields still in use (${block.fields.map((f) => `{{${f}}}`).join(", ")}). Map each to a field of the new version, or to nothing (in the submission, or in the rollback request).`,
     { fields: block.fields, openRows: block.openRows, automations: block.automations }
   );
 }
@@ -740,6 +817,19 @@ function checkMappings(value: unknown): Mapping[] {
     }
     return { from, to: typeof to === "string" && to ? to : null };
   });
+}
+
+/** Each mapping names a field `next` removes or renames from `current`, and a field `next` has (or none). */
+async function validateMappings(mappings: Mapping[], current: VersionRow | null, next: VersionRow): Promise<void> {
+  if (!mappings.length) return;
+  if (!current) throw refuse(400, "BAD_MAPPING", "There is no version in force, so there is nothing to map from.");
+  const { report } = await changeReport(current, next);
+  const dropped = new Set([...(report?.fieldsRemoved ?? []), ...(report?.fieldsRenamed ?? []).map((r) => r.from)]);
+  const names = new Set((next.field_schema ?? []).map((f) => f.name));
+  for (const mapping of mappings) {
+    if (!dropped.has(mapping.from)) throw refuse(400, "BAD_MAPPING", `{{${mapping.from}}} is not removed or renamed by this version.`, { field: mapping.from });
+    if (mapping.to !== null && !names.has(mapping.to)) throw refuse(400, "BAD_MAPPING", `This version has no field {{${mapping.to}}}.`, { field: mapping.to });
+  }
 }
 
 function parseWhen(value: unknown, what: string): Date | null {
@@ -763,16 +853,7 @@ export async function submitVersion(ctx: Ctx, id: number, options: { effectiveAt
     if (row.status !== "draft") throw refuse(409, "WRONG_STATUS", `${row.code} v${row.version} is ${row.status.replace("_", " ")}, not a draft.`);
     requireReady(row);
     const published = await publishedOf(client, row.template_id);
-    if (mappings.length) {
-      if (!published) throw refuse(400, "BAD_MAPPING", "There is no version in force, so there is nothing to map from.");
-      const { report } = await changeReport(published, row);
-      const dropped = new Set([...(report?.fieldsRemoved ?? []), ...(report?.fieldsRenamed ?? []).map((r) => r.from)]);
-      const names = new Set((row.field_schema ?? []).map((f) => f.name));
-      for (const mapping of mappings) {
-        if (!dropped.has(mapping.from)) throw refuse(400, "BAD_MAPPING", `{{${mapping.from}}} is not removed or renamed by this version.`, { field: mapping.from });
-        if (mapping.to !== null && !names.has(mapping.to)) throw refuse(400, "BAD_MAPPING", `This version has no field {{${mapping.to}}}.`, { field: mapping.to });
-      }
-    }
+    await validateMappings(mappings, published, row);
     await client.query(`DELETE FROM form_field_mappings WHERE version_id = $1`, [id]);
     for (const mapping of mappings) {
       await client.query(`INSERT INTO form_field_mappings (version_id, from_field, to_field) VALUES ($1, $2, $3)`, [id, mapping.from, mapping.to]);
@@ -835,7 +916,7 @@ async function decide(ctx: Ctx, id: number, decision: Decision, mode: "approve" 
     const first = await versionById(client, id);
     const template = await findTemplate(client, first.code, true);
     const row = await versionById(client, id, true);
-    const fallback = await approverCheck(client, ctx.actor, { kind: row.uploaded_by_kind, id: row.uploaded_by_id });
+    const fallback = await approverCheck(client, ctx.actor, row.id);
     if (row.status !== "pending_approval") {
       throw refuse(409, "WRONG_STATUS", `${row.code} v${row.version} is ${row.status.replace("_", " ")}, not awaiting approval.`, { status: row.status });
     }
@@ -892,7 +973,7 @@ export async function rejectVersion(ctx: Ctx, id: number, reason: unknown): Prom
     const first = await versionById(client, id);
     await findTemplate(client, first.code, true);
     const row = await versionById(client, id, true);
-    await approverCheck(client, ctx.actor, { kind: row.uploaded_by_kind, id: row.uploaded_by_id });
+    await approverCheck(client, ctx.actor, row.id);
     if (row.status !== "pending_approval") throw refuse(409, "WRONG_STATUS", `${row.code} v${row.version} is ${row.status.replace("_", " ")}, not awaiting approval.`);
     await client.query(
       `UPDATE form_template_versions
@@ -907,12 +988,17 @@ export async function rejectVersion(ctx: Ctx, id: number, reason: unknown): Prom
 }
 
 /** The version in force is archived and an archived one published again, approved inline (typed "ROLLBACK <code> v<version>"). */
-export async function rollback(ctx: Ctx, code: string, options: { toVersionId: number; reason: unknown; confirmText: unknown }): Promise<VersionRow> {
+export async function rollback(
+  ctx: Ctx,
+  code: string,
+  options: { toVersionId: number; reason: unknown; confirmText: unknown; mappings?: unknown }
+): Promise<VersionRow> {
+  const mappings = checkMappings(options.mappings);
   return inTransaction(ctx.db, async (client) => {
     const template = await findTemplate(client, code, true);
     const target = await versionById(client, options.toVersionId, true);
     if (target.template_id !== template.id) throw refuse(404, "NOT_FOUND", "That version was not found.");
-    const fallback = await approverCheck(client, ctx.actor, { kind: target.uploaded_by_kind, id: target.uploaded_by_id });
+    const fallback = await approverCheck(client, ctx.actor, target.id);
     if (target.status !== "archived") {
       throw refuse(409, "WRONG_STATUS", `Only an archived version can be published again; ${code} v${target.version} is ${target.status.replace("_", " ")}.`);
     }
@@ -921,8 +1007,17 @@ export async function rollback(ctx: Ctx, code: string, options: { toVersionId: n
     checkConfirmation(options.confirmText, confirmationText("ROLLBACK", code, target.version));
     const reason = checkReason(options.reason);
     requireReady(target);
-    requireNoBlock(await publishBlock(client, current, target), target);
-    await audit(client, ctx.actor, "template.rollback", target.id, { code, from_version: current.version, to_version: target.version, reason, approval_fallback: fallback });
+    // The mappings of this rollback (current -> target), never those stored when target was first submitted.
+    await validateMappings(mappings, current, target);
+    requireNoBlock(await publishBlock(client, current, target, new Set(mappings.map((m) => m.from))), target);
+    await audit(client, ctx.actor, "template.rollback", target.id, {
+      code,
+      from_version: current.version,
+      to_version: target.version,
+      reason,
+      approval_fallback: fallback,
+      mappings: mappings.map((m) => `${m.from} -> ${m.to ?? "(none)"}`),
+    });
     await publishLocked(client, ctx.actor, template, target, { rollback: true, approval_fallback: fallback });
     return versionById(client, target.id);
   });

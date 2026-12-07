@@ -33,3 +33,9 @@ CREATE TABLE IF NOT EXISTS form_outputs (
 );
 CREATE INDEX IF NOT EXISTS form_outputs_student ON form_outputs (student_id, generated_at DESC);
 CREATE INDEX IF NOT EXISTS form_outputs_version ON form_outputs (version_id);
+
+-- A draft made by the in-system edit names the version it was edited from
+-- (Plan A Task 4, review fix I2): whoever uploaded or edited any version in
+-- that unpublished chain is one of its makers and may not approve it (D-03).
+ALTER TABLE form_template_versions ADD COLUMN IF NOT EXISTS edited_from INTEGER NULL REFERENCES form_template_versions (id) ON DELETE RESTRICT;
+CREATE INDEX IF NOT EXISTS form_template_versions_edited_from ON form_template_versions (edited_from) WHERE edited_from IS NOT NULL;

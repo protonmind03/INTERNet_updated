@@ -1,0 +1,163 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused (2574.247ms)
+✔ upload: the virus scan, when on, fails closed (12.6585ms)
+✔ upload: the stored copy drops the local attachedTemplate link; its sha256 is the stored bytes' (116.2175ms)
+✔ edit: text and field changes make a new draft and never change the version edited (68.8226ms)
+✔ preview fills only fixture data and lists unknown sources (88.8863ms)
+✔ uploader cannot approve (403) (28.3909ms)
+✔ coordinator cannot approve (403) (20.0993ms)
+✔ director approves with exact typed text (23.4921ms)
+✔ wrong typed text → 400 (44.5982ms)
+✔ admin approves only when no director is active and it is flagged (28.2701ms)
+✔ approve refuses a version with no stored file (the seeder has not run) (12.5977ms)
+✔ publish archives the previous version (54.8086ms)
+✔ concurrent publish → one published, other 409 (180.6988ms)
+✔ effective date in the past publishes now (43.7328ms)
+✔ scheduled version publishes when due (67.9651ms)
+✔ schedule: a date for a waiting version, and a new date (past: now) for an approved one (73.9345ms)
+✔ reject: back to draft with a reason; it can be sent again (32.4732ms)
+✔ removed field in use blocks publish without mapping (139.3605ms)
+✔ a guessed rename counts as removed: it blocks publish until a mapping confirms it (113.8422ms)
+✔ a tag the app cannot fill (raw XML) is refused at submit and at approval (20.8747ms)
+✔ a version sent before another was published must be sent again (409) (108.1198ms)
+✔ rollback re-publishes the previous version and is audited (81.5312ms)
+✔ every transition writes audit_log, in its own transaction (95.2864ms)
+✖ a seeded version is never approved under the admin fallback: only the Director (I1) (16.1592ms)
+✖ A uploads, B edits, A cannot approve: every maker of the unpublished chain is refused (I2) (26.9133ms)
+✖ a blocked rollback gets through with mappings, and never uses the target's old ones (I3) (80.0651ms)
+✖ the fallback admin may not be an account the uploader made (I4) (26.5647ms)
+✖ the fallback admin may not be an account made after the version was uploaded (I4) (31.6222ms)
+✖ a character reference that is not a character is a 400, not a 500 (M3) (3.9319ms)
+✔ history, diff and file: coordinators see what has been in force, for their campus only (137.7621ms)
+✔ the API: everyone signed in reads the library; only the admin uploads; a coordinator cannot approve (894.2528ms)
+✔ the API server schedules templates.publish_due every minute (68.6548ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 26
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64572.2602
+
+✖ failing tests:
+
+test at test\templates-lifecycle.test.cjs:732:1
+✖ a seeded version is never approved under the admin fallback: only the Director (I1) (16.1592ms)
+  AssertionError [ERR_ASSERTION]: {"message":"FM-AA-INT-05 v1.0 cannot be published: The version has no stored file yet. The version's fields have not been read yet.","code":"NOT_READY","problems":["The version has no stored file yet.","The version's fields have not been read yet."]}
+  
+  422 !== 403
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:737:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 422,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:759:1
+✖ A uploads, B edits, A cannot approve: every maker of the unpublished chain is refused (I2) (26.9133ms)
+  AssertionError [ERR_ASSERTION]: the edit names its source
+  
+  undefined !== 61
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:765:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 61,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:784:1
+✖ a blocked rollback gets through with mappings, and never uses the target's old ones (I3) (80.0651ms)
+  AssertionError [ERR_ASSERTION]: {"version":{"id":63,"template_id":50,"code":"A-FX-T4-26","title":"Task 4 test form","campus_id":null,"version":"1.0","psu_revision":"Rev. 1","psu_revision_date":"2024-10-14","status":"published","sha256":"00f32e8f9f7dc2a2b41f3ce736bdc299ece607580abaa369ebe0df42adc5214f","size_bytes":1684,"field_schema":[{"name":"student.name","type":"text","label":"Name of Trainee","source":"student.name","required":true,"unknownSource":false,"unsupportedTag":false},{"name":"company.name","type":"text","label":"Company","source":"company.name","required":true,"unknownSource":false,"unsupportedTag":false},{"name":"input.date","type":"date","label":"Date","source":"input","required":true,"unknownSource":false,"unsupportedTag":false}],"change_summary":"Task 4 test upload","supersedes_version_id":null,"uploaded_by_kind":"admin","uploaded_by_id":"T4-ADM-1","uploaded_at":"2026-12-07T14:41:29.480Z","submitted_at":"2026-12-07T14:41:29.485Z","approved_by_kind":"director","approved_by_id":"T4-DIR","approved_at":"2026-12-07T14:41:29.491Z","approval_reason":"Checked against the PSU original.","approval_fallback":false,"effective_at":null,"published_at":"2026-12-07T14:41:29.540Z","archived_at":null,"purge_after":null,"purged_at":null,"has_file":true,"scheduled":false}}
+  
+  200 !== 422
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:800:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 422,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:818:1
+✖ the fallback admin may not be an account the uploader made (I4) (26.5647ms)
+  AssertionError [ERR_ASSERTION]: admin|T4-ADM-G: {"version":{"id":65,"template_id":51,"code":"A-FX-T4-27","title":"Task 4 test form","campus_id":null,"version":"1.0","psu_revision":"Rev. 1","psu_revision_date":"2024-10-14","status":"published","sha256":"00f32e8f9f7dc2a2b41f3ce736bdc299ece607580abaa369ebe0df42adc5214f","size_bytes":1684,"field_schema":[{"name":"student.name","type":"text","label":"Name of Trainee","source":"student.name","required":true,"unknownSource":false,"unsupportedTag":false},{"name":"company.name","type":"text","label":"Company","source":"company.name","required":true,"unknownSource":false,"unsupportedTag":false},{"name":"input.date","type":"date","label":"Date","source":"input","required":true,"unknownSource":false,"unsupportedTag":false}],"change_summary":"Task 4 test upload","supersedes_version_id":null,"uploaded_by_kind":"admin","uploaded_by_id":"T4-ADM-1","uploaded_at":"2026-12-07T14:41:29.561Z","submitted_at":"2026-12-07T14:41:29.566Z","approved_by_kind":"admin","approved_by_id":"T4-ADM-G","approved_at":"2026-12-07T14:41:29.572Z","approval_reason":"Checked against the PSU original.","approval_fallback":true,"effective_at":null,"published_at":"2026-12-07T14:41:29.572Z","archived_at":null,"purge_after":null,"purged_at":null,"has_file":true,"scheduled":false}}
+  
+  200 !== 403
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:833:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:840:1
+✖ the fallback admin may not be an account made after the version was uploaded (I4) (31.6222ms)
+  AssertionError [ERR_ASSERTION]: {"version":{"id":66,"template_id":52,"code":"A-FX-T4-28","title":"Task 4 test form","campus_id":null,"version":"1.0","psu_revision":"Rev. 1","psu_revision_date":"2024-10-14","status":"published","sha256":"00f32e8f9f7dc2a2b41f3ce736bdc299ece607580abaa369ebe0df42adc5214f","size_bytes":1684,"field_schema":[{"name":"student.name","type":"text","label":"Name of Trainee","source":"student.name","required":true,"unknownSource":false,"unsupportedTag":false},{"name":"company.name","type":"text","label":"Company","source":"company.name","required":true,"unknownSource":false,"unsupportedTag":false},{"name":"input.date","type":"date","label":"Date","source":"input","required":true,"unknownSource":false,"unsupportedTag":false}],"change_summary":"Task 4 test upload","supersedes_version_id":null,"uploaded_by_kind":"admin","uploaded_by_id":"T4-ADM-1","uploaded_at":"2026-12-07T14:41:29.587Z","submitted_at":"2026-12-07T14:41:29.600Z","approved_by_kind":"admin","approved_by_id":"T4-ADM-NEW","approved_at":"2026-12-07T14:41:29.605Z","approval_reason":"Checked against the PSU original.","approval_fallback":true,"effective_at":null,"published_at":"2026-12-07T14:41:29.605Z","archived_at":null,"purge_after":null,"purged_at":null,"has_file":true,"scheduled":false}}
+  
+  200 !== 403
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:847:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:852:1
+✖ a character reference that is not a character is a 400, not a 500 (M3) (3.9319ms)
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  RangeError: Invalid code point 1114112
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:858:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: RangeError: Invalid code point 1114112
+        at String.fromCodePoint (<anonymous>)
+        at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:451:29)
+        at String.replace (<anonymous>)
+        at decodeXml (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:450:8)
+        at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:459:33)
+        at Array.map (<anonymous>)
+        at patchParagraph (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:459:22)
+        at <anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:508:30)
+        at String.replace (<anonymous>)
+        at applyTextPatches (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\src\templates\lifecycle.ts:507:24),
+    operator: 'throws',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log

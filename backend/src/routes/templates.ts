@@ -37,7 +37,7 @@ import {
 |   POST /api/templates/:code/versions/:v/approve    typed "PUBLISH <code> v<v>" + reason     Director (admin fallback, D-03)
 |   POST /api/templates/:code/versions/:v/reject     back to draft, with a reason             Director (admin fallback)
 |   POST /api/templates/:code/versions/:v/schedule   approve for a date, or a new date        Director (admin fallback)
-|   POST /api/templates/:code/versions/:v/rollback   publish this archived version again      Director (admin fallback)
+|   POST /api/templates/:code/versions/:v/rollback   publish this archived version again (+ mappings)   Director (admin fallback)
 |   GET  /api/templates/:code/versions/:v/file       the .docx                                scope and status checked
 |
 | The rules (who approves, what blocks a publish) are in templates/lifecycle.ts,
@@ -213,6 +213,8 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
         toVersionId: await versionId(req),
         reason: req.body?.reason,
         confirmText: req.body?.confirm_text,
+        // Fields the version in force has and the target lacks, mapped like a submission's.
+        mappings: req.body?.mappings ?? req.body?.fieldMappings,
       });
       return res.json({ version: versionView(row) });
     } catch (error) {

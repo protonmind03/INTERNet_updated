@@ -18,7 +18,7 @@ const { spawnSync } = require("node:child_process");
 const { after, before, test } = require("node:test");
 const express = require("express");
 const { Client, Pool } = require("pg");
-const { unzipSync, strFromU8 } = require("fflate");
+const { unzipSync, zipSync, strFromU8, strToU8 } = require("fflate");
 const { jsonRequest, login, authHeaders, coordinatorEmail, coordinatorPassword, studentEmail, studentPassword } = require("./helpers.cjs");
 const { formDocx, p } = require("./fixtures/templates/build-field-fixtures.cjs");
 const guardFixtures = require("./fixtures/templates/build-fixtures.cjs");
@@ -26,7 +26,7 @@ const guardFixtures = require("./fixtures/templates/build-fixtures.cjs");
 require("tsx/cjs");
 const { resolveScope, withScope } = require("../src/auth/scope.ts");
 const { registerTemplateRoutes } = require("../src/routes/templates.ts");
-const { publishDue, openRowsPinnedTo, readinessProblems } = require("../src/templates/lifecycle.ts");
+const { publishDue, openRowsPinnedTo, readinessProblems, applyTextPatches, TemplateError } = require("../src/templates/lifecycle.ts");
 const { JOB_NAMES } = require("../src/jobs/registry.ts");
 const { SAMPLE_RECORDS } = require("../src/forms-core/sample.ts");
 
@@ -97,7 +97,8 @@ before(async () => {
   await pool.query(
     `INSERT INTO directors (director_id, email, password, name, is_active, must_change_password) VALUES ('T4-DIR', 't4-dir@x.test', 'x', 'Made Up Director', FALSE, FALSE);
      INSERT INTO system_admins (admin_id, email, password, name, must_change_password) VALUES
-       ('T4-ADM-1', 't4-adm1@x.test', 'x', 'Made Up Admin One', FALSE), ('T4-ADM-2', 't4-adm2@x.test', 'x', 'Made Up Admin Two', FALSE);
+       ('T4-ADM-1', 't4-adm1@x.test', 'x', 'Made Up Admin One', FALSE), ('T4-ADM-2', 't4-adm2@x.test', 'x', 'Made Up Admin Two', FALSE),
+       ('T4-ADM-3', 't4-adm3@x.test', 'x', 'Made Up Admin Three', FALSE);
      INSERT INTO coordinators (coordinator_id, email, password, name) VALUES ('T4-CO-AC', 't4-co@x.test', 'x', 'Made Up Coordinator');
      INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, reason) VALUES ('faculty', 'T4-CO-AC', 'coordinator', 'campus', 1, 'Task 4 test');
      INSERT INTO students (student_id, email, password, name, campus_id) VALUES ('T4-STU-1', 't4-stu@x.test', 'x', 'Realname Persona Delacruz', 1);`
@@ -122,6 +123,7 @@ after(async () => {
 const DIRECTOR = "director|T4-DIR";
 const ADMIN_1 = "admin|T4-ADM-1";
 const ADMIN_2 = "admin|T4-ADM-2";
+const ADMIN_3 = "admin|T4-ADM-3";
 const COORDINATOR = "coordinator|T4-CO-AC";
 
 async function call(as, method, route, body) {
@@ -723,6 +725,140 @@ test("every transition writes audit_log, in its own transaction", async () => {
   assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${v}/approve`, { confirm_text: publishText(code, v), reason: REASON })).status, 409);
   assert.equal((await call(ADMIN_1, "POST", `/api/templates/${code}/versions/1.0/submit`, {})).status, 409);
   assert.equal(await auditCount(), before);
+});
+
+// ---------------------------------------------------------------- review fix round 1 (I1-I4, M3)
+
+test("a seeded version is never approved under the admin fallback: only the Director (I1)", async () => {
+  await setDirector(false);
+  const seeded = await versionRow("FM-AA-INT-05", "1.0");
+  assert.equal(seeded.uploaded_by_kind, "system");
+  const answer = await call(ADMIN_1, "POST", `/api/templates/FM-AA-INT-05/versions/1.0/approve`, { confirm_text: "PUBLISH FM-AA-INT-05 v1.0", reason: REASON });
+  assert.equal(answer.status, 403, JSON.stringify(answer.body));
+  assert.equal(answer.body.code, "DIRECTOR_APPROVES_SEED");
+  // Nor a draft edited from it by a person: the seed is still most of its content.
+  const code = await newTemplate();
+  const seedId = (
+    await pool.query(
+      `INSERT INTO form_template_versions (template_id, version, status, change_summary, uploaded_by_kind, uploaded_by_id) SELECT id, '1.0', 'draft', 'seed', 'system', 'migration-102' FROM form_templates WHERE code = $1 RETURNING id`,
+      [code]
+    )
+  ).rows[0].id;
+  assert.equal((await upload(ADMIN_2, code, FORM_V1(), { version: "1.1" })).status, 201);
+  // As if made by the in-system edit of the seed.
+  await pool.query(`UPDATE form_template_versions SET edited_from = $1 WHERE id = $2`, [seedId, (await versionRow(code, "1.1")).id]);
+  assert.equal((await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.1/submit`, {})).status, 200);
+  const chained = await call(ADMIN_1, "POST", `/api/templates/${code}/versions/1.1/approve`, { confirm_text: publishText(code, "1.1"), reason: REASON });
+  assert.equal(chained.status, 403);
+  assert.equal(chained.body.code, "DIRECTOR_APPROVES_SEED");
+  await setDirector(true);
+  const director = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.1/approve`, { confirm_text: publishText(code, "1.1"), reason: REASON });
+  assert.equal(director.status, 200, JSON.stringify(director.body));
+});
+
+test("A uploads, B edits, A cannot approve: every maker of the unpublished chain is refused (I2)", async () => {
+  await setDirector(false);
+  const code = await newTemplate();
+  assert.equal((await upload(ADMIN_1, code, FORM_V1())).status, 201);
+  const edited = await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.0/edit`, { text_patches: [{ find: "Date: ", replace: "When: " }], change_summary: "A typo" });
+  assert.equal(edited.status, 201, JSON.stringify(edited.body));
+  assert.equal(edited.body.version.edited_from, (await versionRow(code, "1.0")).id, "the edit names its source");
+  assert.equal((await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.1/submit`, {})).status, 200);
+  const body = { confirm_text: publishText(code, "1.1"), reason: REASON };
+  const byA = await call(ADMIN_1, "POST", `/api/templates/${code}/versions/1.1/approve`, body);
+  assert.equal(byA.status, 403, JSON.stringify(byA.body));
+  assert.equal(byA.body.code, "OWN_UPLOAD", "A uploaded the draft B edited");
+  assert.equal((await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.1/approve`, body)).body.code, "OWN_UPLOAD");
+  const byC = await call(ADMIN_3, "POST", `/api/templates/${code}/versions/1.1/approve`, body);
+  assert.equal(byC.status, 200, JSON.stringify(byC.body));
+  assert.equal((await versionRow(code, "1.1")).approval_fallback, true);
+
+  // The chain stops at the version in force: A may approve B's edit of A's published version.
+  const v12 = await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.1/edit`, { text_patches: [{ find: "When: ", replace: "Day: " }], change_summary: "Another" });
+  assert.equal(v12.status, 201);
+  assert.equal((await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.2/submit`, {})).status, 200);
+  const byAAgain = await call(ADMIN_1, "POST", `/api/templates/${code}/versions/1.2/approve`, { confirm_text: publishText(code, "1.2"), reason: REASON });
+  assert.equal(byAAgain.status, 200, JSON.stringify(byAAgain.body));
+});
+
+test("a blocked rollback gets through with mappings, and never uses the target's old ones (I3)", async () => {
+  const code = await publishedTemplate();
+  const v10 = await versionRow(code, "1.0");
+  // v1.1 adds {{deployment.required_hours}}; rows pinned to v1.1 use it.
+  const v = await pendingEdit(code, "1.0", [{ find: "{{input.date}}", replace: "{{input.date}} {{deployment.required_hours}}" }]);
+  assert.equal((await call(DIRECTOR, "POST", `/api/templates/${code}/versions/${v}/approve`, { confirm_text: publishText(code, v), reason: REASON })).status, 200);
+  const v11 = await versionRow(code, v);
+  // A mapping stored for v1.0 long ago (its own submission) must not count for the rollback.
+  await pool.query(`INSERT INTO form_field_mappings (version_id, from_field, to_field) VALUES ($1, 'deployment.required_hours', NULL)`, [v10.id]);
+  await pool.query(
+    `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T4-STU-1', '2026-03-02', 'a', 'b', 'Returned', $1)`,
+    [v11.id]
+  );
+  const back = { confirm_text: `ROLLBACK ${code} v1.0`, reason: "The new field confused trainees." };
+  try {
+    const blocked = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, back);
+    assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
+    assert.equal(blocked.body.code, "FIELDS_IN_USE");
+    assert.deepEqual(blocked.body.fields, ["deployment.required_hours"]);
+    const badMap = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, mappings: [{ from: "company.name", to: null }] });
+    assert.equal(badMap.status, 400);
+    assert.equal(badMap.body.code, "BAD_MAPPING");
+    const badTarget = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, mappings: [{ from: "deployment.required_hours", to: "no.such" }] });
+    assert.equal(badTarget.status, 400);
+    const rolled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, fieldMappings: [{ from: "deployment.required_hours", to: null }] });
+    assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
+    assert.equal((await versionRow(code, "1.0")).status, "published");
+    const trail = (await audits(v10.id)).find((a) => a.action === "template.rollback");
+    assert.deepEqual(trail.details.mappings, ["deployment.required_hours -> (none)"]);
+  } finally {
+    await pool.query(`DELETE FROM journals WHERE student_id = 'T4-STU-1'`);
+  }
+});
+
+test("the fallback admin may not be an account the uploader made (I4)", async () => {
+  await setDirector(false);
+  // Made before the upload, but by T4-ADM-1: once through its grant, once through the audit trail.
+  await pool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, must_change_password) VALUES
+       ('T4-ADM-G', 't4-admg@x.test', 'x', 'Made Up Admin G', FALSE), ('T4-ADM-L', 't4-adml@x.test', 'x', 'Made Up Admin L', FALSE);
+     INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, granted_by, reason) VALUES ('admin', 'T4-ADM-G', 'admin', 'system', NULL, 'T4-ADM-1 ', 'test');
+     INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id) VALUES ('admin', 'T4-ADM-1', 'account.create', 'admin', 'T4-ADM-L');`
+  );
+  const code = await newTemplate();
+  await upload(ADMIN_1, code, FORM_V1());
+  assert.equal((await call(ADMIN_1, "POST", `/api/templates/${code}/versions/1.0/submit`, {})).status, 200);
+  const body = { confirm_text: publishText(code, "1.0"), reason: REASON };
+  for (const as of ["admin|T4-ADM-G", "admin|T4-ADM-L"]) {
+    const answer = await call(as, "POST", `/api/templates/${code}/versions/1.0/approve`, body);
+    assert.equal(answer.status, 403, `${as}: ${JSON.stringify(answer.body)}`);
+    assert.equal(answer.body.code, "FALLBACK_SAME_PERSON");
+  }
+  assert.equal((await versionRow(code, "1.0")).status, "pending_approval");
+  assert.equal((await call(ADMIN_2, "POST", `/api/templates/${code}/versions/1.0/approve`, body)).status, 200, "an account the uploader did not make");
+});
+
+test("the fallback admin may not be an account made after the version was uploaded (I4)", async () => {
+  await setDirector(false);
+  const code = await newTemplate();
+  await upload(ADMIN_1, code, FORM_V1());
+  assert.equal((await call(ADMIN_1, "POST", `/api/templates/${code}/versions/1.0/submit`, {})).status, 200);
+  await pool.query(`INSERT INTO system_admins (admin_id, email, password, name, must_change_password) VALUES ('T4-ADM-NEW', 't4-admnew@x.test', 'x', 'Made Up Admin New', FALSE)`);
+  const answer = await call("admin|T4-ADM-NEW", "POST", `/api/templates/${code}/versions/1.0/approve`, { confirm_text: publishText(code, "1.0"), reason: REASON });
+  assert.equal(answer.status, 403, JSON.stringify(answer.body));
+  assert.equal(answer.body.code, "FALLBACK_ACCOUNT_TOO_NEW");
+  assert.equal((await versionRow(code, "1.0")).status, "pending_approval");
+});
+
+test("a character reference that is not a character is a 400, not a 500 (M3)", () => {
+  const entries = unzipSync(FORM_V1());
+  const xml = strFromU8(entries["word/document.xml"]);
+  assert.match(xml, /Company: /);
+  entries["word/document.xml"] = strToU8(xml.replace("Company: ", "Company: &#x110000;"));
+  const bytes = zipSync(entries);
+  assert.throws(
+    () => applyTextPatches(bytes, [{ find: "Company", replace: "Agency" }]),
+    (error) => error instanceof TemplateError && error.status === 400 && error.code === "BAD_XML"
+  );
 });
 
 // ---------------------------------------------------------------- reading, scope

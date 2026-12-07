@@ -1,0 +1,42 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused (3484.9441ms)
+✔ upload: the virus scan, when on, fails closed (17.8976ms)
+✔ upload: the stored copy drops the local attachedTemplate link; its sha256 is the stored bytes' (213.6539ms)
+✔ edit: text and field changes make a new draft and never change the version edited (90.5744ms)
+✔ preview fills only fixture data and lists unknown sources (136.3306ms)
+✔ uploader cannot approve (403) (57.0527ms)
+✔ coordinator cannot approve (403) (28.1893ms)
+✔ director approves with exact typed text (35.3363ms)
+✔ wrong typed text → 400 (60.0822ms)
+✔ admin approves only when no director is active and it is flagged (41.6614ms)
+✔ approve refuses a version with no stored file (the seeder has not run) (16.8146ms)
+✔ publish archives the previous version (78.0418ms)
+✔ concurrent publish → one published, other 409 (243.6385ms)
+✔ effective date in the past publishes now (79.2323ms)
+✔ scheduled version publishes when due (100.4456ms)
+✔ schedule: a date for a waiting version, and a new date (past: now) for an approved one (109.4322ms)
+✔ reject: back to draft with a reason; it can be sent again (47.1907ms)
+✔ removed field in use blocks publish without mapping (167.1703ms)
+✔ a guessed rename counts as removed: it blocks publish until a mapping confirms it (146.5587ms)
+✔ a tag the app cannot fill (raw XML) is refused at submit and at approval (33.2117ms)
+✔ a version sent before another was published must be sent again (409) (133.4477ms)
+✔ rollback re-publishes the previous version and is audited (99.2988ms)
+✔ every transition writes audit_log, in its own transaction (120.2948ms)
+✔ a seeded version is never approved under the admin fallback: only the Director (I1) (42.1643ms)
+✔ A uploads, B edits, A cannot approve: every maker of the unpublished chain is refused (I2) (108.5629ms)
+✔ a blocked rollback gets through with mappings, and never uses the target's old ones (I3) (159.6848ms)
+✔ the fallback admin may not be an account the uploader made (I4) (54.9138ms)
+✔ the fallback admin may not be an account made after the version was uploaded (I4) (27.1047ms)
+✔ a character reference that is not a character is a 400, not a 500 (M3) (2.2248ms)
+✔ history, diff and file: coordinators see what has been in force, for their campus only (161.2903ms)
+✔ the API: everyone signed in reads the library; only the admin uploads; a coordinator cannot approve (967.142ms)
+✔ the API server schedules templates.publish_due every minute (63.1113ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65803.0061
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log
