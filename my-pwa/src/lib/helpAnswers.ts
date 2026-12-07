@@ -265,6 +265,14 @@ export const HELP_ANSWERS: HelpAnswer[] = [
     answer: "With it on, a student can time in only once their coordinator has cleared them: eligible, every requirement before deployment approved, and a company assigned.",
     screens: ["/director/rules", "/director/approvals"],
   },
+  {
+    id: "director-shared-records",
+    roles: ["director"],
+    topic: "Rules",
+    question: "Who changes the requirements and the evaluation form for every campus?",
+    answer: "You do, on Requirements and Evaluation form. A requirement asked of every program and the final evaluation form are shared by every campus, so a campus coordinator cannot change them. Coordinators still add and change their own programs' requirements.",
+    screens: ["/director/requirements", "/director/evaluation-form"],
+  },
   // Phase 1.7: the system administrator.
   {
     id: "admin-temporary-password",

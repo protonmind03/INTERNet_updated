@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button, FormError, FormField, Modal } from "../../components/ui";
 import { errorText, toast } from "../../lib/toast";
 import type { EvaluationForm, FormCriterion } from "../../lib/useFinalEvaluation";
-import { coordinatorRequest } from "./request";
+import { staffRequest, type StaffRole } from "./request";
 
 /** A criterion as edited. Weight and rating sentences are optional (PSU's FM-AA-INT-13 has both, November 2026). */
 type Row = { id: number; label: string; description: string; weight: string; levels: string[] };
@@ -16,10 +16,13 @@ export default function EvaluationFormEditor({
   form,
   onClose,
   onSaved,
+  role = "coordinator",
 }: {
   form: EvaluationForm | null;
   onClose: () => void;
   onSaved: () => void;
+  /** Whose session saves it: a system-scope (or office) coordinator's, or the Director's. */
+  role?: StaffRole;
 }) {
   const [name, setName] = useState(form && !form.is_sample ? form.name : "");
   const [scale, setScale] = useState(String(form?.scale_max ?? 5));
@@ -47,7 +50,7 @@ export default function EvaluationFormEditor({
     setSaving(true);
     setError("");
     try {
-      const data = await coordinatorRequest<{ message: string }>("/api/coordinator/evaluation-form", {
+      const data = await staffRequest(role)<{ message: string }>("/api/coordinator/evaluation-form", {
         method: "PUT",
         body: {
           name,

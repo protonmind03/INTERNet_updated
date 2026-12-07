@@ -20,7 +20,7 @@ import { signOut as endSession, useAccount } from "../lib/session";
 | pages. A side menu on a tablet or computer, a dock on a phone:
 |
 |   Campus       Overview, Approvals
-|   Office       Programs, Coordinators, Rules
+|   Office       Programs, Coordinators, Requirements, Evaluation form, Rules
 |   Reports      Reports
 |
 | Help and Notifications are in More on a phone. Every entry is one page,
@@ -42,6 +42,8 @@ const MORE: DockGroup[] = [
     label: "Office",
     items: [
       { label: "Programs", path: "/director/programs", icon: "cap" },
+      { label: "Requirements", path: "/director/requirements", icon: "document" },
+      { label: "Evaluation form", path: "/director/evaluation-form", icon: "clipboard" },
       { label: "Reports", path: "/director/reports", icon: "chart" },
     ],
   },
@@ -59,6 +61,8 @@ const SIDE: SideItem[] = [
   { label: "Approvals", path: "/director/approvals", icon: "check" },
   { label: "Programs", path: "/director/programs", icon: "cap", section: "Office" },
   { label: "Coordinators", path: "/director/coordinators", icon: "users" },
+  { label: "Requirements", path: "/director/requirements", icon: "document" },
+  { label: "Evaluation form", path: "/director/evaluation-form", icon: "clipboard" },
   { label: "Rules", path: "/director/rules", icon: "sliders" },
   { label: "Reports", path: "/director/reports", icon: "chart", section: "Reports" },
   { label: "Notifications", path: "/director/notifications", icon: "bell", section: "You" },

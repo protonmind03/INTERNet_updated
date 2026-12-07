@@ -1,18 +1,32 @@
-import { API_URL, withCoordinatorAuth } from "../../lib/api";
+import { API_URL, withCoordinatorAuth, withRoleAuth } from "../../lib/api";
 import { withWorkingToast } from "../../lib/toast";
 import { phToday } from "../../lib/phTime";
+
+type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal };
+
+/** The staff who share some coordinator pages' parts: the Director edits the shared records with them. */
+export type StaffRole = "coordinator" | "director";
+export type StaffRequest = <T = Record<string, unknown>>(path: string, options?: RequestOptions) => Promise<T>;
 
 /**
  * Calls a coordinator endpoint and returns its JSON. A failed request
  * throws an Error carrying the server's message, so pages can show it.
  */
-export async function coordinatorRequest<T = Record<string, unknown>>(
-  path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {}
-): Promise<T> {
+export async function coordinatorRequest<T = Record<string, unknown>>(path: string, options: RequestOptions = {}): Promise<T> {
+  return staffCall<T>("coordinator", path, options);
+}
+
+const directorRequest: StaffRequest = (path, options = {}) => staffCall("director", path, options);
+
+/** The same call made with the role's session (the Director: the shared records, requirements and the FM-13 form). One function per role, so it is safe in a hook's dependencies. */
+export function staffRequest(role: StaffRole): StaffRequest {
+  return role === "coordinator" ? coordinatorRequest : directorRequest;
+}
+
+async function staffCall<T>(role: StaffRole, path: string, options: RequestOptions): Promise<T> {
   const response = await fetch(
     `${API_URL}${path}`,
-    withCoordinatorAuth({
+    withRoleAuth(role, {
       method: options.method || "GET",
       signal: options.signal,
       ...(options.body !== undefined

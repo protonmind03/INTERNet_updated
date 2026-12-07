@@ -212,6 +212,8 @@ const DirectorApprovals = page("director", () => import("./pages/director/Approv
 const DirectorPrograms = page("director", () => import("./pages/director/Programs"));
 const DirectorCoordinators = page("director", () => import("./pages/director/Coordinators"));
 const DirectorRules = page("director", () => import("./pages/director/Rules"));
+const DirectorRequirements = page("director", () => import("./pages/director/Requirements"));
+const DirectorEvaluationForm = page("director", () => import("./pages/director/EvaluationForm"));
 const DirectorReports = page("director", () => import("./pages/director/Reports"));
 const DirectorNotifications = page("director", () => import("./pages/director/Notifications"));
 const DirectorProfile = page("director", () => import("./pages/director/Profile"));
@@ -572,6 +574,8 @@ function App() {
         <Route path="/director/programs" element={<DirectorPrograms />} />
         <Route path="/director/coordinators" element={<DirectorCoordinators />} />
         <Route path="/director/rules" element={<DirectorRules />} />
+        <Route path="/director/requirements" element={<DirectorRequirements />} />
+        <Route path="/director/evaluation-form" element={<DirectorEvaluationForm />} />
         <Route path="/director/reports" element={<DirectorReports />} />
         <Route path="/director/notifications" element={<DirectorNotifications />} />
         <Route path="/director/profile" element={<DirectorProfile />} />

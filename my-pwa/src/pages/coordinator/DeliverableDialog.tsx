@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, FormError, Modal } from "../../components/ui";
 import { errorText, toast } from "../../lib/toast";
-import { coordinatorRequest } from "./request";
+import { staffRequest, type StaffRole } from "./request";
 import { CATEGORY_LABELS, type DeliverableFields, type RequirementCategory } from "./deliverableText";
 
 /*
@@ -20,11 +20,15 @@ export default function DeliverableDialog({
   requirement,
   onClose,
   onSaved,
+  role = "coordinator",
 }: {
   requirement: { id: number; name: string } & DeliverableFields;
   onClose: () => void;
   onSaved: () => void;
+  /** Whose session saves it: a coordinator's, or the Director's (the shared records). */
+  role?: StaffRole;
 }) {
+  const send = staffRequest(role);
   const weekSaved = /^week:(\d{1,2})$/.exec(requirement.due_rule ?? "");
   const [kind, setKind] = useState<DueKind>(
     requirement.due_date ? "date" : requirement.due_rule === "weekly" ? "weekly" : weekSaved ? "week" : "none"
@@ -46,7 +50,7 @@ export default function DeliverableDialog({
 
   useEffect(() => {
     let current = true;
-    coordinatorRequest<{ programs: Program[]; blocks: Block[] }>("/api/coordinator/academics")
+    send<{ programs: Program[]; blocks: Block[] }>("/api/coordinator/academics")
       .then((data) => {
         if (current) setCatalogue({ programs: data.programs || [], blocks: data.blocks || [] });
       })
@@ -56,7 +60,7 @@ export default function DeliverableDialog({
     return () => {
       current = false;
     };
-  }, []);
+  }, [send]);
 
   const toggle = (set: Set<number>, update: (next: Set<number>) => void, id: number) => {
     const next = new Set(set);
@@ -75,7 +79,7 @@ export default function DeliverableDialog({
     setSaving(true);
     setError("");
     try {
-      const data = await coordinatorRequest<{ message: string }>(
+      const data = await send<{ message: string }>(
         `/api/coordinator/requirements/${requirement.id}/deliverable`,
         {
           method: "PUT",
