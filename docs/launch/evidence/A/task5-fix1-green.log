@@ -1,0 +1,37 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ an upload is backed up, encrypted, with a manifest row, and verified (2309.4376ms)
+{"level":40,"time":1796657532937,"pid":13672,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ with no backup store the upload still works and the backup is recorded missing (37.4985ms)
+{"level":40,"time":1796657532967,"pid":13672,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ purge skips when backup is missing (197.9807ms)
+✔ purge skips on sha mismatch (254.8942ms)
+✔ purge skips under legal hold (111.9184ms)
+✔ dry run changes nothing (86.8791ms)
+✔ purge deletes primary only after verification (187.0798ms)
+✔ retention shortening without reason → 400 (23.0756ms)
+✔ retention change is audited (97.4602ms)
+{"level":40,"time":1796657534054,"pid":13672,"hostname":"MSI","versionId":50,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ restore gives a draft with the same sha256 (198.6167ms)
+✔ UI shows scheduled deletion date (API returns purge_after) (70.274ms)
+{"level":40,"time":1796657534192,"pid":13672,"hostname":"MSI","versionId":54,"msg":"form template not backed up: no template backup store or key is configured"}
+{"level":40,"time":1796657534758,"pid":13672,"hostname":"MSI","msg":"form template backups go to a local directory on a production server (TEMPLATE_BACKUP_ALLOW_LOCAL=1): they are lost with the server's disk"}
+✔ the verify job backs up what was missed, replaces a broken copy and seals old-key copies again (576.6269ms)
+{"level":50,"time":1796657534842,"pid":13672,"hostname":"MSI","problem":"TEMPLATE_BACKUP_DIR is refused on a production server: a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist).","msg":"the template backup store is misconfigured"}
+{"level":50,"time":1796657534843,"pid":13672,"hostname":"MSI","problem":"TEMPLATE_BACKUP_DIR is refused on a production server: a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist).","msg":"the template backup store is misconfigured"}
+✔ a local backup store is refused on a server unless explicitly allowed, and purge then keeps every file (I1) (86.936ms)
+✔ a corrupt copy is replaced from the intact primary, the old one kept, and the version can then be purged (I2) (437.7046ms)
+✔ a copy under a retired key, or in another store than the one configured, is replaced; a purged version's copy is sealed again (I2) (576.8527ms)
+✔ deletion dates count from the Manila date of archiving (M3) (84.9821ms)
+✔ a version with an open row pinned to it is not purged (M5: checked under the lock) (90.4725ms)
+✔ admins are told once per version and reason, again when it changes or clears; never for a lock race (M6) (59.8265ms)
+✔ the admin-only reads are mapped to an admin permission (M7) (0.3408ms)
+✔ the purge and backup-verify jobs are known, and the API server schedules them (42.7907ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8958.5382
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log

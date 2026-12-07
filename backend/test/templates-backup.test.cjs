@@ -28,8 +28,9 @@ delete process.env.R2_TEMPLATE_BACKUP_BUCKET;
 require("tsx/cjs");
 const { resolveScope, withScope } = require("../src/auth/scope.ts");
 const { registerTemplateRoutes } = require("../src/routes/templates.ts");
-const { sealBackup, verifyBackup } = require("../src/templates/backup.ts");
-const { purgeDue, verifyBackups } = require("../src/templates/retention.ts");
+const { backupSetup, sealBackup, verifyBackup } = require("../src/templates/backup.ts");
+const { backupAlerts, purgeDue, verifyBackups } = require("../src/templates/retention.ts");
+const { permissionFor } = require("../src/auth/permissions.ts");
 const { JOB_NAMES } = require("../src/jobs/registry.ts");
 
 const backendDir = path.join(__dirname, "..");
@@ -96,6 +97,7 @@ before(async () => {
     `INSERT INTO directors (director_id, email, password, name, is_active, must_change_password) VALUES ('T5-DIR', 't5-dir@x.test', 'x', 'Made Up Director', TRUE, FALSE);
      INSERT INTO system_admins (admin_id, email, password, name, must_change_password) VALUES ('T5-ADM-1', 't5-adm1@x.test', 'x', 'Made Up Admin One', FALSE);
      INSERT INTO coordinators (coordinator_id, email, password, name) VALUES ('T5-CO', 't5-co@x.test', 'x', 'Made Up Coordinator');
+     INSERT INTO students (student_id, email, password, name, campus_id) VALUES ('T5-STU-1', 't5-stu@x.test', 'x', 'Realname Persona Delacruz', 1);
      INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id, reason) VALUES ('faculty', 'T5-CO', 'coordinator', 'system', NULL, 'Task 5 test');`
   );
   const app = express();
@@ -372,7 +374,7 @@ test("retention change is audited", async () => {
   assert.equal(audit[1].details.to, 14);
   assert.equal(audit[1].details.reason, reason);
   // The archived version's deletion date follows the new rule.
-  const expected = (await pool.query(`SELECT to_char((archived_at AT TIME ZONE 'UTC')::date + 14, 'YYYY-MM-DD') AS d FROM form_template_versions WHERE id = $1`, [row.id])).rows[0].d;
+  const expected = (await pool.query(`SELECT to_char((archived_at AT TIME ZONE 'Asia/Manila')::date + 14, 'YYYY-MM-DD') AS d FROM form_template_versions WHERE id = $1`, [row.id])).rows[0].d;
   assert.equal((await versionRow(code, "1.0")).purge_day, expected);
 
   assert.equal((await call(ADMIN, "PUT", `/api/templates/settings`, { retention_days: 31 })).status, 200);
@@ -429,7 +431,7 @@ test("UI shows scheduled deletion date (API returns purge_after)", async () => {
   const history = await call(ADMIN, "GET", `/api/templates/${code}/versions`);
   assert.equal(history.status, 200);
   const archived = history.body.versions.find((v) => v.id === row.id);
-  const expected = (await pool.query(`SELECT to_char((archived_at AT TIME ZONE 'UTC')::date + 30, 'YYYY-MM-DD') AS d FROM form_template_versions WHERE id = $1`, [row.id])).rows[0].d;
+  const expected = (await pool.query(`SELECT to_char((archived_at AT TIME ZONE 'Asia/Manila')::date + 30, 'YYYY-MM-DD') AS d FROM form_template_versions WHERE id = $1`, [row.id])).rows[0].d;
   assert.equal(archived.purge_after, expected);
   assert.equal(archived.legal_hold, false);
   assert.equal(archived.has_backup, true);
@@ -437,27 +439,141 @@ test("UI shows scheduled deletion date (API returns purge_after)", async () => {
   assert.equal(archived.backup_key, undefined, "the store key is not shown in the history");
 });
 
-test("the verify job backs up what was missed and reports a broken copy; an old key still reads", async () => {
+test("the verify job backs up what was missed, replaces a broken copy and seals old-key copies again", async () => {
   const { code, row } = await archivedTemplate({ backup: false });
   const broken = await archivedTemplate();
   fs.writeFileSync(backupPath(broken.row), Buffer.from("not a backup"));
   const old = await archivedTemplate();
   // Rotate: a new key is current, the old one stays for reading.
   const KEY_2 = crypto.randomBytes(32).toString("base64");
-  process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2},t5k1:${KEY_1}`;
   try {
+    process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2}`;
+    assert.deepEqual(await verifyBackup(pool, old.row.id, { record: false }), { ok: false, reason: "key_unknown" }, "a retired key cannot read its copies");
+    process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2},t5k1:${KEY_1}`;
+    assert.deepEqual(await verifyBackup(pool, old.row.id), { ok: true }, "while it is listed, an old key still reads");
     const report = await verifyBackups(pool);
     assert.ok(report.backedUp.includes(row.id), JSON.stringify(report));
-    assert.ok(report.failed.some((f) => f.id === broken.row.id));
+    assert.ok(report.rebackedUp.includes(broken.row.id), "the broken copy is replaced from the intact primary");
+    assert.ok(report.rekeyed.includes(old.row.id), "the old-key copy is sealed again with the current key");
+    assert.ok(!report.failed.some((f) => [row.id, broken.row.id, old.row.id].includes(f.id)), JSON.stringify(report.failed));
     const now = await versionRow(code, "1.0");
     assert.ok(now.backup_key && now.backup_verified_at);
     assert.equal((await pool.query(`SELECT key_id FROM form_template_backups WHERE version_id = $1`, [row.id])).rows[0].key_id, "t5k2");
+    // Once every copy is under the new key, the old one can be retired.
     process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2}`;
-    assert.deepEqual(await verifyBackup(pool, old.row.id), { ok: false, reason: "key_unknown" });
-    process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2},t5k1:${KEY_1}`;
     assert.deepEqual(await verifyBackup(pool, old.row.id), { ok: true });
+    assert.deepEqual(await verifyBackup(pool, broken.row.id), { ok: true });
   } finally {
     process.env.TEMPLATE_BACKUP_KEYS = `t5k1:${KEY_1}`;
+  }
+});
+
+// ---------------------------------------------------------------- review fix round 1 (I1, I2, M3, M5, M6, M7)
+
+test("a local backup store is refused on a server unless explicitly allowed, and purge then keeps every file (I1)", async () => {
+  const env = { NODE_ENV: "production", TEMPLATE_BACKUP_DIR: BUCKET, TEMPLATE_BACKUP_KEYS: `t5k1:${KEY_1}` };
+  assert.throws(() => backupSetup(env), /TEMPLATE_BACKUP_DIR/);
+  assert.equal(backupSetup({ ...env, TEMPLATE_BACKUP_ALLOW_LOCAL: "1" }).store.kind, "local", "an explicit opt-in");
+  assert.equal(backupSetup({ ...env, NODE_ENV: "test" }).store.kind, "local");
+  const { code, row } = await archivedTemplate();
+  await makeDue(row);
+  const saved = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    const result = await purgeDue(pool, { dryRun: false });
+    assert.equal(skippedOf(result, row)?.reason, "not_configured");
+    assert.equal((await verifyBackups(pool)).configured, false);
+  } finally {
+    if (saved === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = saved;
+  }
+  assert.ok(fs.existsSync(primaryPath(row)), "the file is kept");
+  assert.equal((await versionRow(code, "1.0")).status, "archived");
+});
+
+test("a corrupt copy is replaced from the intact primary, the old one kept, and the version can then be purged (I2)", async () => {
+  const { code, row } = await archivedTemplate();
+  const blob = fs.readFileSync(backupPath(row));
+  blob[blob.length - 3] ^= 0xff;
+  fs.writeFileSync(backupPath(row), blob);
+  await makeDue(row);
+  assert.equal(skippedOf(await purgeDue(pool, { dryRun: false }), row)?.reason, "decrypt_failed");
+  const report = await verifyBackups(pool);
+  assert.ok(report.rebackedUp.includes(row.id), JSON.stringify(report));
+  const now = await versionRow(code, "1.0");
+  assert.notEqual(now.backup_key, row.backup_key);
+  assert.ok(now.backup_verified_at);
+  assert.ok(fs.existsSync(backupPath(row)), "the old copy is never deleted (append-only)");
+  assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM form_template_backups WHERE version_id = $1`, [row.id])).rows[0].n, 2);
+  assert.ok((await purgeDue(pool, { dryRun: false })).purged.includes(row.id));
+});
+
+test("a copy under a retired key, or in another store than the one configured, is replaced; a purged version's copy is sealed again (I2)", async () => {
+  const purgedOne = await archivedTemplate();
+  await makeDue(purgedOne.row);
+  assert.ok((await purgeDue(pool, { dryRun: false })).purged.includes(purgedOne.row.id));
+  const moved = await archivedTemplate();
+  await pool.query(`UPDATE form_template_backups SET store = 'bucket', location = 'an-old-bucket' WHERE object_key = $1`, [moved.row.backup_key]);
+  assert.deepEqual(await verifyBackup(pool, moved.row.id, { record: false }), { ok: false, reason: "other_store" }, "read from where it was written, or not at all");
+  const KEY_2 = crypto.randomBytes(32).toString("base64");
+  process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2},t5k1:${KEY_1}`;
+  try {
+    const report = await verifyBackups(pool);
+    assert.ok(report.rebackedUp.includes(moved.row.id), JSON.stringify(report));
+    assert.ok(report.rekeyed.includes(purgedOne.row.id), "the purged version's only copy is sealed again from itself");
+    const keyOf = async (id) =>
+      (await pool.query(`SELECT b.key_id, b.store FROM form_template_backups b JOIN form_template_versions v ON v.backup_key = b.object_key WHERE v.id = $1`, [id])).rows[0];
+    assert.deepEqual(await keyOf(purgedOne.row.id), { key_id: "t5k2", store: "local" });
+    assert.deepEqual(await keyOf(moved.row.id), { key_id: "t5k2", store: "local" });
+    process.env.TEMPLATE_BACKUP_KEYS = `t5k2:${KEY_2}`;
+    assert.deepEqual(await verifyBackup(pool, purgedOne.row.id), { ok: true });
+    // Restore still works from the new copy.
+    const back = await call(ADMIN, "POST", `/api/templates/${purgedOne.code}/versions/1.0/restore`, { as: "archived", reason: "Needed again after the key change." });
+    assert.equal(back.status, 200, JSON.stringify(back.body));
+  } finally {
+    process.env.TEMPLATE_BACKUP_KEYS = `t5k1:${KEY_1}`;
+  }
+});
+
+test("deletion dates count from the Manila date of archiving (M3)", async () => {
+  const { code, row } = await archivedTemplate();
+  // 01:30 on 10 March in Manila is still 9 March in UTC.
+  await pool.query(`UPDATE form_template_versions SET archived_at = TIMESTAMPTZ '2026-03-10 01:30+08' WHERE id = $1`, [row.id]);
+  assert.equal((await call(ADMIN, "PUT", `/api/templates/${code}/settings`, { retention_days: 40 })).status, 200);
+  assert.equal((await versionRow(code, "1.0")).purge_day, "2026-04-19", "10 March + 40 days, not 9 March + 40");
+});
+
+test("a version with an open row pinned to it is not purged (M5: checked under the lock)", async () => {
+  const { code, row } = await archivedTemplate();
+  await pool.query(
+    `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T5-STU-1', '2026-03-02', 'a', 'b', 'Returned', $1)`,
+    [row.id]
+  );
+  await makeDue(row);
+  const result = await purgeDue(pool, { dryRun: false });
+  assert.equal(skippedOf(result, row)?.reason, "in_use");
+  assert.equal((await versionRow(code, "1.0")).status, "archived");
+  assert.ok(fs.existsSync(primaryPath(row)));
+  await pool.query(`UPDATE journals SET status = 'Approved' WHERE template_version_id = $1`, [row.id]);
+  assert.ok((await purgeDue(pool, { dryRun: false })).purged.includes(row.id));
+});
+
+test("admins are told once per version and reason, again when it changes or clears; never for a lock race (M6)", async () => {
+  const { row } = await archivedTemplate();
+  const first = await backupAlerts(pool, [{ id: row.id, reason: "missing" }], []);
+  assert.deepEqual(first, { raised: [{ id: row.id, reason: "missing" }], cleared: [] });
+  assert.deepEqual(await backupAlerts(pool, [{ id: row.id, reason: "missing" }], []), { raised: [], cleared: [] }, "the same condition the next night");
+  assert.deepEqual((await backupAlerts(pool, [{ id: row.id, reason: "decrypt_failed" }], [])).raised, [{ id: row.id, reason: "decrypt_failed" }]);
+  assert.deepEqual(await backupAlerts(pool, [], [row.id]), { raised: [], cleared: [row.id] });
+  assert.deepEqual(await backupAlerts(pool, [], [row.id]), { raised: [], cleared: [] });
+  for (const reason of ["changed", "legal_hold", "in_use"]) {
+    assert.deepEqual(await backupAlerts(pool, [{ id: row.id, reason }], []), { raised: [], cleared: [] }, reason);
+  }
+});
+
+test("the admin-only reads are mapped to an admin permission (M7)", () => {
+  for (const route of ["GET /api/templates/backups", "GET /api/templates/settings"]) {
+    assert.deepEqual(permissionFor(route, "admin"), { resource: "template", action: "update" }, route);
   }
 });
 

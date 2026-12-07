@@ -375,8 +375,9 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/templates/:code/versions/:v/file": { resource: "template", action: "read" },
   // Task 5: backup, retention, restore (templates/retention.ts); the IT Administrator only.
   "POST /api/templates/:code/versions/:v/restore": { resource: "template", action: "create" },
-  "GET /api/templates/backups": { resource: "template", action: "read" },
-  "GET /api/templates/settings": { resource: "template", action: "read" },
+  // Admin-only reads: mapped to the admin's cell, not the library read everyone has (review M7).
+  "GET /api/templates/backups": { resource: "template", action: "update" },
+  "GET /api/templates/settings": { resource: "template", action: "update" },
   "PUT /api/templates/settings": { resource: "template", action: "update" },
   "PUT /api/templates/:code/settings": { resource: "template", action: "update" },
 

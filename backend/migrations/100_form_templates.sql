@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS form_template_versions (
   purged_at              TIMESTAMPTZ,
   backup_key             TEXT,
   backup_verified_at     TIMESTAMPTZ,
+  -- The backup problem last told to the admins (NULL: none), so a standing one is told once.
+  backup_alert           TEXT,
   UNIQUE (template_id, version)
 );
 

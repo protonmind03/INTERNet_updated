@@ -9,6 +9,7 @@ import { sampleFillData } from "../forms-core/sample";
 import type { FieldSchema, FieldType } from "../forms-core/sources";
 import { cleanId, sameId } from "../services/ids";
 import { logger } from "../services/logger";
+import { phSql } from "../services/phTime";
 import { deletePrivateFile, newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
 import { backupVersion } from "./backup";
 import { describeDiff, diffVersions, headerFacts, type DiffReport } from "./diff";
@@ -912,7 +913,7 @@ async function publishLocked(client: Tx, actor: Actor, template: { id: number; r
   if (current && current.id !== row.id) {
     const days = await retentionDays(client, template.retention_days);
     await client.query(
-      `UPDATE form_template_versions SET status = 'archived', archived_at = NOW(), purge_after = (NOW() AT TIME ZONE 'UTC')::date + $2::int WHERE id = $1`,
+      `UPDATE form_template_versions SET status = 'archived', archived_at = NOW(), purge_after = ${phSql.today} + $2::int WHERE id = $1`,
       [current.id, days]
     );
     await audit(client, actor, "template.archive", current.id, { code: row.code, version: current.version, replaced_by: row.version, retention_days: days });

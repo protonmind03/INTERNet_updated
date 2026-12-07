@@ -3,7 +3,7 @@ import type { Express } from "express";
 import { logger } from "../services/logger";
 import { phSql } from "../services/phTime";
 import { deletePrivateFile, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
-import { backupConfigured, backupVersion, readBackup, verifyBackup, type BackupReason } from "./backup";
+import { backupConfigured, backupVersion, readBackup, recordCheck, verifyBackup, type BackupReason } from "./backup";
 import {
   audit,
   checkReason,
@@ -28,7 +28,7 @@ import {
 | RETENTION, PURGE AND RESTORE OF FORM TEMPLATE VERSIONS (Plan A Task 5; design A §7)
 |--------------------------------------------------------------------------
 |
-| An archived version is kept until purge_after (archived date + the template's
+| An archived version is kept until purge_after (archived Manila date + the template's
 | retention_days, or the template_retention_days setting: 7 to 365, default 30),
 | then the purge job deletes its file from the primary store. Only after its
 | backup is verified (backup.ts: download, decrypt, sha256 equal, a real .docx),
@@ -40,7 +40,14 @@ import {
 |                   what would go and changes nothing
 |   verifyBackups   the job templates.backup_verify (daily 03:00 Manila): backs up
 |                   what has no copy yet (a seeded file, an upload made while the
-|                   store was down) and checks every copy, purged versions' too
+|                   store was down) and checks every copy, purged versions' too.
+|                   A copy that fails (missing, corrupt, a retired key, another
+|                   bucket) is replaced from the primary file when that is still
+|                   the recorded one; a good copy under an older key is sealed
+|                   again with the current key (from itself, so a purged
+|                   version's only copy moves too). Old copies are never deleted.
+|   backupAlerts    which (version, reason) the admins have not been told yet,
+|                   and which conditions cleared: told once, not every night
 |   restore         from the backup, as a new draft (same bytes, same sha256) or,
 |                   for a purged version, as itself archived again (same key)
 |   settings        retention (global and per template) and the legal hold, by the
@@ -85,10 +92,6 @@ export async function purgeDue(db: Db, options: { dryRun: boolean }): Promise<Pu
         result.skipped.push({ id: due.id, reason: "legal_hold" });
         continue;
       }
-      if (Object.keys(await openRowsPinnedTo(db, due.id)).length) {
-        result.skipped.push({ id: due.id, reason: "in_use" });
-        continue;
-      }
       const check = await verifyBackup(db, due.id, { record: !options.dryRun });
       if (!check.ok) {
         result.skipped.push({ id: due.id, reason: check.reason });
@@ -98,13 +101,15 @@ export async function purgeDue(db: Db, options: { dryRun: boolean }): Promise<Pu
         result.purged.push(due.id);
         continue;
       }
-      const sourceKey = await inTransaction(db, async (client) => {
+      const outcome = await inTransaction(db, async (client): Promise<{ purged: string | null } | { skip: SkipReason }> => {
         const template = await findTemplate(client, due.code, true);
         const row = await versionById(client, due.id, true);
         const stillDue = (
           await client.query<{ ok: boolean }>(`SELECT ($1::date <= ${phSql.today}) AS ok`, [row.purge_after])
         ).rows[0].ok;
-        if (row.status !== "archived" || !row.purge_after || !stillDue || template.legal_hold || !row.backup_verified_at) return null;
+        if (row.status !== "archived" || !row.purge_after || !stillDue || template.legal_hold || !row.backup_verified_at) return { skip: "changed" };
+        // Under the lock: a row reopened on this version since the job started keeps its file (M5).
+        if (Object.keys(await openRowsPinnedTo(client, row.id)).length) return { skip: "in_use" };
         await client.query(`UPDATE form_template_versions SET status = 'purged', purged_at = NOW() WHERE id = $1`, [row.id]);
         const backup = (
           await client.query<{ key_id: string; store: string }>(`SELECT key_id, store FROM form_template_backups WHERE object_key = $1`, [row.backup_key])
@@ -119,12 +124,13 @@ export async function purgeDue(db: Db, options: { dryRun: boolean }): Promise<Pu
           backup_store: backup?.store ?? null,
           backup_verified_at: row.backup_verified_at,
         });
-        return row.source_key;
+        return { purged: row.source_key };
       });
-      if (sourceKey === null) {
-        result.skipped.push({ id: due.id, reason: "changed" });
+      if ("skip" in outcome) {
+        result.skipped.push({ id: due.id, reason: outcome.skip });
         continue;
       }
+      const sourceKey = outcome.purged;
       result.purged.push(due.id);
       // After the commit: a file that cannot be deleted lingers (logged), never one lost.
       if (sourceKey) {
@@ -151,49 +157,119 @@ async function primaryBytes(sourceKey: string, sha256: string): Promise<Buffer |
   }
 }
 
-export type VerifyReport = { configured: boolean; backedUp: number[]; verified: number[]; failed: { id: number; reason: string }[] };
+export type VerifyReport = {
+  configured: boolean;
+  backedUp: number[];
+  rebackedUp: number[];
+  rekeyed: number[];
+  verified: number[];
+  failed: { id: number; reason: string }[];
+};
+
+type Stored = { id: number; code: string; version: string; status: string; source_key: string | null; sha256: string };
+
+/** A new copy (new object, new manifest row, backup_key moved to it). The old copy stays. */
+async function backUpAgain(db: Db, row: Stored, bytes: Uint8Array) {
+  return backupVersion(
+    db,
+    { versionId: row.id, code: row.code, version: row.version, sha256: row.sha256, sourceKey: row.source_key ?? "", actor: VERIFY_JOB },
+    bytes
+  );
+}
+
+const asBytes = (buffer: Buffer) => new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 
 /**
  * The job templates.backup_verify: every version with a file and no copy is backed up
  * (from its primary file, if that is still the recorded one); every copy is checked.
- * Does nothing on a server with no backup store (nothing could be checked).
+ * A failed copy is replaced from the intact primary; a good copy under an older key is
+ * sealed again with the current one. Does nothing on a server with no backup store.
  */
 export async function verifyBackups(db: Db): Promise<VerifyReport> {
-  const report: VerifyReport = { configured: backupConfigured(), backedUp: [], verified: [], failed: [] };
+  const report: VerifyReport = { configured: backupConfigured(), backedUp: [], rebackedUp: [], rekeyed: [], verified: [], failed: [] };
   if (!report.configured) return report;
-  const missing = (
-    await db.query<{ id: number; code: string; version: string; source_key: string; sha256: string }>(
-      `SELECT v.id, t.code, v.version, v.source_key, v.sha256 FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
-       WHERE v.backup_key IS NULL AND v.source_key IS NOT NULL AND v.sha256 IS NOT NULL AND v.status <> 'purged' ORDER BY v.id`
+  const rows = (
+    await db.query<Stored & { backup_key: string | null }>(
+      `SELECT v.id, t.code, v.version, v.status, v.source_key, v.sha256, v.backup_key
+       FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+       WHERE v.sha256 IS NOT NULL AND (v.backup_key IS NOT NULL OR (v.source_key IS NOT NULL AND v.status <> 'purged'))
+       ORDER BY v.id`
     )
   ).rows;
-  for (const row of missing) {
+  for (const row of rows) {
     try {
-      const bytes = await primaryBytes(row.source_key, row.sha256);
-      if (!bytes) {
-        report.failed.push({ id: row.id, reason: "the primary file is missing or not the recorded one" });
+      if (!row.backup_key) {
+        const bytes = row.source_key ? await primaryBytes(row.source_key, row.sha256) : null;
+        if (!bytes) {
+          report.failed.push({ id: row.id, reason: "the primary file is missing or not the recorded one" });
+          continue;
+        }
+        const made = await backUpAgain(db, row, asBytes(bytes));
+        if (made.ok) report.backedUp.push(row.id);
+        else report.failed.push({ id: row.id, reason: made.reason });
         continue;
       }
-      const made = await backupVersion(
-        db,
-        { versionId: row.id, code: row.code, version: row.version, sha256: row.sha256, sourceKey: row.source_key, actor: VERIFY_JOB },
-        new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-      );
-      if (made.ok) report.backedUp.push(row.id);
+      const read = await readBackup(db, row.id);
+      if (read.ok) {
+        await recordCheck(db, row.id, { ok: true });
+        if (read.keyId === read.currentKeyId) {
+          report.verified.push(row.id);
+          continue;
+        }
+        // Good, but under an older key: sealed again from its own (checked) bytes.
+        const made = await backUpAgain(db, row, asBytes(read.bytes));
+        if (made.ok) report.rekeyed.push(row.id);
+        else report.failed.push({ id: row.id, reason: made.reason });
+        continue;
+      }
+      await recordCheck(db, row.id, { ok: false, reason: read.reason });
+      const primary = row.status !== "purged" && row.source_key ? await primaryBytes(row.source_key, row.sha256) : null;
+      if (!primary) {
+        report.failed.push({ id: row.id, reason: read.reason });
+        continue;
+      }
+      const made = await backUpAgain(db, row, asBytes(primary));
+      if (made.ok) report.rebackedUp.push(row.id);
       else report.failed.push({ id: row.id, reason: made.reason });
     } catch (error) {
-      logger.error({ err: error, versionId: row.id }, "a missing form template backup could not be made");
+      logger.error({ err: error, versionId: row.id }, "a form template backup could not be checked or made");
       report.failed.push({ id: row.id, reason: "error" });
     }
   }
-  const copies = (await db.query<{ id: number }>(`SELECT id FROM form_template_versions WHERE backup_key IS NOT NULL ORDER BY id`)).rows;
-  for (const { id } of copies) {
-    if (report.backedUp.includes(id)) continue;
-    const check = await verifyBackup(db, id);
-    if (check.ok) report.verified.push(id);
-    else report.failed.push({ id, reason: check.reason });
-  }
   return report;
+}
+
+/** Reasons that are not a backup problem: never told to the admins. */
+const NOT_ALERTED = new Set(["changed", "legal_hold", "in_use"]);
+
+/**
+ * Which problems the admins have not been told about yet, and which conditions have
+ * cleared (M6). form_template_versions.backup_alert remembers the reason last told;
+ * each change is one conditional UPDATE, so two replicas never both tell.
+ */
+export async function backupAlerts(
+  db: Pick<Db, "query">,
+  problems: { id: number; reason: string }[],
+  healthy: number[]
+): Promise<{ raised: { id: number; reason: string }[]; cleared: number[] }> {
+  const raised: { id: number; reason: string }[] = [];
+  for (const problem of problems) {
+    if (NOT_ALERTED.has(problem.reason)) continue;
+    const changed = await db.query(
+      `UPDATE form_template_versions SET backup_alert = $2 WHERE id = $1 AND backup_alert IS DISTINCT FROM $2`,
+      [problem.id, problem.reason]
+    );
+    if (changed.rowCount) raised.push({ id: problem.id, reason: problem.reason });
+  }
+  const cleared = healthy.length
+    ? (
+        await db.query<{ id: number }>(
+          `UPDATE form_template_versions SET backup_alert = NULL WHERE id = ANY($1::int[]) AND backup_alert IS NOT NULL RETURNING id`,
+          [healthy]
+        )
+      ).rows.map((r) => r.id)
+    : [];
+  return { raised, cleared: cleared.sort((x, y) => x - y) };
 }
 
 // ---------------------------------------------------------------- restore
@@ -259,7 +335,7 @@ export async function restoreFromBackup(ctx: Ctx, versionId: number, as: unknown
     }
     const days = await retentionDays(client, template.retention_days);
     await client.query(
-      `UPDATE form_template_versions SET status = 'archived', purged_at = NULL, purge_after = (NOW() AT TIME ZONE 'UTC')::date + $2::int WHERE id = $1`,
+      `UPDATE form_template_versions SET status = 'archived', purged_at = NULL, purge_after = ${phSql.today} + $2::int WHERE id = $1`,
       [row.id, days]
     );
     await audit(client, ctx.actor, "template.restore", row.id, {
@@ -328,12 +404,12 @@ async function settingAudit(db: Tx, actor: Actor, action: string, entityType: st
 async function reschedule(db: Tx, templateId: number | null): Promise<number> {
   const moved = await db.query(
     `UPDATE form_template_versions v
-        SET purge_after = (v.archived_at AT TIME ZONE 'UTC')::date
+        SET purge_after = ${phSql.date("v.archived_at")}
                           + COALESCE(t.retention_days, (SELECT value::int FROM ojt_settings WHERE key = 'template_retention_days'), 30)
        FROM form_templates t
       WHERE t.id = v.template_id AND v.status = 'archived' AND v.purge_after IS NOT NULL AND v.archived_at IS NOT NULL
         AND ($1::int IS NULL AND t.retention_days IS NULL OR t.id = $1::int)
-        AND v.purge_after IS DISTINCT FROM (v.archived_at AT TIME ZONE 'UTC')::date
+        AND v.purge_after IS DISTINCT FROM ${phSql.date("v.archived_at")}
                           + COALESCE(t.retention_days, (SELECT value::int FROM ojt_settings WHERE key = 'template_retention_days'), 30)`,
     [templateId]
   );

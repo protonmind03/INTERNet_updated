@@ -156,7 +156,7 @@ import { isLivenessPrompt, pickLivenessPrompts, requiredPrompts, syncLivenessStr
 import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./services/photoRedo";
 import { describeSeedReport, seedTemplateFiles } from "./templates/seed";
 import { publishDue } from "./templates/lifecycle";
-import { purgeDue, verifyBackups } from "./templates/retention";
+import { backupAlerts, purgeDue, verifyBackups } from "./templates/retention";
 import { registerTemplateRoutes } from "./routes/templates";
 import {
   correctedTime,
@@ -10894,7 +10894,8 @@ registerWorker(
   { policy: "short", cron: "* * * * *", retryLimit: 0 }
 );
 // Plan A Task 5: the administrators are told when a template file could not be purged
-// or backed up safely (the file is kept; templates/retention.ts).
+// or backed up safely (the file is kept; templates/retention.ts). Once per version and
+// reason (backupAlerts), again only when it changes, and when the problems clear.
 async function tellAdminsAboutTemplateBackups(title: string, message: string) {
   const admins = await pool.query<{ admin_id: string }>(`SELECT admin_id FROM system_admins WHERE is_active`);
   for (const admin of admins.rows) {
@@ -10909,12 +10910,12 @@ registerWorker(
   async () => {
     const { purged, skipped } = await purgeDue(pool, { dryRun: false });
     if (purged.length || skipped.length) logger.info({ purged, skipped }, "form template purge");
-    // A legal hold or a version still in use is expected; anything else is a backup problem.
-    const problems = skipped.filter((s) => s.reason !== "legal_hold" && s.reason !== "in_use");
-    if (problems.length) {
+    // A legal hold, a version in use or a lock race is expected (never told); the rest once each.
+    const { raised } = await backupAlerts(pool, skipped, purged);
+    if (raised.length) {
       await tellAdminsAboutTemplateBackups(
         "Old form template files were kept",
-        `${problems.length} archived form template version(s) were due for deletion but kept, because their backup could not be verified (${[...new Set(problems.map((p) => p.reason))].join(", ")}). Check the template backups.`
+        `${raised.length} archived form template version(s) were due for deletion but kept, because their backup could not be verified (${[...new Set(raised.map((p) => p.reason))].join(", ")}). Check the template backups.`
       );
     }
   },
@@ -10929,11 +10930,22 @@ registerWorker(
       logger.warn("form template backups are not configured (R2_TEMPLATE_BACKUP_BUCKET, TEMPLATE_BACKUP_KEYS): nothing backed up or checked");
       return;
     }
-    logger.info({ backedUp: report.backedUp.length, verified: report.verified.length, failed: report.failed }, "form template backup check");
-    if (report.failed.length) {
+    logger.info(
+      { backedUp: report.backedUp, rebackedUp: report.rebackedUp, rekeyed: report.rekeyed.length, verified: report.verified.length, failed: report.failed },
+      "form template backup check"
+    );
+    const healthy = [...report.verified, ...report.backedUp, ...report.rebackedUp, ...report.rekeyed];
+    const { raised, cleared } = await backupAlerts(pool, report.failed, healthy);
+    if (raised.length) {
       await tellAdminsAboutTemplateBackups(
         "A form template backup failed its check",
-        `${report.failed.length} form template version(s) have no good backup (${[...new Set(report.failed.map((f) => f.reason))].join(", ")}). Their files are kept until a backup passes.`
+        `${raised.length} form template version(s) have no good backup (${[...new Set(raised.map((f) => f.reason))].join(", ")}). Their files are kept until a backup passes.`
+      );
+    }
+    if (cleared.length) {
+      await tellAdminsAboutTemplateBackups(
+        "Form template backups are good again",
+        `${cleared.length} form template version(s) reported earlier now have a backup that passes its check.`
       );
     }
   },

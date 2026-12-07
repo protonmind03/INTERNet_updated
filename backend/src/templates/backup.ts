@@ -26,7 +26,12 @@ import { inspectDocx } from "./guard";
 |                               R2_TEMPLATE_BACKUP_SECRET_ACCESS_KEY (and
 |                               R2_TEMPLATE_BACKUP_ENDPOINT), each falling back to
 |                               the R2_* setting of the file store.
-|   TEMPLATE_BACKUP_DIR         a directory (tests and local work only).
+|   TEMPLATE_BACKUP_DIR         a directory (tests and local work only). Refused
+|                               when NODE_ENV=production (a container's disk is
+|                               lost on the next deploy, so a "verified" copy there
+|                               would let the purge delete the only file), unless
+|                               TEMPLATE_BACKUP_ALLOW_LOCAL=1 says so on purpose
+|                               (a warning is logged). Refused = not configured.
 |   neither                     no backup: uploads still work, the version's
 |                               backup is recorded missing (backup_key NULL),
 |                               and the purge job refuses to delete its file.
@@ -41,6 +46,11 @@ import { inspectDocx } from "./guard";
 | place of another version's does not decrypt. The copy's bytes:
 |
 |   "ITB1" | key id length (1 byte) | key id | IV (12) | tag (16) | ciphertext
+|
+| A copy is read only from the store it was written to (its manifest row's store
+| and location); one in another bucket answers "other_store". The verify job
+| (retention.ts) replaces a copy that fails, from the intact primary file, and
+| seals a copy under an older key again; the old copy stays (append-only).
 |
 | verifyBackup = download -> decrypt -> sha256 equal to the version's -> the
 | upload guard (inspectDocx) passes. Its answer is recorded on the manifest row
@@ -72,6 +82,7 @@ export type BackupReason =
   | "decrypt_failed"
   | "sha_mismatch"
   | "not_docx"
+  | "other_store"
   | "error";
 
 export type BackupCheck = { ok: true } | { ok: false; reason: BackupReason };
@@ -201,10 +212,25 @@ function bucketBackupStore(env: NodeJS.ProcessEnv, bucket: string): BackupStore 
   return store;
 }
 
+let warnedLocal = false;
+function warnLocalOnce(): void {
+  if (warnedLocal) return;
+  warnedLocal = true;
+  logger.warn("form template backups go to a local directory on a production server (TEMPLATE_BACKUP_ALLOW_LOCAL=1): they are lost with the server's disk");
+}
+
 /** The backup store and keys from the environment, read on every use (a test or an operator may change them). */
 export function backupSetup(env: NodeJS.ProcessEnv = process.env): { store: BackupStore; keyring: Keyring } | null {
   const bucket = (env.R2_TEMPLATE_BACKUP_BUCKET || "").trim();
   const dir = (env.TEMPLATE_BACKUP_DIR || "").trim();
+  if (!bucket && dir && env.NODE_ENV === "production") {
+    if (env.TEMPLATE_BACKUP_ALLOW_LOCAL !== "1") {
+      throw new Error(
+        "TEMPLATE_BACKUP_DIR is refused on a production server: a copy on the server's own disk is not a backup. Set R2_TEMPLATE_BACKUP_BUCKET (or TEMPLATE_BACKUP_ALLOW_LOCAL=1 to insist)."
+      );
+    }
+    warnLocalOnce();
+  }
   const store = bucket ? bucketBackupStore(env, bucket) : dir ? localStore(dir) : null;
   const keyring = backupKeyring(env);
   if (!store || !keyring) return null;
@@ -277,26 +303,49 @@ export async function backupVersion(db: Db, target: BackupTarget, bytes: Uint8Ar
   }
 }
 
-/** The version's newest copy, decrypted and checked: its bytes, or why not. Records nothing. */
-export async function readBackup(db: Pick<Pool, "query"> | Tx, versionId: number): Promise<{ ok: true; bytes: Buffer; key: string } | { ok: false; reason: BackupReason }> {
+/** The version's newest copy, decrypted and checked: its bytes and key id, or why not. Records nothing. */
+export async function readBackup(
+  db: Pick<Pool, "query"> | Tx,
+  versionId: number
+): Promise<{ ok: true; bytes: Buffer; key: string; keyId: string; currentKeyId: string } | { ok: false; reason: BackupReason }> {
   const row = (
-    await db.query<{ sha256: string | null; backup_key: string | null }>(`SELECT sha256, backup_key FROM form_template_versions WHERE id = $1`, [versionId])
+    await db.query<{ sha256: string | null; backup_key: string | null; store: string | null; location: string | null }>(
+      `SELECT v.sha256, v.backup_key, b.store, b.location
+       FROM form_template_versions v LEFT JOIN form_template_backups b ON b.object_key = v.backup_key
+       WHERE v.id = $1`,
+      [versionId]
+    )
   ).rows[0];
   if (!row || !row.backup_key || !row.sha256) return { ok: false, reason: "no_backup" };
   const setup = setupOrNull();
   if (!setup) return { ok: false, reason: "not_configured" };
+  // Read from where it was written: the same key in another bucket is another object.
+  if (row.store !== setup.store.kind || row.location !== setup.store.location) return { ok: false, reason: "other_store" };
   try {
     const blob = await setup.store.get(row.backup_key);
     if (!blob) return { ok: false, reason: "missing" };
+    const keyId = blob.length > 5 ? blob.subarray(5, 5 + blob[4]).toString("ascii") : "";
     const bytes = openBackup(blob, { versionId, sha256: row.sha256 }, setup.keyring);
     if (createHash("sha256").update(bytes).digest("hex") !== row.sha256) return { ok: false, reason: "sha_mismatch" };
     if (!inspectDocx(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)).ok) return { ok: false, reason: "not_docx" };
-    return { ok: true, bytes, key: row.backup_key };
+    return { ok: true, bytes, key: row.backup_key, keyId, currentKeyId: setup.keyring.current.id };
   } catch (error) {
     if (error instanceof BackupFailure) return { ok: false, reason: error.reason };
     logger.error({ err: error, versionId }, "a form template backup could not be read");
     return { ok: false, reason: "error" };
   }
+}
+
+/** Writes a check's answer to the manifest row and backup_verified_at (NULL when it failed). */
+export async function recordCheck(db: Pick<Pool, "query"> | Tx, versionId: number, check: BackupCheck): Promise<void> {
+  // Nothing to record when there is no copy, or no store to look in from this server.
+  if (!check.ok && (check.reason === "no_backup" || check.reason === "not_configured")) return;
+  await db.query(`UPDATE form_template_versions SET backup_verified_at = CASE WHEN $2 THEN NOW() END WHERE id = $1`, [versionId, check.ok]);
+  await db.query(
+    `UPDATE form_template_backups b SET checked_at = NOW(), check_ok = $2, check_reason = $3
+     FROM form_template_versions v WHERE v.id = $1 AND b.object_key = v.backup_key`,
+    [versionId, check.ok, check.ok ? null : check.reason]
+  );
 }
 
 /**
@@ -306,17 +355,6 @@ export async function readBackup(db: Pick<Pool, "query"> | Tx, versionId: number
 export async function verifyBackup(db: Pick<Pool, "query"> | Tx, versionId: number, options: { record?: boolean } = {}): Promise<BackupCheck> {
   const read = await readBackup(db, versionId);
   const check: BackupCheck = read.ok ? { ok: true } : { ok: false, reason: read.reason };
-  // Nothing to record when there is no copy, or no store to look in from this server.
-  if (options.record !== false && (read.ok || (read.reason !== "no_backup" && read.reason !== "not_configured"))) {
-    await db.query(
-      `UPDATE form_template_versions SET backup_verified_at = CASE WHEN $2 THEN NOW() END WHERE id = $1`,
-      [versionId, read.ok]
-    );
-    await db.query(
-      `UPDATE form_template_backups b SET checked_at = NOW(), check_ok = $2, check_reason = $3
-       FROM form_template_versions v WHERE v.id = $1 AND b.object_key = v.backup_key`,
-      [versionId, read.ok, read.ok ? null : read.reason]
-    );
-  }
+  if (options.record !== false) await recordCheck(db, versionId, check);
   return check;
 }
