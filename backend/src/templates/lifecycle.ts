@@ -24,7 +24,7 @@ import { inspectDocx, scanFile } from "./guard";
 | writes its audit_log row inside the same transaction:
 |
 |   upload / edit   a new draft (never overwrites one): guard, virus scan,
-|                   sanitise, store under a random key, backup hook (Task 5),
+|                   sanitise, store under a random key, encrypted backup (backup.ts),
 |                   read the fields
 |   submit          draft -> pending_approval, with the version it would
 |                   replace, a proposed effective date and field mappings
@@ -61,8 +61,8 @@ import { inspectDocx, scanFile } from "./guard";
 |
 */
 
-type Db = Pick<Pool, "query" | "connect">;
-type Tx = Pick<PoolClient, "query">;
+export type Db = Pick<Pool, "query" | "connect">;
+export type Tx = Pick<PoolClient, "query">;
 
 /** Who is acting: the token's role (an instructor is a coordinator account acting as one) and id. */
 export type Actor = { role: string; id: string; acting?: string };
@@ -82,7 +82,7 @@ export class TemplateError extends Error {
   }
 }
 
-const refuse = (status: number, code: string, message: string, details: Record<string, unknown> = {}) =>
+export const refuse = (status: number, code: string, message: string, details: Record<string, unknown> = {}) =>
   new TemplateError(status, code, message, details);
 
 export type VersionRow = {
@@ -116,26 +116,39 @@ export type VersionRow = {
   archived_at: string | null;
   purge_after: string | null;
   purged_at: string | null;
+  legal_hold: boolean;
+  backup_key: string | null;
+  backup_verified_at: string | null;
 };
 
 const VERSION_COLUMNS = `v.id, v.template_id, t.code, t.title, t.campus_id, v.version, v.psu_revision,
   to_char(v.psu_revision_date, 'YYYY-MM-DD') AS psu_revision_date, v.status, v.source_key, v.sha256, v.size_bytes,
   v.field_schema, v.change_summary, v.supersedes_version_id, v.edited_from, v.uploaded_by_kind, v.uploaded_by_id, v.uploaded_at,
   v.submitted_at, v.approved_by_kind, v.approved_by_id, v.approved_at, v.approval_reason, v.approval_fallback,
-  v.effective_at, v.published_at, v.archived_at, to_char(v.purge_after, 'YYYY-MM-DD') AS purge_after, v.purged_at`;
+  v.effective_at, v.published_at, v.archived_at, to_char(v.purge_after, 'YYYY-MM-DD') AS purge_after, v.purged_at,
+  t.legal_hold, v.backup_key, v.backup_verified_at`;
 
-/** A version as the API shows it: never its store key. */
+/**
+ * A version as the API shows it: never its store or backup key. purge_after is the
+ * scheduled deletion date of an archived version ("Scheduled for deletion on <date>";
+ * not while legal_hold), has_backup and backup_verified_at its off-site copy (Task 5).
+ */
 export function versionView(row: VersionRow) {
-  const { source_key: _key, ...rest } = row;
-  return { ...rest, has_file: Boolean(row.source_key && row.sha256), scheduled: row.status === "pending_approval" && row.approved_at !== null };
+  const { source_key: _key, backup_key: _backup, ...rest } = row;
+  return {
+    ...rest,
+    has_file: Boolean(row.source_key && row.sha256 && row.status !== "purged"),
+    has_backup: Boolean(row.backup_key),
+    scheduled: row.status === "pending_approval" && row.approved_at !== null,
+  };
 }
 
 // ---------------------------------------------------------------- reading
 
-async function findTemplate(db: Tx, code: string, lock = false) {
+export async function findTemplate(db: Tx, code: string, lock = false) {
   const row = (
-    await db.query<{ id: number; code: string; title: string; campus_id: number | null; retention_days: number | null }>(
-      `SELECT id, code, title, campus_id, retention_days FROM form_templates WHERE code = $1${lock ? " FOR UPDATE" : ""}`,
+    await db.query<{ id: number; code: string; title: string; campus_id: number | null; retention_days: number | null; legal_hold: boolean }>(
+      `SELECT id, code, title, campus_id, retention_days, legal_hold FROM form_templates WHERE code = $1${lock ? " FOR UPDATE" : ""}`,
       [code]
     )
   ).rows[0];
@@ -143,7 +156,7 @@ async function findTemplate(db: Tx, code: string, lock = false) {
   return row;
 }
 
-async function versionById(db: Tx, id: number, lock = false): Promise<VersionRow> {
+export async function versionById(db: Tx, id: number, lock = false): Promise<VersionRow> {
   const row = (
     await db.query<VersionRow>(
       `SELECT ${VERSION_COLUMNS} FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id WHERE v.id = $1${lock ? " FOR UPDATE OF v" : ""}`,
@@ -205,7 +218,7 @@ async function storedBytes(row: VersionRow): Promise<Uint8Array> {
 const isDirector = (actor: Actor) => actor.role === "director";
 const isAdmin = (actor: Actor) => actor.role === "admin";
 
-function requireAdmin(actor: Actor): void {
+export function requireAdmin(actor: Actor): void {
   if (!isAdmin(actor)) throw refuse(403, "FORBIDDEN", "Only the IT Administrator uploads and edits form templates.");
 }
 
@@ -296,7 +309,7 @@ async function approverCheck(db: Tx, actor: Actor, versionId: number): Promise<b
 }
 
 const REASON_MIN = 10;
-function checkReason(reason: unknown): string {
+export function checkReason(reason: unknown): string {
   const text = typeof reason === "string" ? reason.trim() : "";
   if (text.length < REASON_MIN) throw refuse(400, "REASON_REQUIRED", `Give a reason of at least ${REASON_MIN} characters.`);
   if (text.length > 2000) throw refuse(400, "REASON_TOO_LONG", "The reason is too long (2000 characters at most).");
@@ -312,7 +325,7 @@ function checkConfirmation(typed: unknown, expected: string): void {
 
 // ---------------------------------------------------------------- audit
 
-async function audit(db: Tx, actor: Actor, action: string, versionId: number, details: Record<string, unknown>): Promise<void> {
+export async function audit(db: Tx, actor: Actor, action: string, versionId: number, details: Record<string, unknown>): Promise<void> {
   await db.query(
     `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details)
      VALUES ($1, $2, $3, 'form_template_version', $4, $5)`,
@@ -321,7 +334,7 @@ async function audit(db: Tx, actor: Actor, action: string, versionId: number, de
 }
 
 /** One transaction; a second published version (23505) is a 409. */
-async function inTransaction<T>(db: Db, run: (client: Tx) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(db: Db, run: (client: Tx) => Promise<T>): Promise<T> {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
@@ -435,12 +448,13 @@ function checkSummary(summary: unknown): string {
 }
 
 /** Stores a prepared file and inserts the draft with its audit row. Removes the stored file if the insert fails. */
-async function createDraft(
+export async function createDraft(
   ctx: Ctx,
   code: string,
   prepared: Prepared,
   options: { version?: unknown; changeSummary: unknown; schema?: FieldSchema; editedFrom?: number; action: string; details: Record<string, unknown> }
 ): Promise<VersionRow> {
+  // Also used by retention.ts (restore from backup as a draft).
   requireAdmin(ctx.actor);
   const changeSummary = checkSummary(options.changeSummary);
   if (options.version !== undefined && options.version !== null && options.version !== "" && !(typeof options.version === "string" && VERSION_NUMBER.test(options.version))) {
@@ -495,11 +509,17 @@ async function createDraft(
     await deletePrivateFile(key).catch((err) => logger.warn({ err, key }, "a template file left after a failed upload could not be removed"));
     throw error;
   }
-  // Design A §7: the off-site copy is made at upload time (Task 5 fills the hook in).
-  await backupVersion({ versionId: row.id, code, version: row.version, sha256: prepared.sha256, sourceKey: key }, prepared.bytes).catch((err) =>
-    logger.error({ err, versionId: row.id }, "template backup failed")
-  );
-  return row;
+  // Design A §7: the off-site copy is made at upload time. A failure never fails the
+  // upload: the backup stays missing, and the purge job keeps the file (backup.ts).
+  const backup = await backupVersion(
+    ctx.db,
+    { versionId: row.id, code, version: row.version, sha256: prepared.sha256, sourceKey: key, actor: ctx.actor },
+    prepared.bytes
+  ).catch((err) => {
+    logger.error({ err, versionId: row.id }, "template backup failed");
+    return null;
+  });
+  return backup?.key ? versionById(ctx.db as unknown as Tx, row.id) : row;
 }
 
 /** Upload: a new draft from a .docx (the route has checked the file name ends in .docx). */
@@ -879,7 +899,7 @@ export async function submitVersion(ctx: Ctx, id: number, options: { effectiveAt
 
 // ---------------------------------------------------------------- approve, schedule, publish
 
-async function retentionDays(db: Tx, templateRetention: number | null): Promise<number> {
+export async function retentionDays(db: Tx, templateRetention: number | null): Promise<number> {
   if (templateRetention) return templateRetention;
   const value = (await db.query<{ value: string }>(`SELECT value FROM ojt_settings WHERE key = 'template_retention_days'`)).rows[0]?.value;
   const days = Number(value);

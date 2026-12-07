@@ -373,6 +373,12 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/templates/:code/versions/:v/schedule": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
   "POST /api/templates/:code/versions/:v/rollback": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
   "GET /api/templates/:code/versions/:v/file": { resource: "template", action: "read" },
+  // Task 5: backup, retention, restore (templates/retention.ts); the IT Administrator only.
+  "POST /api/templates/:code/versions/:v/restore": { resource: "template", action: "create" },
+  "GET /api/templates/backups": { resource: "template", action: "read" },
+  "GET /api/templates/settings": { resource: "template", action: "read" },
+  "PUT /api/templates/settings": { resource: "template", action: "update" },
+  "PUT /api/templates/:code/settings": { resource: "template", action: "update" },
 
   // audit log
   "GET /api/coordinator/audit": { resource: "audit", action: "read" },

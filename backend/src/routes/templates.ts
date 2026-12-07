@@ -21,6 +21,7 @@ import {
   versionView,
   type Ctx,
 } from "../templates/lifecycle";
+import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSettings, templateSettings } from "../templates/retention";
 
 /*
 |--------------------------------------------------------------------------
@@ -39,6 +40,15 @@ import {
 |   POST /api/templates/:code/versions/:v/schedule   approve for a date, or a new date        Director (admin fallback)
 |   POST /api/templates/:code/versions/:v/rollback   publish this archived version again (+ mappings)   Director (admin fallback)
 |   GET  /api/templates/:code/versions/:v/file       the .docx                                scope and status checked
+|   POST /api/templates/:code/versions/:v/restore    from its backup: {as: draft|archived, reason}   admin
+|   GET  /api/templates/backups?code=&version=       the backup manifest                      admin
+|   GET  /api/templates/settings                     retention, legal holds, backup store set? admin
+|   PUT  /api/templates/settings                     {retention_days, reason?}                admin
+|   PUT  /api/templates/:code/settings               {retention_days?, legal_hold?, reason?}  admin
+|
+| Retention, purge and restore (Task 5) are in templates/retention.ts and the
+| encrypted backup in templates/backup.ts. A shorter retention, or lifting a
+| legal hold, needs a reason (400 without one); every change is audited.
 |
 | The rules (who approves, what blocks a publish) are in templates/lifecycle.ts,
 | which writes every transition's audit row in the transition's own transaction.
@@ -81,6 +91,46 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   app.get("/api/templates", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
     try {
       return res.json({ templates: await listTemplates(contextOf(pool, req)) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/backups", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      return res.json({ backups: await searchBackups(contextOf(pool, req), { code: req.query.code, version: req.query.version }) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/settings", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      return res.json(await templateSettings(contextOf(pool, req)));
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.put("/api/templates/settings", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      return res.json(await setDefaultRetention(contextOf(pool, req), { retentionDays: req.body?.retention_days, reason: req.body?.reason }));
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.put("/api/templates/:code/settings", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      return res.json(
+        await setTemplateSettings(contextOf(pool, req), param(req, "code"), {
+          retentionDays: body.retention_days,
+          legalHold: body.legal_hold,
+          reason: body.reason,
+          has: { retention: "retention_days" in body, hold: "legal_hold" in body },
+        })
+      );
     } catch (error) {
       return answerError(res, next, error);
     }
@@ -217,6 +267,16 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
         mappings: req.body?.mappings ?? req.body?.fieldMappings,
       });
       return res.json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/restore", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      const as = req.body?.as;
+      const row = await restoreFromBackup(contextOf(pool, req), await versionId(req), as, req.body?.reason);
+      return res.status(as === "draft" ? 201 : 200).json({ version: versionView(row) });
     } catch (error) {
       return answerError(res, next, error);
     }

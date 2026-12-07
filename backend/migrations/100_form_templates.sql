@@ -13,6 +13,7 @@
 --   form_field_mappings        how a used field that a new version removes
 --                              or renames maps to the new one.
 --   template_acknowledgements  who has acknowledged a new version.
+--   form_template_backups      the encrypted off-site copy of each file.
 --
 -- At most one published version per template (partial unique index). A
 -- version is immutable once it leaves draft: its file (source_key, sha256,
@@ -78,6 +79,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS form_template_versions_one_published
 -- The purge job's daily question: which archived versions are due.
 CREATE INDEX IF NOT EXISTS form_template_versions_purge_due
   ON form_template_versions (purge_after) WHERE status = 'archived' AND purge_after IS NOT NULL;
+
+-- Each encrypted copy of a version's file in the template backup store (Task 5;
+-- design A section 7): which store and object, the id of the key that
+-- encrypted it (keys rotate; the key itself is only ever in the server's
+-- environment), the plain file's sha256 and size, and the last check. A copy
+-- is never deleted with the primary file: a purged version's copy is its only
+-- one. form_template_versions.backup_key names the newest copy.
+CREATE TABLE IF NOT EXISTS form_template_backups (
+  id            SERIAL PRIMARY KEY,
+  version_id    INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE RESTRICT,
+  store         TEXT NOT NULL CHECK (store IN ('bucket', 'local')),
+  location      TEXT NOT NULL,
+  object_key    TEXT NOT NULL UNIQUE,
+  key_id        TEXT NOT NULL,
+  sha256        CHAR(64) NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  size_bytes    INTEGER NOT NULL CHECK (size_bytes > 0),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  checked_at    TIMESTAMPTZ,
+  check_ok      BOOLEAN,
+  check_reason  TEXT
+);
+CREATE INDEX IF NOT EXISTS form_template_backups_version ON form_template_backups (version_id, created_at DESC);
 
 CREATE OR REPLACE FUNCTION form_template_version_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $$

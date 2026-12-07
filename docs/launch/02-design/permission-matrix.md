@@ -176,6 +176,11 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/templates/:code/versions/:v/schedule` | template.approve | admin: template.update |
 | `POST /api/templates/:code/versions/:v/rollback` | template.approve | admin: template.update |
 | `GET /api/templates/:code/versions/:v/file` | template.read |  |
+| `POST /api/templates/:code/versions/:v/restore` | template.create |  |
+| `GET /api/templates/backups` | template.read |  |
+| `GET /api/templates/settings` | template.read |  |
+| `PUT /api/templates/settings` | template.update |  |
+| `PUT /api/templates/:code/settings` | template.update |  |
 | `GET /api/coordinator/audit` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
 | `POST /api/coordinator/supervisors` | account.create |  |

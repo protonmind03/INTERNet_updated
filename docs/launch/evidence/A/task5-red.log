@@ -1,0 +1,41 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:22
+`)},"createLog"),me=or(jo(Ao(" CJS "))),Lo=or(_o(" ESM ")),et=new Map,Ro=l(t=>{if(et.has(t))return et.get(t);if(!V.existsSync(t)){et.set(t,void 0);return}const e=V.readFileSync(t,"utf8");try{const n=JSON.parse(e);return et.set(t,n),n}catch{throw new Error(`Error parsing: ${t}`)}},"readPackageJsonSync"),ar=l(t=>{let e=new URL("package.json",t);for(;!e.pathname.endsWith("/node_modules/package.json");){const n=le.fileURLToPath(e),r=Ro(n);if(r)return r;const o=e;if(e=new URL("../package.json",e),e.pathname===o.pathname)break}},"findPackageJsonSync"),$o=l(t=>ar(t)?.type??"commonjs","getPackageTypeSync"),Io=l(t=>ar(t)?.type,"getNearestPackageTypeSync"),Po=[".cts",".mts",".ts",".tsx",".jsx"],No=[".js",".cjs",".mjs"],cr=[".ts",".tsx",".jsx"],lr="module.exports",Do='Top-level await is currently not supported with the "cjs" output format',ur=l(t=>{const e=C.extname(t);return e===".mjs"||e===".mts"||(e===".js"||e===".ts")&&Io(le.pathToFileURL(t).toString())!=="commonjs"},"isRequireEsmCandidate"),Dt=l((t,e,n,r)=>{const o=Object.getOwnPropertyDescriptor(t,e);o?.set?t[e]=n:(!o||o.configurable)&&Object.defineProperty(t,e,{value:n,enumerable:o?.enumerable||r?.enumerable,writable:r?.writable??(o?o.writable:!0),configurable:r?.configurable??(o?o.configurable:!0)})},"safeSet"),Uo=l((t,e,n,r)=>{const o=e[".js"],a=process.features.require_module??Rt(Ys),c=l((p,d)=>{if(t.enabled===!1)return o(p,d);const[h,f]=d.split("?");if((new URLSearchParams(f).get("namespace")??void 0)!==r)return o(p,d);me(2,"load",{filePath:d}),p.id?.startsWith("data:text/javascript,")&&(p.path=C.dirname(h)),ut.parent?.send&&ut.parent.send({type:"dependency",path:h});const S=Po.some(k=>h.endsWith(k)),x=No.some(k=>h.endsWith(k));if(!S&&!x)return o(p,h);let O=V.readFileSync(h,"utf8");const _=x&&!h.endsWith(".cjs")&&!h.endsWith(".cts")&&kn(O),y=(S||_)&&n&&xt(n,h)?n.config:void 0;if(h.endsWith(".cjs")){const k=Ge(d,O);k&&(O=ir()?Nt(k):k.code)}else if(S||_)try{const k=sr(O,d,{tsconfigRaw:y});O=ir()?Nt(k):k.code}catch(k){throw ur(h)&&k instanceof Error&&k.name==="TransformError"&&k.message.includes(Do)&&Object.assign(k,{code:a?"ERR_REQUIRE_ASYNC_MODULE":"ERR_REQUIRE_ESM"}),k}me(1,"loaded",{filePath:h}),p._compile(O,h),f&&K._cache[h]===p&&(K._cache[d]=p,delete K._cache[h]);const{exports:E}=p;(a&&E&&(typeof E=="object"||typeof E=="function")?Object.getOwnPropertyDescriptor(E,lr):void 0)?.get&&ur(h)&&(p.exports=E[lr])},"transformer");Dt(e,".js",c);for(const p of cr)Dt(e,p,c,{enumerable:!r,writable:!0,configurable:!0});return Dt(e,".mjs",c,{writable:!0,configurable:!0}),()=>{e[".js"]===c&&(e[".js"]=o);for(const p of[...cr,".mjs"])e[p]===c&&delete e[p]}},"createExtensions"),Mo=l(t=>e=>{if((e==="."||e===".."||e.endsWith("/.."))&&(e+="/"),Ve.test(e)){let n=C.join(e,"index");e.startsWith("./")&&(n=`./${n}`);try{return t(n)}catch{}}try{return t(e)}catch(n){const r=n;if(r.code==="MODULE_NOT_FOUND")try{return t(`${e}${C.sep}index`)}catch{}throw r}},"createImplicitResolver"),fr=l(t=>{if(!t.startsWith("data:text/javascript,"))return;const e=t.indexOf("?");if(e===-1)return;const r=new URLSearchParams(t.slice(e+1)).get("filePath");if(r)return r},"getOriginalFilePath"),hr=l(t=>{const e=fr(t);return e&&(K._cache[e]=K._cache[t],delete K._cache[t],t=e),t},"interopCjsExports"),dr=[".js",".json"],pr=[".ts",".tsx",".jsx"],Fo=new Set([".json",".node"]),Bo=[...pr,...dr],Wo=[...dr,...pr],Re=Object.create(null);Re[".js"]=[".ts",".tsx",".js",".jsx"],Re[".jsx"]=[".tsx",".ts",".jsx",".js"],Re[".cjs"]=[".cts"],Re[".mjs"]=[".mts"];const Jo=new Set([".ts",".tsx",".mts",".cts"]),gr=l((t,e=!1)=>{const n=t.indexOf("?"),r=n===-1?t:t.slice(0,n),o=n===-1?"":t.slice(n);if(!e&&!de(r)&&!r.startsWith(Ce))return;const a=C.extname(r);if(Jo.has(a))return;const c=Re[a];if(c){const d=r.slice(0,-a.length);return c.map(h=>d+h+o)}return Fo.has(a)?void 0:(!(t.startsWith(Ce)||de(r))||r.includes(pn)||r.includes("/node_modules/")?Wo:Bo).map(d=>r+d+o)},"getExtensionResolution"),Vo=l((t,e)=>{let n;return C.isAbsolute(t)?n=t:Et(t)&&e&&(n=C.resolve(e,t)),n!==void 0&&!V.existsSync(n)},"candidateDoesntExist"),tt=l((t,e,n,r)=>{if(me(3,"resolveTsFilename",{request:e,isDirectory:Ve.test(e)}),Ve.test(e))return;const o=gr(e,r);if(o){for(const a of o)if(!Vo(a,n))try{return t(a)}catch(c){const{code:p}=c;if(p!=="MODULE_NOT_FOUND"&&p!=="ERR_PACKAGE_PATH_NOT_EXPORTED")throw c}}},"resolveTsFilename"),zo=l((t,e,n,r)=>o=>{if(me(3,"resolveTsFilename",{request:o,resolveTsExtensions:n,isFilePath:de(o)}),n&&de(o)){const a=tt(t,o,e,r);if(a)return a}try{return t(o)}catch(a){const c=a;if(n&&c.code==="MODULE_NOT_FOUND"){if(c.path){const d=c.message.match(/^Cannot find module '([^']+)'$/);if(d){const f=d[1],i=tt(t,f,e,r);if(i)return i}const h=c.message.match(/^Cannot find module '([^']+)'. Please verify that the package.json has a valid "main" entry$/);if(h){const f=h[1],i=tt(t,f,e,r);if(i)return i}}const p=tt(t,o,e,r);if(p)return p}throw c}},"createTsExtensionResolver"),mr="at cjsPreparseModuleExports (node:internal",Go=l(t=>{const e=t.stack.split(`
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            
+
+Error: Cannot find module '../src/templates/retention.ts'
+Require stack:
+- C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-backup.test.cjs
+    at node:internal/modules/cjs/loader:1475:15
+    at nextResolveSimple (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:23:1010)
+    at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:22:4512
+    at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:22:2830
+    at resolveTsPaths (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:23:762)
+    at Module._resolveFilename (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\node_modules\tsx\dist\register-B1c7OH6V.cjs:23:1203)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1048:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1072:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1093:12)
+    at Module._load (node:internal/modules/cjs/loader:1261:25) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    'C:\\Users\\M S I\\Downloads\\INTERNet_CC106_updated\\INTERNet-updated\\INTERNet\\backend\\test\\templates-backup.test.cjs'
+  ]
+}
+
+Node.js v25.9.0
+✖ test\templates-backup.test.cjs (1931.0265ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1941.7872
+
+✖ failing tests:
+
+test at test\templates-backup.test.cjs:1:1
+✖ test\templates-backup.test.cjs (1931.0265ms)
+  'test failed'
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log

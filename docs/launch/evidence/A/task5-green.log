@@ -1,0 +1,27 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ an upload is backed up, encrypted, with a manifest row, and verified (2327.7903ms)
+{"level":40,"time":1796656327670,"pid":26268,"hostname":"MSI","versionId":26,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ with no backup store the upload still works and the backup is recorded missing (28.0698ms)
+{"level":40,"time":1796656327694,"pid":26268,"hostname":"MSI","versionId":27,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ purge skips when backup is missing (206.6602ms)
+✔ purge skips on sha mismatch (245.6023ms)
+✔ purge skips under legal hold (111.8334ms)
+✔ dry run changes nothing (86.5681ms)
+✔ purge deletes primary only after verification (180.4399ms)
+✔ retention shortening without reason → 400 (24.9927ms)
+✔ retention change is audited (94.1232ms)
+{"level":40,"time":1796656328776,"pid":26268,"hostname":"MSI","versionId":50,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ restore gives a draft with the same sha256 (204.9548ms)
+✔ UI shows scheduled deletion date (API returns purge_after) (70.0507ms)
+{"level":40,"time":1796656328914,"pid":26268,"hostname":"MSI","versionId":54,"msg":"form template not backed up: no template backup store or key is configured"}
+✔ the verify job backs up what was missed and reports a broken copy; an old key still reads (364.1125ms)
+✔ the purge and backup-verify jobs are known, and the API server schedules them (43.3279ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7182.8078
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log

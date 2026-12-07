@@ -156,6 +156,7 @@ import { isLivenessPrompt, pickLivenessPrompts, requiredPrompts, syncLivenessStr
 import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./services/photoRedo";
 import { describeSeedReport, seedTemplateFiles } from "./templates/seed";
 import { publishDue } from "./templates/lifecycle";
+import { purgeDue, verifyBackups } from "./templates/retention";
 import { registerTemplateRoutes } from "./routes/templates";
 import {
   correctedTime,
@@ -10891,6 +10892,52 @@ registerWorker(
     if (published.length || skipped.length) logger.info({ published, skipped }, "scheduled form template versions");
   },
   { policy: "short", cron: "* * * * *", retryLimit: 0 }
+);
+// Plan A Task 5: the administrators are told when a template file could not be purged
+// or backed up safely (the file is kept; templates/retention.ts).
+async function tellAdminsAboutTemplateBackups(title: string, message: string) {
+  const admins = await pool.query<{ admin_id: string }>(`SELECT admin_id FROM system_admins WHERE is_active`);
+  for (const admin of admins.rows) {
+    await createNotification({ adminId: admin.admin_id, title, message, type: "system", link: "/admin/templates" }).catch((err) =>
+      logger.warn({ err }, "an administrator could not be told about form template backups")
+    );
+  }
+}
+// Archived template versions past their deletion date: 02:30 Manila (18:30 UTC).
+registerWorker(
+  "templates.purge",
+  async () => {
+    const { purged, skipped } = await purgeDue(pool, { dryRun: false });
+    if (purged.length || skipped.length) logger.info({ purged, skipped }, "form template purge");
+    // A legal hold or a version still in use is expected; anything else is a backup problem.
+    const problems = skipped.filter((s) => s.reason !== "legal_hold" && s.reason !== "in_use");
+    if (problems.length) {
+      await tellAdminsAboutTemplateBackups(
+        "Old form template files were kept",
+        `${problems.length} archived form template version(s) were due for deletion but kept, because their backup could not be verified (${[...new Set(problems.map((p) => p.reason))].join(", ")}). Check the template backups.`
+      );
+    }
+  },
+  { policy: "short", cron: "30 18 * * *", retryLimit: 0 }
+);
+// Every template file backed up and every copy checked: 03:00 Manila (19:00 UTC).
+registerWorker(
+  "templates.backup_verify",
+  async () => {
+    const report = await verifyBackups(pool);
+    if (!report.configured) {
+      logger.warn("form template backups are not configured (R2_TEMPLATE_BACKUP_BUCKET, TEMPLATE_BACKUP_KEYS): nothing backed up or checked");
+      return;
+    }
+    logger.info({ backedUp: report.backedUp.length, verified: report.verified.length, failed: report.failed }, "form template backup check");
+    if (report.failed.length) {
+      await tellAdminsAboutTemplateBackups(
+        "A form template backup failed its check",
+        `${report.failed.length} form template version(s) have no good backup (${[...new Set(report.failed.map((f) => f.reason))].join(", ")}). Their files are kept until a backup passes.`
+      );
+    }
+  },
+  { policy: "short", cron: "0 19 * * *", retryLimit: 0 }
 );
 
 registerExtensionRoutes(app, {
