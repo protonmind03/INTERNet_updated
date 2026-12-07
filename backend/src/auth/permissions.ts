@@ -358,6 +358,22 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "PUT /api/coordinator/requirements/:id": { resource: "requirement", action: "update" },
   "PUT /api/coordinator/requirements/:id/deliverable": { resource: "requirement", action: "update" },
 
+  // form templates (Plan A Task 4, design A §9; routes/templates.ts). The route gates name the
+  // roles; templates/lifecycle.ts holds the rest (D-03: the administrator approves only while no
+  // Director is active, never their own upload, so for the administrator these are "update").
+  "GET /api/templates": { resource: "template", action: "read" },
+  "GET /api/templates/:code/versions": { resource: "template", action: "read" },
+  "POST /api/templates/:code/versions": { resource: "template", action: "create" },
+  "POST /api/templates/:code/versions/:v/edit": { resource: "template", action: "create" },
+  "GET /api/templates/:code/versions/:v/diff": { resource: "template", action: "read" },
+  "GET /api/templates/:code/versions/:v/preview": { resource: "template", action: "read" },
+  "POST /api/templates/:code/versions/:v/submit": { resource: "template", action: "update" },
+  "POST /api/templates/:code/versions/:v/approve": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
+  "POST /api/templates/:code/versions/:v/reject": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
+  "POST /api/templates/:code/versions/:v/schedule": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
+  "POST /api/templates/:code/versions/:v/rollback": { resource: "template", action: "approve", byRole: { admin: { resource: "template", action: "update" } } },
+  "GET /api/templates/:code/versions/:v/file": { resource: "template", action: "read" },
+
   // audit log
   "GET /api/coordinator/audit": { resource: "audit", action: "read" },
 

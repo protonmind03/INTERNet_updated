@@ -164,6 +164,18 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/coordinator/requirements` | requirement.create |  |
 | `PUT /api/coordinator/requirements/:id` | requirement.update |  |
 | `PUT /api/coordinator/requirements/:id/deliverable` | requirement.update |  |
+| `GET /api/templates` | template.read |  |
+| `GET /api/templates/:code/versions` | template.read |  |
+| `POST /api/templates/:code/versions` | template.create |  |
+| `POST /api/templates/:code/versions/:v/edit` | template.create |  |
+| `GET /api/templates/:code/versions/:v/diff` | template.read |  |
+| `GET /api/templates/:code/versions/:v/preview` | template.read |  |
+| `POST /api/templates/:code/versions/:v/submit` | template.update |  |
+| `POST /api/templates/:code/versions/:v/approve` | template.approve | admin: template.update |
+| `POST /api/templates/:code/versions/:v/reject` | template.approve | admin: template.update |
+| `POST /api/templates/:code/versions/:v/schedule` | template.approve | admin: template.update |
+| `POST /api/templates/:code/versions/:v/rollback` | template.approve | admin: template.update |
+| `GET /api/templates/:code/versions/:v/file` | template.read |  |
 | `GET /api/coordinator/audit` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
 | `POST /api/coordinator/supervisors` | account.create |  |

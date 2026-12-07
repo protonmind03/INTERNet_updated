@@ -155,6 +155,8 @@ import { cleanId, sameId, sqlSameId } from "./services/ids";
 import { isLivenessPrompt, pickLivenessPrompts, requiredPrompts, syncLivenessStrict, type LivenessLevel, type LivenessPrompt } from "./services/liveness";
 import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./services/photoRedo";
 import { describeSeedReport, seedTemplateFiles } from "./templates/seed";
+import { publishDue } from "./templates/lifecycle";
+import { registerTemplateRoutes } from "./routes/templates";
 import {
   correctedTime,
   judgeLunch,
@@ -10879,6 +10881,17 @@ registerAdminRoutes(app, {
 });
 // Revisions, November 2026: the trainee's feedback form, progress reports and narrative drafts.
 registerTraineeRecordRoutes(app, { pool, requireRole, notifyCoordinators });
+// Plan A Task 4: the form template library, its versions and their approval (routes/templates.ts).
+registerTemplateRoutes(app, { pool, requireRole });
+// Approved template versions whose effective date has come are published, checked every minute.
+registerWorker(
+  "templates.publish_due",
+  async () => {
+    const { published, skipped } = await publishDue(pool);
+    if (published.length || skipped.length) logger.info({ published, skipped }, "scheduled form template versions");
+  },
+  { policy: "short", cron: "* * * * *", retryLimit: 0 }
+);
 
 registerExtensionRoutes(app, {
   pool,

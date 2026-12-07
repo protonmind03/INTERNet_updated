@@ -1,0 +1,234 @@
+import type express from "express";
+import multer from "multer";
+import type { Pool } from "pg";
+import { currentScope } from "../auth/scope";
+import { GUARD_LIMITS } from "../templates/guard";
+import {
+  approveVersion,
+  diffVersion,
+  editVersion,
+  findVersion,
+  listTemplates,
+  listVersions,
+  previewVersion,
+  rejectVersion,
+  rollback,
+  scheduleVersion,
+  submitVersion,
+  TemplateError,
+  uploadVersion,
+  versionFile,
+  versionView,
+  type Ctx,
+} from "../templates/lifecycle";
+
+/*
+|--------------------------------------------------------------------------
+| FORM TEMPLATES (Plan A, Task 4; design A §9)
+|--------------------------------------------------------------------------
+|
+|   GET  /api/templates                              the library, with each version in force   everyone signed in
+|   GET  /api/templates/:code/versions               history                                   admin, Director, coordinator
+|   POST /api/templates/:code/versions               upload a .docx -> draft (multipart "file", version?, change_summary)   admin
+|   POST /api/templates/:code/versions/:v/edit       text and field changes -> a new draft     admin
+|   GET  /api/templates/:code/versions/:v/diff       the change report (?against=<version>)    admin, Director
+|   GET  /api/templates/:code/versions/:v/preview    filled with the sample trainee: HTML, or ?format=docx   admin, Director
+|   POST /api/templates/:code/versions/:v/submit     draft -> awaiting approval               admin
+|   POST /api/templates/:code/versions/:v/approve    typed "PUBLISH <code> v<v>" + reason     Director (admin fallback, D-03)
+|   POST /api/templates/:code/versions/:v/reject     back to draft, with a reason             Director (admin fallback)
+|   POST /api/templates/:code/versions/:v/schedule   approve for a date, or a new date        Director (admin fallback)
+|   POST /api/templates/:code/versions/:v/rollback   publish this archived version again      Director (admin fallback)
+|   GET  /api/templates/:code/versions/:v/file       the .docx                                scope and status checked
+|
+| The rules (who approves, what blocks a publish) are in templates/lifecycle.ts,
+| which writes every transition's audit row in the transition's own transaction.
+| Coordinators and instructors see a template only when it is for every campus
+| or for a campus their grants cover.
+|
+*/
+
+type Authed = express.Request & { auth?: { role: string; id: string; activeRole?: string } };
+type RouteRole = "student" | "supervisor" | "coordinator" | "instructor" | "director" | "admin";
+type Dependencies = { pool: Pool; requireRole: (roles: RouteRole | RouteRole[]) => express.RequestHandler };
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+// One file, in memory, no bigger than the guard allows (it is read whole by the guard anyway).
+const docxUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: GUARD_LIMITS.maxFileBytes, files: 1, fields: 10 } });
+
+/** The request's actor and scope. */
+function contextOf(pool: Pool, req: express.Request): Ctx {
+  const auth = (req as Authed).auth!;
+  const scoped = auth.role === "coordinator" || auth.role === "director";
+  return { db: pool, actor: { role: auth.role, id: auth.id, acting: auth.activeRole }, scope: scoped ? currentScope() : undefined };
+}
+
+/** A refusal with its code and details; anything else goes to the global handler. */
+function answerError(res: express.Response, next: express.NextFunction, error: unknown) {
+  if (error instanceof TemplateError) return res.status(error.status).json({ message: error.message, code: error.code, ...error.details });
+  return next(error);
+}
+
+const param = (req: express.Request, name: string) => String(req.params[name] ?? "");
+
+export function registerTemplateRoutes(app: express.Express, deps: Dependencies): void {
+  const { pool, requireRole } = deps;
+  // Each route names its roles inline: the route sweep (api.test.cjs) reads them there.
+
+  /** The version named by the route, as the actor's context sees it. */
+  const versionId = async (req: express.Request) => (await findVersion(pool, param(req, "code"), param(req, "v"))).id;
+
+  app.get("/api/templates", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
+    try {
+      return res.json({ templates: await listTemplates(contextOf(pool, req)) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/:code/versions", requireRole(["admin", "director", "coordinator"]), async (req, res, next) => {
+    try {
+      return res.json(await listVersions(contextOf(pool, req), param(req, "code")));
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions", requireRole(["admin"]), (req, res, next) => {
+    docxUpload.single("file")(req, res, async (uploadError?: unknown) => {
+      try {
+        if (uploadError instanceof multer.MulterError) {
+          if (uploadError.code === "LIMIT_FILE_SIZE") {
+            return res.status(422).json({ message: "The file is larger than 10 MB.", code: "REJECTED", reason: "too_large" });
+          }
+          return res.status(400).json({ message: "The file could not be uploaded. Send one .docx as \"file\".", code: "BAD_UPLOAD" });
+        }
+        if (uploadError) return next(uploadError);
+        const file = req.file;
+        if (!file) return res.status(400).json({ message: "Choose the .docx file of the form.", code: "NO_FILE" });
+        // Design A §5 step 1: the name must end in .docx. It is then discarded (stored under a random key).
+        if (!/\.docx$/i.test(file.originalname || "")) {
+          return res.status(422).json({ message: "Only a Word .docx file is accepted.", code: "REJECTED", reason: "not_docx" });
+        }
+        const bytes = new Uint8Array(file.buffer.buffer, file.buffer.byteOffset, file.buffer.byteLength);
+        const row = await uploadVersion(contextOf(pool, req), param(req, "code"), bytes, {
+          version: req.body?.version,
+          changeSummary: req.body?.change_summary,
+        });
+        return res.status(201).json({ version: versionView(row) });
+      } catch (error) {
+        return answerError(res, next, error);
+      }
+    });
+  });
+
+  app.post("/api/templates/:code/versions/:v/edit", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      const row = await editVersion(
+        contextOf(pool, req),
+        param(req, "code"),
+        param(req, "v"),
+        { schemaPatch: req.body?.schema_patch, textPatches: req.body?.text_patches },
+        req.body?.change_summary
+      );
+      return res.status(201).json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/:code/versions/:v/diff", requireRole(["admin", "director"]), async (req, res, next) => {
+    try {
+      const against = typeof req.query.against === "string" && req.query.against ? req.query.against : undefined;
+      return res.json(await diffVersion(contextOf(pool, req), await versionId(req), against));
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/:code/versions/:v/preview", requireRole(["admin", "director"]), async (req, res, next) => {
+    try {
+      const preview = await previewVersion(contextOf(pool, req), await versionId(req));
+      if (req.query.format === "docx") {
+        res.setHeader("Content-Type", DOCX);
+        res.attachment(`${param(req, "code")} v${param(req, "v")} sample.docx`);
+        return res.send(Buffer.from(preview.docx));
+      }
+      return res.json({ html: preview.html, unknown_sources: preview.unknownSources, sample: true });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/submit", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      const row = await submitVersion(contextOf(pool, req), await versionId(req), {
+        effectiveAt: req.body?.effective_at,
+        mappings: req.body?.mappings,
+      });
+      return res.json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/approve", requireRole(["director", "admin"]), async (req, res, next) => {
+    try {
+      const row = await approveVersion(contextOf(pool, req), await versionId(req), {
+        confirmText: req.body?.confirm_text,
+        reason: req.body?.reason,
+        effectiveAt: req.body?.effective_at,
+      });
+      return res.json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/reject", requireRole(["director", "admin"]), async (req, res, next) => {
+    try {
+      const row = await rejectVersion(contextOf(pool, req), await versionId(req), req.body?.reason);
+      return res.json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/schedule", requireRole(["director", "admin"]), async (req, res, next) => {
+    try {
+      const row = await scheduleVersion(contextOf(pool, req), await versionId(req), {
+        confirmText: req.body?.confirm_text,
+        reason: req.body?.reason,
+        effectiveAt: req.body?.effective_at,
+      });
+      return res.json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.post("/api/templates/:code/versions/:v/rollback", requireRole(["director", "admin"]), async (req, res, next) => {
+    try {
+      const row = await rollback(contextOf(pool, req), param(req, "code"), {
+        toVersionId: await versionId(req),
+        reason: req.body?.reason,
+        confirmText: req.body?.confirm_text,
+      });
+      return res.json({ version: versionView(row) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/:code/versions/:v/file", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
+    try {
+      const { bytes, fileName } = await versionFile(contextOf(pool, req), param(req, "code"), param(req, "v"));
+      res.setHeader("Content-Type", DOCX);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.attachment(fileName);
+      return res.send(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+}

@@ -1,0 +1,36 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused (2211.3599ms)
+✔ upload: the virus scan, when on, fails closed (10.8692ms)
+✔ upload: the stored copy drops the local attachedTemplate link; its sha256 is the stored bytes' (128.7971ms)
+✔ edit: text and field changes make a new draft and never change the version edited (63.0904ms)
+✔ preview fills only fixture data and lists unknown sources (92.3022ms)
+✔ uploader cannot approve (403) (29.7404ms)
+✔ coordinator cannot approve (403) (19.5836ms)
+✔ director approves with exact typed text (22.8284ms)
+✔ wrong typed text → 400 (54.044ms)
+✔ admin approves only when no director is active and it is flagged (28.2394ms)
+✔ approve refuses a version with no stored file (the seeder has not run) (9.6034ms)
+✔ publish archives the previous version (52.7647ms)
+✔ concurrent publish → one published, other 409 (154.6319ms)
+✔ effective date in the past publishes now (61.9266ms)
+✔ scheduled version publishes when due (67.9171ms)
+✔ schedule: a date for a waiting version, and a new date (past: now) for an approved one (67.9389ms)
+✔ reject: back to draft with a reason; it can be sent again (37.1183ms)
+✔ removed field in use blocks publish without mapping (110.1186ms)
+✔ a guessed rename counts as removed: it blocks publish until a mapping confirms it (103.4964ms)
+✔ a tag the app cannot fill (raw XML) is refused at submit and at approval (18.6375ms)
+✔ a version sent before another was published must be sent again (409) (90.0459ms)
+✔ rollback re-publishes the previous version and is audited (73.8305ms)
+✔ every transition writes audit_log, in its own transaction (82.7071ms)
+✔ history, diff and file: coordinators see what has been in force, for their campus only (130.7005ms)
+✔ the API: everyone signed in reads the library; only the admin uploads; a coordinator cannot approve (679.4465ms)
+✔ the API server schedules templates.publish_due every minute (36.6094ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64113.9394
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log

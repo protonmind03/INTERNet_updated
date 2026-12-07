@@ -26,6 +26,13 @@ describe("job queue", { skip: !enabled && "set ALLOW_TEST_WRITES=true" }, () => 
   before(async () => {
     pool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL });
     await pool.query("CREATE TABLE IF NOT EXISTS job_probe (id serial PRIMARY KEY, payload text)");
+    // /api/health answers before pg-boss has started (it starts after the server listens,
+    // one worker at a time); the job list answers 500 until it has.
+    const ready = await until(
+      async () => (await jsonRequest("/api/__test/jobs?name=test.echo").catch(() => null))?.response.status === 200,
+      30000
+    );
+    assert.ok(ready, "the job queue did not start within 30 seconds");
   });
   after(async () => {
     await pool?.query("DROP TABLE IF EXISTS job_probe");

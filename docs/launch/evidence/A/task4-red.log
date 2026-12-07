@@ -1,0 +1,294 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused (2393.6155ms)
+✔ upload: the virus scan, when on, fails closed (11.5524ms)
+✔ upload: the stored copy drops the local attachedTemplate link; its sha256 is the stored bytes' (145.8308ms)
+✔ edit: text and field changes make a new draft and never change the version edited (65.1155ms)
+✔ preview fills only fixture data and lists unknown sources (85.9177ms)
+✖ uploader cannot approve (403) (28.2926ms)
+✔ coordinator cannot approve (403) (23.4152ms)
+✔ director approves with exact typed text (25.1278ms)
+✖ wrong typed text → 400 (23.7768ms)
+✖ admin approves only when no director is active and it is flagged (27.7639ms)
+✖ approve refuses a version with no stored file (the seeder has not run) (12.6302ms)
+✖ publish archives the previous version (59.4702ms)
+✖ concurrent publish → one published, other 409 (125.6949ms)
+✔ effective date in the past publishes now (60.9118ms)
+{"level":40,"time":1796653191988,"pid":14036,"hostname":"MSI","versionId":44,"reason":"Someone else changed this form template at the same moment. Reload and try again.","msg":"a scheduled form template version was not published"}
+✖ scheduled version publishes when due (90.8787ms)
+✖ schedule: a date for a waiting version, and a new date (past: now) for an approved one (87.8965ms)
+✔ reject: back to draft with a reason; it can be sent again (35.7941ms)
+✖ removed field in use blocks publish without mapping (145.4192ms)
+✖ a guessed rename counts as removed: it blocks publish until a mapping confirms it (91.0088ms)
+✖ a tag the app cannot fill (raw XML) is refused at submit and at approval (42.2042ms)
+✖ a version sent before another was published must be sent again (409) (116.4201ms)
+✖ rollback re-publishes the previous version and is audited (63.6849ms)
+✖ every transition writes audit_log, in its own transaction (64.7834ms)
+✔ history, diff and file: coordinators see what has been in force, for their campus only (146.5519ms)
+✔ the API: everyone signed in reads the library; only the admin uploads; a coordinator cannot approve (722.6951ms)
+✔ the API server schedules templates.publish_due every minute (39.8634ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 12
+ℹ fail 14
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64326.5436
+
+✖ failing tests:
+
+test at test\templates-lifecycle.test.cjs:332:1
+✖ uploader cannot approve (403) (28.2926ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  200 !== 403
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:338:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 403,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:371:1
+✖ wrong typed text → 400 (23.7768ms)
+  AssertionError [ERR_ASSERTION]: publish A-FX-T4-9 v1.0
+  
+  200 !== 400
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:378:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:388:1
+✖ admin approves only when no director is active and it is flagged (27.7639ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:402:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:409:1
+✖ approve refuses a version with no stored file (the seeder has not run) (12.6302ms)
+  AssertionError [ERR_ASSERTION]: {"version":{"id":35,"template_id":35,"code":"A-FX-T4-11","title":"Task 4 test form","campus_id":null,"version":"1.0","psu_revision":null,"psu_revision_date":null,"status":"published","sha256":null,"size_bytes":null,"field_schema":[],"change_summary":"seed window","supersedes_version_id":null,"uploaded_by_kind":null,"uploaded_by_id":null,"uploaded_at":"2026-12-07T14:19:51.646Z","submitted_at":"2026-12-07T14:19:51.646Z","approved_by_kind":"director","approved_by_id":"T4-DIR","approved_at":"2026-12-07T14:19:51.649Z","approval_reason":"Checked against the PSU original.","approval_fallback":false,"effective_at":null,"published_at":"2026-12-07T14:19:51.649Z","archived_at":null,"purge_after":null,"purged_at":null,"has_file":false,"scheduled":false}}
+  
+  200 !== 422
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:430:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 422,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:440:1
+✖ publish archives the previous version (59.4702ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Someone else changed this form template at the same moment. Reload and try again.","code":"CONFLICT"}
+  
+  409 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:444:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:456:1
+✖ concurrent publish → one published, other 409 (125.6949ms)
+  AssertionError [ERR_ASSERTION]: [{"message":"Someone else changed this form template at the same moment. Reload and try again.","code":"CONFLICT"},{"message":"Someone else changed this form template at the same moment. Reload and try again.","code":"CONFLICT"}]
+  + actual - expected
+  
+    [
+  -   200,
+      409,
+  +   409
+    ]
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:464:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 409, 409 ],
+    expected: [ 200, 409 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:500:1
+✖ scheduled version publishes when due (90.8787ms)
+  AssertionError [ERR_ASSERTION]: {"published":[],"skipped":[{"id":44,"reason":"Someone else changed this form template at the same moment. Reload and try again."}]}
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:517:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:528:1
+✖ schedule: a date for a waiting version, and a new date (past: now) for an approved one (87.8965ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  409 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:547:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:564:1
+✖ removed field in use blocks publish without mapping (145.4192ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Someone else changed this form template at the same moment. Reload and try again.","code":"CONFLICT"}
+  
+  409 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:597:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:601:1
+✖ a guessed rename counts as removed: it blocks publish until a mapping confirms it (91.0088ms)
+  AssertionError [ERR_ASSERTION]: {"message":"Someone else changed this form template at the same moment. Reload and try again.","code":"CONFLICT"}
+  
+  409 !== 422
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:615:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 422,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:632:1
+✖ a tag the app cannot fill (raw XML) is refused at submit and at approval (42.2042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   '{{student.name}} is a tag the app cannot fill.'
+  - ]
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:649:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ '{{student.name}} is a tag the app cannot fill.' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:654:1
+✖ a version sent before another was published must be sent again (409) (116.4201ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  409 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:658:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:667:1
+✖ rollback re-publishes the previous version and is audited (63.6849ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  409 !== 400
+  
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:672:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 409,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test\templates-lifecycle.test.cjs:690:1
+✖ every transition writes audit_log, in its own transaction (64.7834ms)
+  AssertionError [ERR_ASSERTION]: template.schedule in template.upload, template.submit, template.approve, template.publish, template.edit, template.submit, template.reject, template.submit
+      at TestContext.<anonymous> (C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\backend\test\templates-lifecycle.test.cjs:715:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/350783693000/scratchpad/api-tests.log

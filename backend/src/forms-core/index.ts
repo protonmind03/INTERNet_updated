@@ -4,3 +4,4 @@
 // folder uses nothing Node-only and imports nothing outside itself.
 export { fillTemplate, UnsupportedTagError, type FillData } from "./fill";
 export { SOURCES, RECORD_SOURCES, LIST_SOURCES, INPUT_SOURCE, sourceOf, isPlainTag, type Field, type FieldSchema, type FieldType } from "./sources";
+export { SAMPLE_RECORDS, sampleFillData } from "./sample";

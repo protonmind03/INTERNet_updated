@@ -35,6 +35,8 @@ export interface WorkerOptions {
   policy?: "standard" | "short" | "singleton" | "stately";
   /** How often this worker looks for a job, in seconds (default 2). */
   pollingIntervalSeconds?: number;
+  /** A cron expression (UTC): pg-boss sends one job on that schedule (e.g. "* * * * *", every minute). */
+  cron?: string;
 }
 
 export interface EnqueueOptions {
@@ -77,6 +79,7 @@ async function activate(instance: PgBoss, name: JobName): Promise<void> {
   await instance.createQueue(name, queueOptions);
   // createQueue leaves an existing queue alone, so a database that ran older code is corrected here.
   await instance.updateQueue(name, queueOptions);
+  if (opts.cron) await instance.schedule(name, opts.cron, {}, { tz: "UTC" });
   await instance.work<unknown>(name, { pollingIntervalSeconds: opts.pollingIntervalSeconds ?? 2 }, async (jobs) => {
     for (const job of jobs) await handler(job.data);
   });
