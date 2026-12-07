@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-379 routes in 34 files; 78 services in use.
+379 routes in 36 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -21,7 +21,7 @@ flowchart LR
   doors --> pwa
   apps --> doors
   subgraph api["backend, the Express API"]
-    server["server.ts<br/>112 routes: /api/coordinator, /api/attendance, /api/notifications"]
+    server["server.ts<br/>109 routes: /api/coordinator, /api/attendance, /api/notifications"]
     routes_academics["routes/academics.ts<br/>11 routes: /api/coordinator"]
     routes_accountDetails["routes/accountDetails.ts<br/>7 routes: /api/coordinator, /api/me"]
     routes_admin["routes/admin.ts<br/>9 routes: /api/admin, /api/system-notice"]
@@ -34,7 +34,8 @@ flowchart LR
     routes_deliverables["routes/deliverables.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_departments["routes/departments.ts<br/>5 routes: /api/coordinator"]
     routes_director["routes/director.ts<br/>4 routes: /api/director"]
-    routes_extensions["routes/extensions.ts<br/>71 routes: /api/coordinator, /api/absences, /api/students"]
+    routes_evaluationForm["routes/evaluationForm.ts<br/>2 routes: /api/coordinator, /api/evaluation-form"]
+    routes_extensions["routes/extensions.ts<br/>69 routes: /api/coordinator, /api/absences, /api/students"]
     routes_finalGrades["routes/finalGrades.ts<br/>7 routes: /api/coordinator, /api/students"]
     routes_geofence["routes/geofence.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_hardCopies["routes/hardCopies.ts<br/>4 routes: /api/coordinator"]
@@ -49,6 +50,7 @@ flowchart LR
     routes_passkeys["routes/passkeys.ts<br/>5 routes: /api/passkeys"]
     routes_programme["routes/programme.ts<br/>9 routes: /api/coordinator"]
     routes_projections["routes/projections.ts<br/>1 routes: /api/students"]
+    routes_requirements["routes/requirements.ts<br/>3 routes: /api/coordinator, /api/ojt-requirements"]
     routes_roles["routes/roles.ts<br/>2 routes: /api/me"]
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
     routes_supervisorDesk["routes/supervisorDesk.ts<br/>13 routes: /api/supervisor, /api/tasks, /api/student-notes"]
@@ -198,6 +200,7 @@ flowchart LR
   routes_deliverables --> services_ids
   routes_deliverables --> services_requirementScope
   routes_departments --> services_departments
+  routes_evaluationForm --> services_evaluationGrade
   routes_extensions --> services_academics
   routes_extensions --> services_auditScope
   routes_extensions --> services_campuses
@@ -279,6 +282,8 @@ flowchart LR
   routes_programme --> services_termSetup
   routes_projections --> services_ids
   routes_projections --> services_projection
+  routes_requirements --> services_deliverables
+  routes_requirements --> services_requirementScope
   routes_roles --> services_logger
   routes_semesters --> services_coordinatorScope
   routes_semesters --> services_semesters
@@ -341,7 +346,6 @@ flowchart LR
   server --> services_problems
   server --> services_profileCompleteness
   server --> services_projection
-  server --> services_requirementScope
   server --> services_schedules
   server --> services_studentScope
   server --> services_supervisorDigest
@@ -449,6 +453,7 @@ flowchart LR
   routes_deliverables -.-> ext_postgres
   routes_departments -.-> ext_postgres
   routes_director -.-> ext_postgres
+  routes_evaluationForm -.-> ext_postgres
   routes_extensions -.-> ext_postgres
   routes_finalGrades -.-> ext_postgres
   routes_geofence -.-> ext_postgres
@@ -464,6 +469,7 @@ flowchart LR
   routes_passkeys -.-> ext_postgres
   routes_programme -.-> ext_postgres
   routes_projections -.-> ext_postgres
+  routes_requirements -.-> ext_postgres
   routes_roles -.-> ext_postgres
   routes_semesters -.-> ext_postgres
   routes_supervisorDesk -.-> ext_postgres
@@ -527,7 +533,7 @@ flowchart LR
 
 | File | Routes | Address families (most routes first) |
 |---|---|---|
-| `server.ts` | 112 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
+| `server.ts` | 109 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
 | `routes/academics.ts` | 11 | `/api/coordinator` |
 | `routes/accountDetails.ts` | 7 | `/api/coordinator`, `/api/me` |
 | `routes/admin.ts` | 9 | `/api/admin`, `/api/system-notice` |
@@ -540,7 +546,8 @@ flowchart LR
 | `routes/deliverables.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/departments.ts` | 5 | `/api/coordinator` |
 | `routes/director.ts` | 4 | `/api/director` |
-| `routes/extensions.ts` | 71 | `/api/coordinator`, `/api/absences`, `/api/students`, `/api/journals`, `/api/dtr-certifications`, `/api/tasks`, `/api/complaints`, `/api/evaluations` |
+| `routes/evaluationForm.ts` | 2 | `/api/coordinator`, `/api/evaluation-form` |
+| `routes/extensions.ts` | 69 | `/api/coordinator`, `/api/absences`, `/api/students`, `/api/journals`, `/api/dtr-certifications`, `/api/tasks`, `/api/complaints`, `/api/evaluations` |
 | `routes/finalGrades.ts` | 7 | `/api/coordinator`, `/api/students` |
 | `routes/geofence.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/hardCopies.ts` | 4 | `/api/coordinator` |
@@ -555,6 +562,7 @@ flowchart LR
 | `routes/passkeys.ts` | 5 | `/api/passkeys` |
 | `routes/programme.ts` | 9 | `/api/coordinator` |
 | `routes/projections.ts` | 1 | `/api/students` |
+| `routes/requirements.ts` | 3 | `/api/coordinator`, `/api/ojt-requirements` |
 | `routes/roles.ts` | 2 | `/api/me` |
 | `routes/semesters.ts` | 4 | `/api/coordinator` |
 | `routes/supervisorDesk.ts` | 13 | `/api/supervisor`, `/api/tasks`, `/api/student-notes`, `/api/coordinator` |
@@ -599,13 +607,13 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `dayRules.ts` | `routes/offlineTimeIn.ts`, `server.ts` |
 | `db.ts` | `server.ts` |
 | `deadlineReminders.ts` | `server.ts` |
-| `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts`, `services/requirementScope.ts` |
+| `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/requirements.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts`, `services/requirementScope.ts` |
 | `departments.ts` | `routes/accountDetails.ts`, `routes/departments.ts`, `routes/extensions.ts`, `server.ts` |
 | `deploymentClearance.ts` | `routes/clearance.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
 | `digests.ts` | `server.ts`, `services/insights.ts` |
 | `documentZip.ts` | `routes/programme.ts` |
 | `emailBudget.ts` | `routes/admin.ts`, `routes/console.ts`, `routes/messages.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/mailer.ts`, `services/systemStatus.ts` |
-| `evaluationGrade.ts` | `routes/extensions.ts` |
+| `evaluationGrade.ts` | `routes/evaluationForm.ts`, `routes/extensions.ts` |
 | `finalGrade.ts` | `routes/finalGrades.ts` |
 | `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
 | `httpError.ts` | `server.ts`, `services/campuses.ts` |
@@ -642,7 +650,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `projection.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/projections.ts`, `server.ts`, `services/coordinatorHome.ts`, `services/deadlineReminders.ts` |
 | `psuMarks.ts` | `routes/academics.ts`, `routes/institution.ts` |
 | `removedRecords.ts` | `routes/extensions.ts`, `routes/supervisorDesk.ts` |
-| `requirementScope.ts` | `routes/deliverables.ts`, `server.ts` |
+| `requirementScope.ts` | `routes/deliverables.ts`, `routes/requirements.ts` |
 | `schedulePattern.ts` | `services/insights.ts`, `services/kpis.ts`, `services/performance.ts` |
 | `schedules.ts` | `routes/programme.ts`, `server.ts` |
 | `semesters.ts` | `routes/extensions.ts`, `routes/semesters.ts` |
