@@ -55,21 +55,45 @@ export function createPool(connectionString: string, opts: { max?: number; state
   });
 }
 
+/** setTimeout's ceiling: "no driver timeout" for a budget of 0 (no statement timeout). */
+const NO_READ_TIMEOUT = 2_147_483_647;
+
 /**
  * Runs fn on one connection with a longer statement timeout, for a job that
  * legitimately needs more than the pool's 15 s (a large export or import).
  * The timeout applies to this transaction only (SET LOCAL), so the connection
  * goes back to the pool unchanged. fn's work is committed if it returns and
  * rolled back if it throws.
+ *
+ * The pool's driver timeout (query_timeout, 20 s) would still cut a longer
+ * query short, so every query on this connection gets its own query_timeout
+ * of the budget plus 5 s while fn runs (Postgres stops it first, with a clear
+ * "statement timeout" error). A connection whose ROLLBACK failed is released
+ * with the error, so the pool discards it instead of handing it out again.
  */
 export async function withStatementTimeout<T>(
-  pool: Pool,
+  pool: Pick<Pool, "connect">,
   ms: number,
   fn: (client: PoolClient) => Promise<T>
 ): Promise<T> {
   const budget = Math.trunc(ms);
   if (!Number.isFinite(budget) || budget < 0) throw new Error("withStatementTimeout needs a number of milliseconds.");
+  const readTimeout = budget === 0 ? NO_READ_TIMEOUT : Math.min(budget + 5000, NO_READ_TIMEOUT);
   const client = await pool.connect();
+  const ownQuery = client.query;
+  const hadOwnQuery = Object.prototype.hasOwnProperty.call(client, "query");
+  // Every query on this connection, fn's included, carries the longer driver timeout.
+  const withReadTimeout = (config: unknown) => {
+    if (typeof config === "string") return { text: config, query_timeout: readTimeout };
+    if (config && typeof config === "object" && typeof (config as { submit?: unknown }).submit !== "function") {
+      const own = config as { query_timeout?: number };
+      return { ...own, query_timeout: own.query_timeout ?? readTimeout };
+    }
+    return config;
+  };
+  (client as { query: unknown }).query = (config: unknown, ...rest: unknown[]) =>
+    (ownQuery as (...args: unknown[]) => unknown).call(client, withReadTimeout(config), ...rest);
+  let broken: Error | undefined;
   try {
     await client.query("BEGIN");
     await client.query(`SET LOCAL statement_timeout = ${budget}`);
@@ -79,11 +103,15 @@ export async function withStatementTimeout<T>(
   } catch (error) {
     try {
       await client.query("ROLLBACK");
-    } catch {
-      // the connection is gone; release below discards it
+    } catch (rollbackError) {
+      // The connection is gone or in an unknown state: the pool must not reuse it.
+      broken = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
     }
     throw error;
   } finally {
-    client.release();
+    // The connection goes back to the pool as it came.
+    if (hadOwnQuery) (client as { query: unknown }).query = ownQuery;
+    else delete (client as { query?: unknown }).query;
+    client.release(broken);
   }
 }

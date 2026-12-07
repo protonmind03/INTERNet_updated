@@ -18,7 +18,7 @@
 import PgBoss from "pg-boss";
 import { logger } from "../services/logger";
 import { buildSsl } from "../services/db";
-import { deadLetterName, type JobName } from "./registry";
+import { deadLetterName, JOB_NAMES, type JobName } from "./registry";
 
 let boss: PgBoss | null = null;
 let state: QueueState = "stopped";
@@ -134,6 +134,20 @@ export function registerWorker<T>(
 }
 
 /**
+ * A programmer's mistake, never a run-time failure: a job name the registry does not
+ * know, or a singletonKey on a "standard" queue (pg-boss would ignore the key there).
+ * Throws, from enqueue and tryEnqueue alike.
+ */
+function refuseMisuse(name: JobName, opts: EnqueueOptions): void {
+  if (!(JOB_NAMES as readonly string[]).includes(name)) {
+    throw new Error(`"${name}" is an unknown job: add it to jobs/registry.ts.`);
+  }
+  if (opts.singletonKey && (workers.get(name)?.opts.policy ?? "standard") === "standard") {
+    throw new Error(`"${name}" is a standard queue; singleton keys need a short, singleton or stately queue.`);
+  }
+}
+
+/**
  * Adds a job. Returns its id. Returns null ONLY when a singletonKey was given and the
  * queue's policy refused a duplicate; in every other case a refusal (a queue that does
  * not exist, for one) throws, so a lost job is never silent. A singletonKey needs a
@@ -146,9 +160,7 @@ export async function enqueue<T extends object>(
   opts: EnqueueOptions = {}
 ): Promise<string | null> {
   const instance = requireBoss();
-  if (opts.singletonKey && (workers.get(name)?.opts.policy ?? "standard") === "standard") {
-    throw new Error(`"${name}" is a standard queue; singleton keys need a short, singleton or stately queue.`);
-  }
+  refuseMisuse(name, opts);
   await Promise.all([...pending]);
   const id = await instance.send(name, data, {
     ...(opts.singletonKey ? { singletonKey: opts.singletonKey } : {}),
@@ -162,14 +174,17 @@ export async function enqueue<T extends object>(
 
 /**
  * enqueue for a request handler that must not fail because the queue is down: when the
- * queue is not running (or the send fails) it logs a warning and returns null. Call it
- * after the handler's transaction has committed.
+ * queue is not running (or the send fails) it logs a warning and returns null. A
+ * programmer's mistake (an unknown job, a singletonKey on a standard queue) still
+ * throws. Call it after the handler's transaction has committed.
  */
 export async function tryEnqueue<T extends object>(
   name: JobName,
   data: T,
   opts: EnqueueOptions = {}
 ): Promise<string | null> {
+  // Misuse throws here, outside the try: only a send that fails at run time is swallowed.
+  refuseMisuse(name, opts);
   if (!boss) {
     logger.warn({ job: name, queueState: state }, "job not queued: the queue is not running");
     return null;

@@ -100,4 +100,16 @@ describe("tryEnqueue", () => {
     assert.equal(await q.tryEnqueue("test.echo", { payload: "x" }), null);
     await assert.rejects(() => q.enqueue("test.echo", { payload: "x" }), /not been started/);
   });
+
+  // Carried from the foundation review (Plan C): a programmer's mistake throws; only a send that fails at run time is swallowed.
+  it("throws for an unknown queue, even when the queue is not started", async () => {
+    const q = require("../src/jobs/queue");
+    await assert.rejects(() => q.tryEnqueue("test.nowhere", { payload: "x" }), /unknown job/i);
+  });
+
+  it("throws for a singleton key on a standard queue, even when the queue is not started", async () => {
+    const q = require("../src/jobs/queue");
+    q.registerWorker("test.echo_standard", async () => undefined);
+    await assert.rejects(() => q.tryEnqueue("test.echo_standard", { payload: "x" }, { singletonKey: "k" }), /standard queue/);
+  });
 });

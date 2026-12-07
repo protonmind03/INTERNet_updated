@@ -61,6 +61,45 @@ describe("database pool", () => {
     assert.equal(after.rows[0].statement_timeout, "15s");
   });
 
+  // Carried from the foundation review (Plan C): the pool's driver query_timeout (20 s) must not cut a longer budget short.
+  it("withStatementTimeout lets a query run past the pool's 20 s driver timeout", { timeout: 40000 }, async () => {
+    const { withStatementTimeout } = require("../src/services/db");
+    const p = make();
+    const slept = await withStatementTimeout(p, 30000, async (client) => {
+      await client.query("SELECT pg_sleep(21)");
+      return true;
+    });
+    assert.equal(slept, true);
+    // The connection is back in the pool with the pool's own timeouts.
+    assert.equal((await p.query("SHOW statement_timeout")).rows[0].statement_timeout, "15s");
+  });
+
+  it("withStatementTimeout still stops a query at its own budget", async () => {
+    const { withStatementTimeout } = require("../src/services/db");
+    const p = make();
+    await assert.rejects(
+      withStatementTimeout(p, 500, (client) => client.query("SELECT pg_sleep(3)")),
+      /statement timeout/
+    );
+  });
+
+  it("withStatementTimeout releases a connection whose ROLLBACK failed with the error, so it is discarded", async () => {
+    const { withStatementTimeout } = require("../src/services/db");
+    const released = [];
+    const client = {
+      query: async (text) => {
+        if (text === "ROLLBACK") throw new Error("connection lost");
+        if (text === "BEGIN" || String(text).startsWith("SET LOCAL")) return { rows: [] };
+        throw new Error("the work failed");
+      },
+      release: (err) => released.push(err),
+    };
+    const fakePool = { connect: async () => client };
+    await assert.rejects(withStatementTimeout(fakePool, 1000, (c) => c.query("SELECT 1")), /the work failed/);
+    assert.equal(released.length, 1);
+    assert.ok(released[0] instanceof Error, "released with the error");
+  });
+
   it("createPool takes statementTimeoutMs from opts", async () => {
     const r = await make({ statementTimeoutMs: 30000 }).query("SHOW statement_timeout");
     assert.equal(r.rows[0].statement_timeout, "30s");
