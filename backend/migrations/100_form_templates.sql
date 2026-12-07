@@ -15,12 +15,15 @@
 --   template_acknowledgements  who has acknowledged a new version.
 --
 -- At most one published version per template (partial unique index). A
--- version is immutable once it leaves draft: its file (source_key, sha256),
--- its fields (field_schema) and its version number cannot change. The one
--- exception is a column that is still NULL, which may be filled exactly
--- once: migration 102 seeds the official forms with no file yet, and
--- templates/seed.ts (run by db:migrate) stores each file and fills those
--- columns. Value to another value, or back to NULL, is refused.
+-- version is immutable once it leaves draft: its file (source_key, sha256,
+-- size_bytes), its fields (field_schema) and its version number cannot
+-- change. The one exception is a column that is still NULL, which may be
+-- filled exactly once: migration 102 seeds the official forms with no file
+-- yet, and templates/seed.ts (run at server start) stores each file and
+-- fills those columns. Value to another value, or back to NULL, is refused.
+-- Only a version awaiting approval may go back to draft (sent back by the
+-- approver); a published, archived or purged one never does, so it cannot
+-- be reopened and edited.
 --
 -- ojt_settings: template_retention_days (30, 7 to 365; how long an archived
 -- version is kept before the purge job) and template_approver (director).
@@ -79,6 +82,9 @@ CREATE INDEX IF NOT EXISTS form_template_versions_purge_due
 CREATE OR REPLACE FUNCTION form_template_version_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF NEW.status = 'draft' AND OLD.status NOT IN ('draft', 'pending_approval') THEN
+    RAISE EXCEPTION 'form template version %: a % version cannot go back to draft', OLD.id, OLD.status USING ERRCODE = '55000';
+  END IF;
   IF OLD.status <> 'draft' THEN
     -- A NULL column may be filled once (the seeder); nothing else moves.
     IF OLD.source_key IS NOT NULL AND NEW.source_key IS DISTINCT FROM OLD.source_key THEN
@@ -86,6 +92,9 @@ BEGIN
     END IF;
     IF OLD.sha256 IS NOT NULL AND NEW.sha256 IS DISTINCT FROM OLD.sha256 THEN
       RAISE EXCEPTION 'form template version %: sha256 cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
+    END IF;
+    IF OLD.size_bytes IS NOT NULL AND NEW.size_bytes IS DISTINCT FROM OLD.size_bytes THEN
+      RAISE EXCEPTION 'form template version %: size_bytes cannot change once it has left draft', OLD.id USING ERRCODE = '55000';
     END IF;
     IF OLD.field_schema IS NOT NULL AND NEW.field_schema IS DISTINCT FROM OLD.field_schema THEN
       RAISE EXCEPTION 'form template version %: field_schema cannot change once it has left draft', OLD.id USING ERRCODE = '55000';

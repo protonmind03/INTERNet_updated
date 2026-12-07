@@ -9,10 +9,11 @@
 -- purge date, so the purge job never takes it.
 --
 -- The files are not in SQL: source_key, sha256, size_bytes and field_schema
--- start NULL. templates/seed.ts, run by db:migrate after the migrations,
--- stores each seed-templates/*.docx in the private file store under a
--- random key and fills them (the trigger of 100 allows NULL to a value once).
--- Task 3 fills field_schema.
+-- start NULL. templates/seed.ts, run when the server starts (where the file
+-- store is mounted; not by db:migrate, which on Railway runs in a pre-deploy
+-- container without the volume), stores each seed-templates/*.docx in the
+-- private file store under a random key and fills them (the trigger of 100
+-- allows NULL to a value once). Task 3 fills field_schema.
 
 WITH seed (code, title, audience, psu_revision, psu_revision_date, status) AS (VALUES
   ('FM-AA-INT-01', 'Application for Internship', ARRAY['student']::TEXT[], 'Rev. 1', DATE '2024-10-14', 'pending_approval'),

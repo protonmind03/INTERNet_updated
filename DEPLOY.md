@@ -1010,6 +1010,39 @@ the check button, and the copy script (count, copy, run again).
 **Not checked:** Cloudflare R2 itself. No account was used. The first
 real proof is step 4 above.
 
+## The official form templates' files (automatic; nothing to run)
+
+Migration 102 records the 24 official PSU forms (version 1.0 of each, waiting
+for the Director's approval) without their files. The files themselves
+(`backend/seed-templates/*.docx`) are put in the private file store by the
+**server when it starts** (`backend/src/templates/seed.ts`), not by
+`npm run db:migrate`:
+
+- On Railway, `db:migrate` is the pre-deploy command. It runs in a separate
+  container that does not have the `/data` volume, so a file written there
+  would be lost while the database said it was stored. The server's own
+  container has the volume (or the bucket, when the four `R2_*` settings are
+  set), so the files are written there.
+- Each start checks every seeded file is really in the store. A file that has
+  gone missing is stored again under the **same key** when the file in
+  `seed-templates/` is the one recorded (same sha256). A different file is
+  never put under the key: the log says so (`Form template seeding problem:`),
+  and the version stays without its file until someone looks.
+- A purged version is left alone. Seeding never stops the server from starting
+  or serving; a failure is logged and the next start tries again.
+- Works the same with the files on the disk (`PRIVATE_UPLOAD_DIR`, `/data` on
+  Railway) and in a bucket.
+
+To run it by hand, where the file store is mounted (the API service's shell on
+Railway, or locally):
+
+```powershell
+cd backend
+npm run templates:seed
+```
+
+It prints what it stored or put back, and exits 1 when an entry had a problem.
+
 ## Seeing that something is going wrong
 
 **In the app.** A coordinator's Profile → "What is switched on" ends with

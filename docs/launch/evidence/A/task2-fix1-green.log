@@ -1,0 +1,36 @@
+✔ the official forms are all readable (1.0525ms)
+✔ FM-AA-INT-01 (application) prints the official revision and date (0.2497ms)
+✔ FM-AA-INT-02 (unitsEarned) prints the official revision and date (0.117ms)
+✔ FM-AA-INT-03 (consent) prints the official revision and date (0.098ms)
+✔ FM-AA-INT-06 (endorsement) prints the official revision and date (0.1036ms)
+✔ FM-AA-INT-13 (evaluation) prints the official revision and date (0.1428ms)
+✔ FM-AA-INT-17 (timeframe) prints the official revision and date (0.0888ms)
+✔ FM-AA-INT-18 (waiver) prints the official revision and date (0.0774ms)
+✔ FM-AA-INT-19 (weeklyReport) prints the official revision and date (0.1776ms)
+✔ FM-AA-INT-20 (feedback) prints the official revision and date (0.2942ms)
+✔ rollback refuses below 093 and without a down file (9825.9274ms)
+✔ up, down, up leaves the same schema (6096.3391ms)
+✔ rollback to 093 with nothing to undo exits 0 (1711.561ms)
+✔ MANIFEST lists the 24 official forms, one file each (9.7491ms)
+✔ MANIFEST revisions equal the official headers (84.9043ms)
+✔ every seed file passes the template guard (1210.2336ms)
+✔ placeholders sit whole in one run and name an allowed source (34.4502ms)
+✔ the converted forms carry their key placeholders; constants are gone (17.5834ms)
+✔ 24 templates seeded, none published (65.4739ms)
+✔ the server stored each file in the private store with its hash, at start-up (99.9683ms)
+✔ seeding or migrating again changes nothing (the seeder is idempotent) (4477.495ms)
+✔ a stored file that has gone missing is stored again under the same key (C1) (3590.6889ms)
+✔ migrate leaves the files to the seeder; the seeder skips bad files, wrong files and purged versions (16317.0702ms)
+✔ published uniqueness holds (61.3317ms)
+✔ a non-draft version cannot be edited (87.3703ms)
+✔ every submission table can name the template version it used; form_outputs logs generated forms (83.3753ms)
+✔ template retention: 30 days by default, 7 to 365 allowed; the Director approves (847.5211ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 27370.0163
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/345867555974/scratchpad/api-tests.log

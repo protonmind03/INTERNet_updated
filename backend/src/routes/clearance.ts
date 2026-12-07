@@ -9,7 +9,7 @@ import {
 import { currentScope, studentInScope } from "../services/coordinatorScope";
 import { sameId } from "../services/ids";
 import { applyPlacement, inTransaction, PlacementError, syncStatusWithFacts } from "../services/placementService";
-import { changeOjtSetting, isOjtSettingKey, ojtSetting, readOjtSettings } from "../services/ojtSettings";
+import { changeOjtSetting, isOjtSettingKey, TEMPLATE_SETTING_KEYS, ojtSetting, readOjtSettings } from "../services/ojtSettings";
 import { bindFilters, filterConditions, readStudentFilters } from "../services/studentScope";
 
 /*
@@ -261,6 +261,9 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
     try {
       const key = String(req.params.key);
       if (!isOjtSettingKey(key)) return res.status(404).json({ message: "There is no such rule." });
+      if (TEMPLATE_SETTING_KEYS.has(key)) {
+        return res.status(403).json({ message: "The form template settings are changed only by the IT Admin, in the template settings." });
+      }
       const changed = await changeOjtSetting(pool, key, req.body?.value, (req as Authed).auth!.id);
       if ("problem" in changed) return res.status(400).json({ message: changed.problem });
       return res.json({ message: `${changed.label} saved.`, key, old: changed.old, value: changed.value });

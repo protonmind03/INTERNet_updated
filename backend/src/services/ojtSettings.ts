@@ -65,6 +65,14 @@ export const OJT_SETTINGS = {
 } satisfies Record<string, Setting<unknown>>;
 
 export type OjtSettingKey = keyof typeof OJT_SETTINGS;
+
+/**
+ * Rules the OJT rules route (PUT /api/coordinator/ojt-settings/:key) may not
+ * change: the form template settings belong to the IT Admin's template
+ * settings screen (Plan A, Task 5), where shortening the retention needs a
+ * reason and is audited.
+ */
+export const TEMPLATE_SETTING_KEYS: ReadonlySet<OjtSettingKey> = new Set<OjtSettingKey>(["template_retention_days", "template_approver"]);
 type ValueOf<K extends OjtSettingKey> = (typeof OJT_SETTINGS)[K]["fallback"];
 
 export const isOjtSettingKey = (key: string): key is OjtSettingKey => Object.prototype.hasOwnProperty.call(OJT_SETTINGS, key);

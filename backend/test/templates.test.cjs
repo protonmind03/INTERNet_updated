@@ -10,6 +10,8 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const { Client } = require("pg");
+const os = require("node:os");
+const { jsonRequest, login, authHeaders, coordinatorEmail, coordinatorPassword } = require("./helpers.cjs");
 const { officialHeader, isoDate, documentTexts } = require("./helpers-docx.cjs");
 
 require("tsx/cjs");
@@ -165,8 +167,25 @@ test("24 templates seeded, none published", async () => {
   }
 });
 
-test("the seeder stored each file in the private store with its hash", async () => {
-  for (const row of await seeded()) {
+/** The seeded rows once the server's start-up seeding has filled every file (it runs just after listen). */
+async function seededWithFiles() {
+  let rows = [];
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    rows = await seeded();
+    if (rows.length === 24 && rows.every((r) => r.sha256 && r.source_key && r.size_bytes)) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return rows;
+}
+
+const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+
+/** npm run templates:seed, with extra environment. */
+const runSeeder = (env = {}) =>
+  spawnSync("npm run -s templates:seed", { cwd: backendDir, env: { ...process.env, ...env }, shell: true, encoding: "utf8" });
+
+test("the server stored each file in the private store with its hash, at start-up", async () => {
+  for (const row of await seededWithFiles()) {
     const entry = manifest.find((m) => m.code === row.code);
     const bytes = fs.readFileSync(path.join(seedDir, entry.file));
     assert.match(row.source_key ?? "", /^\d+-[a-f0-9]{12}\.docx$/, `${row.code} random store key`);
@@ -177,11 +196,104 @@ test("the seeder stored each file in the private store with its hash", async () 
   }
 });
 
-test("migrating again changes nothing (the seeder is idempotent)", async () => {
-  const before = await seeded();
-  const result = spawnSync("npm run -s db:migrate", { cwd: backendDir, env: process.env, shell: true, encoding: "utf8" });
-  assert.equal(result.status, 0, result.stderr);
+test("seeding or migrating again changes nothing (the seeder is idempotent)", async () => {
+  const before = await seededWithFiles();
+  const seed = runSeeder();
+  assert.equal(seed.status, 0, seed.stdout + seed.stderr);
+  const migrate = spawnSync("npm run -s db:migrate", { cwd: backendDir, env: process.env, shell: true, encoding: "utf8" });
+  assert.equal(migrate.status, 0, migrate.stderr);
   assert.deepEqual(await seeded(), before);
+});
+
+test("a stored file that has gone missing is stored again under the same key (C1)", async () => {
+  const row = (await seededWithFiles()).find((r) => r.code === "FM-AA-INT-05");
+  const stored = path.join(uploads, row.source_key);
+  fs.rmSync(stored);
+  const result = runSeeder();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /stored again/i);
+  const after = (await seeded()).find((r) => r.code === "FM-AA-INT-05");
+  assert.equal(after.source_key, row.source_key, "same key");
+  assert.equal(after.sha256, row.sha256);
+  assert.equal(sha(fs.readFileSync(stored)), row.sha256, "the file is back, byte for byte");
+});
+
+// On a database of its own: migrate does not store files (it may run where the
+// file store is not mounted: Railway's pre-deploy); the seeder does, keeps
+// going past a bad file, restores only what it can prove, never a purged file.
+test("migrate leaves the files to the seeder; the seeder skips bad files, wrong files and purged versions", async () => {
+  const dbName = `internet_ojt_templates_${process.pid}`;
+  const adminUrl = new URL(process.env.DATABASE_PUBLIC_URL);
+  adminUrl.pathname = "/postgres";
+  const ownUrl = new URL(process.env.DATABASE_PUBLIC_URL);
+  ownUrl.pathname = `/${dbName}`;
+  const admin = async (text) => {
+    const client = new Client({ connectionString: adminUrl.toString() });
+    await client.connect();
+    try {
+      await client.query(text);
+    } finally {
+      await client.end();
+    }
+  };
+  const own = async (text, params = []) => {
+    const client = new Client({ connectionString: ownUrl.toString() });
+    await client.connect();
+    try {
+      return (await client.query(text, params)).rows;
+    } finally {
+      await client.end();
+    }
+  };
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), "templates-store-"));
+  const seeds = fs.mkdtempSync(path.join(os.tmpdir(), "templates-seed-"));
+  const env = { DATABASE_PUBLIC_URL: ownUrl.toString(), PRIVATE_UPLOAD_DIR: store, SEED_TEMPLATES_DIR: seeds };
+  const files = () =>
+    own(`SELECT t.code, v.source_key, v.sha256 FROM form_templates t JOIN form_template_versions v ON v.template_id = t.id ORDER BY t.code`);
+  await admin(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+  await admin(`CREATE DATABASE "${dbName}"`);
+  try {
+    for (const name of fs.readdirSync(seedDir)) fs.copyFileSync(path.join(seedDir, name), path.join(seeds, name));
+    const migrate = spawnSync("npm run -s db:migrate", { cwd: backendDir, env: { ...process.env, ...env }, shell: true, encoding: "utf8" });
+    assert.equal(migrate.status, 0, migrate.stderr);
+    assert.ok((await files()).every((r) => r.source_key === null && r.sha256 === null), "db:migrate stores no file");
+    assert.deepEqual(fs.readdirSync(store), []);
+
+    // M1: one bad file is reported, the other 23 are stored.
+    fs.writeFileSync(path.join(seeds, "FM-AA-INT-05.docx"), "not a word file");
+    let result = runSeeder(env);
+    assert.equal(result.status, 1, "the seeder reports a problem");
+    assert.match(result.stdout + result.stderr, /FM-AA-INT-05/);
+    let rows = await files();
+    assert.equal(rows.filter((r) => r.sha256).length, 23);
+    assert.equal(rows.find((r) => r.code === "FM-AA-INT-05").sha256, null);
+
+    fs.copyFileSync(path.join(seedDir, "FM-AA-INT-05.docx"), path.join(seeds, "FM-AA-INT-05.docx"));
+    result = runSeeder(env);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    rows = await files();
+    assert.equal(rows.filter((r) => r.sha256).length, 24);
+
+    // A missing file whose seed file is not the recorded one is reported, not replaced.
+    const fm05 = rows.find((r) => r.code === "FM-AA-INT-05");
+    fs.rmSync(path.join(store, fm05.source_key));
+    fs.copyFileSync(path.join(seedDir, "FM-AA-INT-06.docx"), path.join(seeds, "FM-AA-INT-05.docx"));
+    result = runSeeder(env);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout + result.stderr, /FM-AA-INT-05[\s\S]*sha256/);
+    assert.equal(fs.existsSync(path.join(store, fm05.source_key)), false, "a different file is never put under the key");
+
+    // A purged version's file is gone on purpose: it is not put back.
+    fs.copyFileSync(path.join(seedDir, "FM-AA-INT-05.docx"), path.join(seeds, "FM-AA-INT-05.docx"));
+    await own(`UPDATE form_template_versions SET status = 'purged', purged_at = NOW() WHERE id = (SELECT v.id FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id WHERE t.code = 'FM-AA-INT-05')`);
+    result = runSeeder(env);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.existsSync(path.join(store, fm05.source_key)), false, "a purged version stays purged");
+  } finally {
+    await admin(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    fs.rmSync(store, { recursive: true, force: true });
+    fs.rmSync(seeds, { recursive: true, force: true });
+  }
 });
 
 test("published uniqueness holds", () =>
@@ -200,7 +312,7 @@ test("a non-draft version cannot be edited", () =>
       `sha256 = repeat('0', 64)`,
       `source_key = '1-aaaaaaaaaaaa.docx'`,
       `version = '9.9'`,
-      `size_bytes = 1, sha256 = NULL`,
+      `size_bytes = 1`,
     ]) {
       await client.query("SAVEPOINT s");
       const error = await sqlError(client.query(`UPDATE form_template_versions SET ${change} WHERE id = $1`, [fm01.id]));
@@ -222,6 +334,28 @@ test("a non-draft version cannot be edited", () =>
       assert.ok(await sqlError(client.query(`UPDATE form_template_versions SET ${change} WHERE id = $1`, [pending])), change);
       await client.query("ROLLBACK TO SAVEPOINT s");
     }
+    // M2: size_bytes follows the same rule.
+    await client.query(`UPDATE form_template_versions SET size_bytes = 10 WHERE id = $1`, [pending]);
+    await client.query("SAVEPOINT s");
+    assert.ok(await sqlError(client.query(`UPDATE form_template_versions SET size_bytes = 11 WHERE id = $1`, [pending])), "size_bytes value to value");
+    await client.query("ROLLBACK TO SAVEPOINT s");
+
+    // I1, M5: a published or archived version is fixed, and cannot be sent back to draft to edit it.
+    for (const status of ["published", "archived", "purged"]) {
+      const fixed = await version(`3.${status.length}`, status);
+      await client.query(`UPDATE form_template_versions SET sha256 = repeat('f', 64), size_bytes = 5 WHERE id = $1`, [fixed]);
+      for (const change of [`sha256 = repeat('0', 64)`, `size_bytes = 6`, `version = '4.0'`, `status = 'draft'`, `status = 'draft', sha256 = repeat('0', 64)`]) {
+        await client.query("SAVEPOINT s");
+        const error = await sqlError(client.query(`UPDATE form_template_versions SET ${change} WHERE id = $1`, [fixed]));
+        assert.ok(error, `${change} is refused on a ${status} version`);
+        assert.match(error.message, /cannot/);
+        await client.query("ROLLBACK TO SAVEPOINT s");
+      }
+    }
+    // A pending version may go back to draft (sent back by the approver), and is then editable.
+    await client.query(`UPDATE form_template_versions SET status = 'draft' WHERE id = $1`, [pending]);
+    await client.query(`UPDATE form_template_versions SET sha256 = repeat('9', 64) WHERE id = $1`, [pending]);
+
     // A draft is free to change.
     const draft = await version("1.1");
     await client.query(`UPDATE form_template_versions SET sha256 = repeat('c', 64) WHERE id = $1`, [draft]);
@@ -261,6 +395,19 @@ test("template retention: 30 days by default, 7 to 365 allowed; the Director app
   assert.equal(retention.read(365), 365);
   assert.equal(retention.read(366), null);
   assert.equal(OJT_SETTINGS.template_approver.fallback, "director");
+  // I2: not through the OJT rules route: only the IT Admin's template settings change these (Task 5).
+  const coordinator = await login("coordinator", coordinatorEmail, coordinatorPassword);
+  for (const [key, value] of [["template_retention_days", 60], ["template_approver", "director"]]) {
+    const { response, body } = await jsonRequest(`/api/coordinator/ojt-settings/${key}`, {
+      method: "PUT",
+      headers: { ...authHeaders(coordinator.token), "Content-Type": "application/json" },
+      body: JSON.stringify({ value }),
+    });
+    assert.equal(response.status, 403, `${key}: ${JSON.stringify(body)}`);
+    assert.match(body.message, /IT Admin/);
+  }
+  const after = await withDb(async (client) => (await client.query(`SELECT value FROM ojt_settings WHERE key = 'template_retention_days'`)).rows[0].value);
+  assert.equal(after, "30");
   await inRollback(async (client) => {
     const { template } = await ownTemplate(client, "RET");
     assert.ok(await sqlError(client.query(`UPDATE form_templates SET retention_days = 6 WHERE id = $1`, [template])), "a template's own retention is 7-365 too");

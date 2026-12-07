@@ -154,6 +154,7 @@ import { PH_TIME_ZONE, phMoment, phToday, usePhilippineProcessTime } from "./ser
 import { cleanId, sameId, sqlSameId } from "./services/ids";
 import { isLivenessPrompt, pickLivenessPrompts, requiredPrompts, syncLivenessStrict, type LivenessLevel, type LivenessPrompt } from "./services/liveness";
 import { REDO_UNDO_MINUTES, redoWindow, removeMissedRedoAbsence } from "./services/photoRedo";
+import { describeSeedReport, seedTemplateFiles } from "./templates/seed";
 import {
   correctedTime,
   judgeLunch,
@@ -11034,6 +11035,14 @@ const onStartup = (error?: Error) => {
       `Server timezone: ${PH_TIME_ZONE}`
     );
     startPostgresNotificationListener(pool);
+    // The official form templates' files (templates/seed.ts): stored, or put back
+    // under their key when missing, here where the file store is mounted (not in
+    // db:migrate, which on Railway runs without the volume). Never blocks serving.
+    void seedTemplateFiles(pool)
+      .then((report) => {
+        for (const line of describeSeedReport(report)) (report.problems.length ? console.error : console.log)(line);
+      })
+      .catch((err) => logger.error({ err }, "form template seeding did not run"));
     // The job queue starts after the migrations (npm start runs them first). If it is slow or fails,
     // the API still serves; jobs just do not run until the next start.
     void Promise.race([

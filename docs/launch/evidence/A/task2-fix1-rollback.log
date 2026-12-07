@@ -1,0 +1,32 @@
+== 1. migrate to 102 (fresh database)
+Applying 100_form_templates.sql...
+Applying 101_template_version_links.sql...
+Applying 102_seed_official_forms.sql...
+Database migrations completed.
+applied: 099_profiles.sql, 100_form_templates.sql, 101_template_version_links.sql, 102_seed_official_forms.sql
+templates: 24 versions: archived=1 pending_approval=23  with file: 0
+== 2. db:rollback -- --to 099
+Rolled back 102_seed_official_forms.sql.
+Rolling back 101_template_version_links.sql...
+Rolled back 101_template_version_links.sql.
+Rolling back 100_form_templates.sql...
+Rolled back 100_form_templates.sql.
+applied after rollback: 099_profiles.sql
+form tables left: 0
+template_version_id columns left: 0
+template settings left: 0
+trigger function left: 0
+== 3. migrate to 102 again
+Applying 100_form_templates.sql...
+Applying 101_template_version_links.sql...
+Applying 102_seed_official_forms.sql...
+Database migrations completed.
+schema after up-down-up: IDENTICAL (3258 lines)
+seeded rows (code, version, status, revision, has file): IDENTICAL
+== 4. rollback 102 alone, then up
+Rolling back 102_seed_official_forms.sql...
+Rolled back 102_seed_official_forms.sql.
+templates: 0
+Applying 102_seed_official_forms.sql...
+templates: 24 with file: 0
+postgres stopped
