@@ -38,7 +38,7 @@ import HubNav from "../pages/coordinator/HubNav";
 |             Site visits
 |   People    Students, Supervisors, Companies, Coordinators
 |   Setup     Terms, Programs, Holidays, Deliverables what is set once
-|   Talk      Messages, Announcements
+|   Talk      Messages, Announcements, Form notices
 |   Reports   Analytics, Audit log, System status
 |
 | Each entry is one page, named as the page is titled, in one group; the
@@ -104,6 +104,7 @@ const MORE: DockGroup[] = [
     items: [
       { label: "Messages", path: "/coordinator/messages", icon: "chat" },
       { label: "Announcements", path: "/coordinator/announcements", icon: "megaphone" },
+      { label: "Form notices", path: "/coordinator/form-notices", icon: "document" },
     ],
   },
   {
@@ -214,10 +215,11 @@ export default function CoordinatorLayout({
     {
       label: "Talk",
       icon: "chat",
-      detail: "Messages and announcements",
+      detail: "Messages, announcements, form notices",
       children: [
         { label: "Messages", path: "/coordinator/messages" },
         { label: "Announcements", path: "/coordinator/announcements" },
+        { label: "Form notices", path: "/coordinator/form-notices" },
       ],
     },
     {

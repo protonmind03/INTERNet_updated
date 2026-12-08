@@ -199,6 +199,8 @@ const InstructorTrainees = page("coordinator", () => import("./pages/instructor/
 const InstructorProfile = page("coordinator", () => import("./pages/instructor/Profile"));
 const CoordinatorSiteVisits = page("coordinator", () => import("./pages/coordinator/SiteVisits"));
 const CoordinatorSystemStatus = page("coordinator", () => import("./pages/coordinator/SystemStatusPage"));
+// Plan A Task 9: new versions of the official forms, until read.
+const CoordinatorTemplateNotices = page("coordinator", () => import("./pages/coordinator/TemplateNotices"));
 const CoordinatorCompanyPage = page("coordinator", () => import("./pages/coordinator/CompanyPage"));
 const CoordinatorSupervisorPage = page("coordinator", () => import("./pages/coordinator/SupervisorPage"));
 // Help inside each portal (the public /help stays for anyone not signed in).
@@ -217,6 +219,8 @@ const DirectorEvaluationForm = page("director", () => import("./pages/director/E
 const DirectorReports = page("director", () => import("./pages/director/Reports"));
 const DirectorNotifications = page("director", () => import("./pages/director/Notifications"));
 const DirectorProfile = page("director", () => import("./pages/director/Profile"));
+// Plan A Task 9: approving new versions of the official forms.
+const DirectorTemplateApprovals = page("director", () => import("./pages/director/TemplateApprovals"));
 const DirectorHelp = page("director", () => import("./pages/PortalHelp").then((module) => ({ default: module.DirectorHelp })));
 // Phase 1.7: the system administrator's portal.
 const AdminAccounts = page("admin", () => import("./pages/admin/Accounts"));
@@ -227,6 +231,13 @@ const AdminNotice = page("admin", () => import("./pages/admin/Notice"));
 const AdminAudit = page("admin", () => import("./pages/admin/Audit"));
 const AdminNotifications = page("admin", () => import("./pages/admin/Notifications"));
 const AdminProfile = page("admin", () => import("./pages/admin/Profile"));
+// Plan A Task 9: the official forms' templates, their backups and retention.
+const AdminTemplateLibrary = page("admin", () => import("./pages/admin/templates/Library"));
+const AdminTemplateTimeline = page("admin", () => import("./pages/admin/templates/VersionTimeline"));
+const AdminTemplateUpload = page("admin", () => import("./pages/admin/templates/UploadWizard"));
+const AdminTemplateReview = page("admin", () => import("./pages/admin/templates/DiffView"));
+const AdminFormBackups = page("admin", () => import("./pages/admin/templates/Backups"));
+const AdminFormRetention = page("admin", () => import("./pages/admin/templates/RetentionSettings"));
 const AdminHelp = page("admin", () => import("./pages/PortalHelp").then((module) => ({ default: module.AdminHelp })));
 
 // The brand kit preview (and the loading prototypes, Iteration 14) only exists in development
@@ -561,6 +572,8 @@ function App() {
           element={<CoordinatorSystemStatus />}
         />
 
+        <Route path="/coordinator/form-notices" element={<CoordinatorTemplateNotices />} />
+
         <Route
           path="/coordinator/help"
           element={<CoordinatorHelp />}
@@ -580,6 +593,9 @@ function App() {
         <Route path="/director/notifications" element={<DirectorNotifications />} />
         <Route path="/director/profile" element={<DirectorProfile />} />
         <Route path="/director/help" element={<DirectorHelp />} />
+        <Route path="/director/templates" element={<DirectorTemplateApprovals />} />
+        <Route path="/director/templates/:code" element={<DirectorTemplateApprovals />} />
+        <Route path="/director/templates/:code/v/:version" element={<DirectorTemplateApprovals />} />
         {/* Phase 1.7: the system administrator's portal. No public page links here. */}
         <Route path="/admin" element={<Navigate to="/admin/accounts" replace />} />
         <Route path="/admin/accounts" element={<AdminAccounts />} />
@@ -591,6 +607,12 @@ function App() {
         <Route path="/admin/notifications" element={<AdminNotifications />} />
         <Route path="/admin/profile" element={<AdminProfile />} />
         <Route path="/admin/help" element={<AdminHelp />} />
+        <Route path="/admin/templates" element={<AdminTemplateLibrary />} />
+        <Route path="/admin/templates/:code" element={<AdminTemplateTimeline />} />
+        <Route path="/admin/templates/:code/upload" element={<AdminTemplateUpload />} />
+        <Route path="/admin/templates/:code/v/:version" element={<AdminTemplateReview />} />
+        <Route path="/admin/form-backups" element={<AdminFormBackups />} />
+        <Route path="/admin/form-retention" element={<AdminFormRetention />} />
 
         <Route
           path="/supervisor/help"

@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import Icon from "./Icon";
 import { Button } from "./ui";
-import { API_URL, withCoordinatorAuth } from "../lib/api";
 import { formatDate } from "../lib/format";
-import { saveFile } from "../lib/saveFile";
+import {
+  acknowledgeNotice,
+  FORM_NOTICES_PATH,
+  lastRead,
+  noticeKey as keyOf,
+  openNotice,
+  refreshNotices,
+  REFRESH_MS,
+  subscribeNotices,
+  type Notice,
+} from "../lib/templateNotices";
 import { toast } from "../lib/toast";
 
 /*
@@ -18,57 +28,11 @@ import { toast } from "../lib/toast";
 |
 | Every coordinator and instructor page draws its own layout, so this is
 | mounted again on each page change. What was read last (and when) is kept
-| for the whole tab, outside the component: a new page draws the same banner
-| at once, in the same place, and asks the server only when ten minutes have
-| passed since the last read.
+| for the whole tab in lib/templateNotices.ts, shared with the Form notices
+| page (Task 9): a new page draws the same banner at once, in the same place,
+| and asks the server only when ten minutes have passed since the last read.
+| On Form notices itself the banner is not drawn: that page is the full list.
 */
-
-type Notice = {
-  code: string;
-  title: string;
-  version: string;
-  psu_revision: string | null;
-  change_summary: string;
-  published_at: string;
-};
-
-const REFRESH_MS = 10 * 60_000;
-const keyOf = (notice: Notice) => `${notice.code} v${notice.version}`;
-const path = (notice: Notice) => `/api/templates/${encodeURIComponent(notice.code)}/versions/${encodeURIComponent(notice.version)}`;
-
-/** The last read, for the whole tab (every mount shares it), and whose it was. */
-let kept: { who: string | null; at: number; notices: Notice[] } | null = null;
-
-const signedIn = () => localStorage.getItem("coordinator_token");
-
-/** The last read, when it was this person's (another sign-in on the tab starts over). */
-function last() {
-  return kept && kept.who === signedIn() ? kept : null;
-}
-
-/** Keeps a read as `who`'s: the sign-in noted before the read was sent. */
-function remember(who: string | null, notices: Notice[]) {
-  kept = { who, at: Date.now(), notices };
-}
-
-/** Drops one notice from what is kept, without counting as a fresh read. */
-function forget(key: string) {
-  const now = last();
-  if (now) kept = { ...now, notices: now.notices.filter((item) => keyOf(item) !== key) };
-}
-
-/** The new versions this person has not read yet, or null when they cannot be read now (kept as shown). */
-async function readNotices(): Promise<Notice[] | null> {
-  try {
-    const response = await fetch(`${API_URL}/api/templates/notices`, withCoordinatorAuth());
-    if (!response.ok) return null;
-    const body = (await response.json()) as { notices?: Notice[] };
-    return Array.isArray(body.notices) ? body.notices : [];
-  } catch {
-    // Offline or the server is away: try again later.
-    return null;
-  }
-}
 
 /** After the last notice is read the banner is gone: the keyboard goes on to the page itself. */
 function focusPage() {
@@ -80,68 +44,46 @@ function focusPage() {
 }
 
 export default function TemplateNotice() {
+  const { pathname } = useLocation();
   // What this tab read last, drawn at once: no gap, then a banner pushing the page down.
-  const [notices, setNotices] = useState<Notice[]>(() => last()?.notices ?? []);
+  const [notices, setNotices] = useState<Notice[]>(() => lastRead()?.notices ?? []);
   const [busy, setBusy] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  useEffect(() => subscribeNotices(setNotices), []);
+
   useEffect(() => {
-    let live = true;
-    const read = () => {
-      // Whose read this is, noted before it is sent: a sign-out and another sign-in on
-      // this tab while it is on its way must not get the previous person's notices.
-      const who = signedIn();
-      void readNotices().then((next) => {
-        if (!next || signedIn() !== who) return;
-        remember(who, next);
-        if (live) setNotices(next);
-      });
-    };
-    // Ten minutes after the last read, whichever page made it.
-    const before = last();
+    // Ten minutes after the last read, whichever page (or the Form notices list) made it.
+    const before = lastRead();
     const wait = before ? Math.max(0, REFRESH_MS - (Date.now() - before.at)) : 0;
     let timer: number | undefined;
     const first = window.setTimeout(() => {
-      read();
-      timer = window.setInterval(read, REFRESH_MS);
+      void refreshNotices();
+      timer = window.setInterval(() => void refreshNotices(), REFRESH_MS);
     }, wait);
     return () => {
-      live = false;
       window.clearTimeout(first);
       if (timer !== undefined) window.clearInterval(timer);
     };
   }, []);
 
-  /** Takes one notice off the banner (and off what the tab keeps), keeping the keyboard's place. */
-  const drop = (notice: Notice) => {
-    const key = keyOf(notice);
-    forget(key);
-    // The tab's copy is the newest (a quiet read may have landed while this was saving).
-    const left = last()?.notices ?? notices.filter((item) => keyOf(item) !== key);
-    setNotices(left);
-    // The button is gone: the heading when the banner stays, the page when it does not.
+  /** After one is taken off, keeps the keyboard's place: the heading when the banner stays, the page when it does not. */
+  const placeFocus = () => {
+    const left = lastRead()?.notices ?? [];
     window.requestAnimationFrame(() => (left.length ? heading.current?.focus() : focusPage()));
   };
 
   const acknowledge = async (notice: Notice) => {
     setBusy(keyOf(notice));
     try {
-      const response = await fetch(`${API_URL}${path(notice)}/acknowledge`, withCoordinatorAuth({ method: "POST" }));
-      if (response.status === 409) {
-        // A newer version replaced it: nothing was recorded, and there is nothing left to read.
-        drop(notice);
-        toast.info(`${keyOf(notice)} is no longer in force. A newer version is in use now.`);
-        return;
-      }
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { message?: string };
-        toast.error(body.message || "That did not go through. Try again.");
-        return;
-      }
-      drop(notice);
-      toast.success(`Thank you. ${keyOf(notice)} is marked as read.`);
-    } catch {
-      toast.error("You seem to be offline. Try again when you are back.");
+      const outcome = await acknowledgeNotice(notice);
+      if (outcome.ok) {
+        placeFocus();
+        toast.success(outcome.text);
+      } else if (outcome.gone) {
+        placeFocus();
+        toast.info(outcome.text);
+      } else toast.error(outcome.text);
     } finally {
       setBusy(null);
     }
@@ -149,13 +91,13 @@ export default function TemplateNotice() {
 
   const open = async (notice: Notice) => {
     try {
-      await saveFile(`${API_URL}${path(notice)}/file`, withCoordinatorAuth(), `${keyOf(notice)}.docx`);
+      await openNotice(notice);
     } catch {
       toast.error("The form could not be downloaded. Try again.");
     }
   };
 
-  if (!notices.length) return null;
+  if (!notices.length || pathname === FORM_NOTICES_PATH) return null;
 
   return (
     <section
@@ -184,7 +126,7 @@ export default function TemplateNotice() {
             </div>
             <div className="flex shrink-0 gap-2">
               <Button size="sm" variant="secondary" icon="download" onClick={() => void open(notice)} aria-label={`Download ${keyOf(notice)}`}>
-                Open
+                Download
               </Button>
               <Button
                 size="sm"
@@ -193,7 +135,7 @@ export default function TemplateNotice() {
                 busy={busy === keyOf(notice)}
                 busyLabel="Saving"
                 onClick={() => void acknowledge(notice)}
-                aria-label={`I have read ${keyOf(notice)}`}
+                aria-label={`I have read this: ${keyOf(notice)}`}
               >
                 I have read this
               </Button>
@@ -201,6 +143,11 @@ export default function TemplateNotice() {
           </li>
         ))}
       </ul>
+      {pathname.startsWith("/coordinator/") && (
+        <Link to={FORM_NOTICES_PATH} className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold underline-offset-2 hover:underline">
+          All form notices
+        </Link>
+      )}
     </section>
   );
 }

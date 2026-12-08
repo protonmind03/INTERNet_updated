@@ -19,7 +19,7 @@ import { signOut as endSession, useAccount } from "../lib/session";
 | draws the frame); what sets it apart is the row of college marks on its
 | pages. A side menu on a tablet or computer, a dock on a phone:
 |
-|   Campus       Overview, Approvals
+|   Campus       Overview, Approvals, Form approvals (Plan A Task 9)
 |   Office       Programs, Coordinators, Requirements, Evaluation form, Rules
 |   Reports      Reports
 |
@@ -41,6 +41,7 @@ const MORE: DockGroup[] = [
   {
     label: "Office",
     items: [
+      { label: "Form approvals", path: "/director/templates", icon: "document" },
       { label: "Programs", path: "/director/programs", icon: "cap" },
       { label: "Requirements", path: "/director/requirements", icon: "document" },
       { label: "Evaluation form", path: "/director/evaluation-form", icon: "clipboard" },
@@ -59,6 +60,7 @@ const MORE: DockGroup[] = [
 const SIDE: SideItem[] = [
   { label: "Overview", path: HOME, icon: "home" },
   { label: "Approvals", path: "/director/approvals", icon: "check" },
+  { label: "Form approvals", path: "/director/templates", icon: "document" },
   { label: "Programs", path: "/director/programs", icon: "cap", section: "Office" },
   { label: "Coordinators", path: "/director/coordinators", icon: "users" },
   { label: "Requirements", path: "/director/requirements", icon: "document" },

@@ -20,6 +20,7 @@ import { signOut as endSession, useAccount } from "../lib/session";
 |
 |   Accounts       the home page
 |   System         System status, Backups, Warnings, Notice
+|   Forms          Form templates, Form backups, Form retention (Plan A Task 9)
 |   Records        Audit log
 |
 | Help and Notifications are in More on a phone. It shows no student
@@ -37,6 +38,14 @@ const DOCK: DockItem[] = [
 ];
 
 const MORE: DockGroup[] = [
+  {
+    label: "Forms",
+    items: [
+      { label: "Form templates", path: "/admin/templates", icon: "document" },
+      { label: "Form backups", path: "/admin/form-backups", icon: "layers" },
+      { label: "Form retention", path: "/admin/form-retention", icon: "clock" },
+    ],
+  },
   {
     label: "System",
     items: [
@@ -59,6 +68,9 @@ const SIDE: SideItem[] = [
   { label: "Backups", path: "/admin/backups", icon: "layers" },
   { label: "Warnings", path: "/admin/warnings", icon: "shield" },
   { label: "Notice", path: "/admin/notice", icon: "megaphone" },
+  { label: "Form templates", path: "/admin/templates", icon: "document", section: "Forms" },
+  { label: "Form backups", path: "/admin/form-backups", icon: "layers" },
+  { label: "Form retention", path: "/admin/form-retention", icon: "clock" },
   { label: "Audit log", path: "/admin/audit", icon: "list", section: "Records" },
   { label: "Notifications", path: "/admin/notifications", icon: "bell", section: "You" },
   { label: "Help", path: "/admin/help", icon: "help" },
