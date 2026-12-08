@@ -76,6 +76,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/web-push": "^3.6.4",
+    "pdfjs-dist": "6.5.438",
     "typescript": "^7.0.2"
   }
 }

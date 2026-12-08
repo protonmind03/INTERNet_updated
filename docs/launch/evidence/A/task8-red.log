@@ -1,0 +1,13 @@
+# Task 8 RED: test/forms-pdf.test.cjs before templates/pdf.ts, the routes and the migration exist (file-level failure)
+Error: Cannot find module '../src/templates/pdf.ts'
+✖ test\forms-pdf.test.cjs (1719.2498ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1729.4448
+✖ failing tests:
+✖ test\forms-pdf.test.cjs (1719.2498ms)

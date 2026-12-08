@@ -1,0 +1,13 @@
+✔ renderPdf posts the .docx to Gotenberg's LibreOffice route and gives up after its timeout (4214.9413ms)
+✔ the cache key is the version and the sha256 of the answers, whatever their key order (0.5227ms)
+✔ the job claims a render once across two replicas: one conversion, one file (397.0613ms)
+✔ a failed conversion is retried: the render waits again, and after the last try it is failed and its answers dropped (102.5043ms)
+✔ a render whose job was never queued (the queue not started yet) is queued again when the app polls, once per 10 s (3.4112ms)
+✔ with no converter set up the API says so (the app keeps its own PDF), and nothing is queued (3348.3186ms)
+﹣ a filled FM-13 converts to a one-or-more page PDF whose text contains the trainee name and "FM-AA-INT-13" (0.1907ms) # needs a Gotenberg: set GOTENBERG_URL (docker run --rm -p 3300:3000 gotenberg/gotenberg:8)
+✔ converter down: the .docx is still served, and the job is retried until it gives up (17513.8331ms)
+✔ POST /api/forms/render checks its input, its caller and how often it is called (302.8433ms)
+ℹ tests 9
+ℹ pass 8
+ℹ fail 0
+ℹ skipped 1

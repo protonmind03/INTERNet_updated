@@ -4,7 +4,8 @@
 -- psuForms.ts stays until the Director has approved every form).
 --
 -- form_outputs logs each form the library generates for a trainee: which
--- version, the file's hash and its format.
+-- version, the file's hash and its format. form_renders (Task 8) holds the
+-- PDFs made of them on the server.
 
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS template_version_id INTEGER REFERENCES form_template_versions (id) ON DELETE RESTRICT;
 CREATE INDEX IF NOT EXISTS documents_template_version_id ON documents (template_version_id) WHERE template_version_id IS NOT NULL;
@@ -37,6 +38,31 @@ CREATE TABLE IF NOT EXISTS form_outputs (
 CREATE INDEX IF NOT EXISTS form_outputs_student ON form_outputs (student_id, generated_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS form_outputs_client_id ON form_outputs (student_id, client_id) WHERE client_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS form_outputs_version ON form_outputs (version_id);
+
+-- A trainee's form as an exact PDF (Plan A Task 8; design A, D-20): the job
+-- forms.render_pdf fills the version's .docx with `data` and has Gotenberg convert
+-- it; the PDF goes to the private file store (file_key). One row per trainee,
+-- version and sha256 of the answers (the cache key): the same answers again are
+-- answered from it at once. `data` is kept only until the PDF is made or the last
+-- try fails. `attempts` counts tries (the first and 3 retries); `started_at` lets a
+-- second replica take over a render whose replica stopped mid-way.
+CREATE TABLE IF NOT EXISTS form_renders (
+  id           SERIAL PRIMARY KEY,
+  student_id   VARCHAR(50) NOT NULL REFERENCES students (student_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  version_id   INTEGER NOT NULL REFERENCES form_template_versions (id) ON DELETE RESTRICT,
+  data_sha256  CHAR(64) NOT NULL CHECK (data_sha256 ~ '^[0-9a-f]{64}$'),
+  data         JSONB,
+  status       TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'rendering', 'retrying', 'done', 'failed')),
+  attempts     INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  file_key     TEXT,
+  last_error   TEXT,
+  started_at   TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (status <> 'done' OR file_key IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS form_renders_key ON form_renders (student_id, version_id, data_sha256);
+CREATE INDEX IF NOT EXISTS form_renders_version ON form_renders (version_id);
 
 -- A draft made by the in-system edit names the version it was edited from
 -- (Plan A Task 4, review fix I2): whoever uploaded or edited any version in

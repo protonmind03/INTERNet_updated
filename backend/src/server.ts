@@ -159,6 +159,7 @@ import { publishDue, type Tell } from "./templates/lifecycle";
 import { backupAlerts, purgeDue, verifyBackups } from "./templates/retention";
 import { NOTICE_TYPE, sendTemplateNotices, type Emailer } from "./templates/notify";
 import { registerTemplateRoutes } from "./routes/templates";
+import { RENDER_ATTEMPTS, runRender } from "./templates/pdf";
 import {
   correctedTime,
   judgeLunch,
@@ -10983,6 +10984,17 @@ registerWorker(
   },
   { policy: "short", cron: "*/5 * * * *", retryLimit: 0 }
 );
+
+// Plan A Task 8: a trainee's filled form as an exact PDF (templates/pdf.ts). Gotenberg is
+// given 30 s; a failed conversion is tried 3 more times with a growing delay
+// (FORMS_PDF_RETRY_DELAY_SECONDS, 10 by default; the tests use 1). One waiting job per render.
+registerWorker<{ id: number }>("forms.render_pdf", async ({ id }) => runRender(pool, Number(id)), {
+  policy: "short",
+  retryLimit: RENDER_ATTEMPTS - 1,
+  retryDelay: Math.max(1, Number(process.env.FORMS_PDF_RETRY_DELAY_SECONDS) || 10),
+  retryBackoff: true,
+  pollingIntervalSeconds: 1,
+});
 
 registerExtensionRoutes(app, {
   pool,

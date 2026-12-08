@@ -198,7 +198,7 @@ async function publishedOf(db: Tx, templateId: number): Promise<VersionRow | nul
 const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** The version's stored file, checked against its recorded sha256. */
-async function storedBytes(row: VersionRow): Promise<Uint8Array> {
+export async function storedBytes(row: VersionRow): Promise<Uint8Array> {
   if (!row.source_key || !row.sha256 || row.status === "purged") {
     throw refuse(409, "NO_FILE", `${row.code} v${row.version} has no stored file${row.status === "purged" ? " (it was purged)" : " yet"}.`);
   }

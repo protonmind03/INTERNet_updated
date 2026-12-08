@@ -1,0 +1,15 @@
+migrate 1 ok
+rollback to 093 ok
+after rollback: form_renders=f pinnable_fn=f
+migrate 2 ok
+SCHEMAS DIFFER
+5c5
+< \restrict NdcAyfLfJlGGDCgVsCgo1OW0abKivwbKhsmIQZblSUGoAe09Um5463JeB3qQrBA
+---
+> \restrict jkhO9k9vwwcNQu3j0j1iRJ9sDLjfJdVVlKmCFrROppQebNugEWRImacSIh64g5l
+8660c8660
+< \unrestrict NdcAyfLfJlGGDCgVsCgo1OW0abKivwbKhsmIQZblSUGoAe09Um5463JeB3qQrBA
+---
+> \unrestrict jkhO9k9vwwcNQu3j0j1iRJ9sDLjfJdVVlKmCFrROppQebNugEWRImacSIh64g5l
+form_renders mentions in schema: 27
+# Result: the only differing lines are pg_dump's random \restrict/\unrestrict tokens (the grep filter missed them); the schemas are otherwise identical.

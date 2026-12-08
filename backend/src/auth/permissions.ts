@@ -378,6 +378,11 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   // (form_outputs: what they read and printed, no change to any template).
   "GET /api/templates/:code/published": { resource: "template", action: "read" },
   "POST /api/templates/:code/versions/:v/outputs": { resource: "template", action: "read" },
+  // Task 8: a trainee's own filled form made into a PDF on the server (templates/pdf.ts):
+  // it reads a published template and writes only the trainee's own render.
+  "POST /api/forms/render": { resource: "template", action: "read" },
+  "GET /api/forms/render/:id": { resource: "template", action: "read" },
+  "GET /api/forms/render/:id/file": { resource: "template", action: "read" },
   // Task 5: backup, retention, restore (templates/retention.ts); the IT Administrator only.
   "POST /api/templates/:code/versions/:v/restore": { resource: "template", action: "create" },
   // Admin-only reads: mapped to the admin's cell, not the library read everyone has (review M7).

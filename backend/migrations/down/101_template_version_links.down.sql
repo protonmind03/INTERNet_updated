@@ -1,7 +1,9 @@
--- Undoes 101_template_version_links.sql: form_outputs, form_template_versions.edited_from
+-- Undoes 101_template_version_links.sql: form_renders (Task 8; the PDFs it named stay
+-- in the private store), form_outputs, form_template_versions.edited_from
 -- (and the edited_from check in the immutability trigger's function),
 -- and the template_version_id column (with its index) on each submission table.
 
+DROP TABLE IF EXISTS form_renders;
 DROP TABLE IF EXISTS form_outputs;
 -- The pinning triggers (Task 7) go with the columns; then their functions.
 DROP TRIGGER IF EXISTS documents_template_pin ON documents;

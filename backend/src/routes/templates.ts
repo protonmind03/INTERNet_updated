@@ -23,7 +23,9 @@ import {
   type Ctx,
 } from "../templates/lifecycle";
 import { acknowledge, acknowledgements, myNotices } from "../templates/notify";
+import { RENDER_RATE_PER_MINUTE, renderFile, renderView, requestRender } from "../templates/pdf";
 import { logOutput, publishedVersion } from "../templates/pinning";
+import { tryEnqueue } from "../jobs/queue";
 import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSettings, templateSettings } from "../templates/retention";
 
 /*
@@ -53,6 +55,13 @@ import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSetti
 |   GET  /api/templates/notices                      the new versions they have not acknowledged   coordinator, instructor
 |   GET  /api/templates/:code/published              the version in force to fill, or null; ?version=<id>: a pinned one   everyone signed in (scope checked)
 |   POST /api/templates/:code/versions/:v/outputs    a form filled from it: {format, id?}      student (their own; 60 a minute)
+|   POST /api/forms/render                           {code, version_id, data} -> a PDF render (200 done, 202 queued, 503 PDF_OFF)   student (their own; 20 a minute)
+|   GET  /api/forms/render/:id                       its state                                student (their own)
+|   GET  /api/forms/render/:id/file                  the PDF, once made                       student (their own)
+|
+| Task 8: the PDF of a filled form is made on the server by Gotenberg
+| (templates/pdf.ts, job forms.render_pdf); without GOTENBERG_URL the app
+| makes its own PDF, as before (ruling Q1).
 |
 | Task 7: the app fills a form from the version in force (templates/pinning.ts), or
 | from the version a submission is pinned to; with none it prints with its own
@@ -107,6 +116,10 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   // A trainee's output log, per account: the app sends what it kept offline in one go
   // (at most 50), so this is well above any real use and stops a script (review M3).
   const outputAllowed = createRateLimiter(60, 60_000);
+  // PDFs made on the server, per account (Task 8): a few a day in real use.
+  const renderAllowed = createRateLimiter(RENDER_RATE_PER_MINUTE, 60_000);
+  /** The render's job, one waiting per render; a queue that is down never fails the request. */
+  const sendRender = (id: number) => tryEnqueue("forms.render_pdf", { id }, { singletonKey: String(id) });
   /** The faculty are told without waiting for the job's next run; a failure here never fails the request. */
   const published = (row: { status: string }) => {
     if (row.status === "published") {
@@ -362,6 +375,41 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
       }
       const { output, created } = await logOutput(ctx, param(req, "code"), param(req, "v"), req.body?.format, req.body?.id);
       return res.status(created ? 201 : 200).json({ output });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  // Task 8: an exact PDF of a trainee's filled form (templates/pdf.ts).
+  app.post("/api/forms/render", requireRole(["student"]), async (req, res, next) => {
+    try {
+      const ctx = contextOf(pool, req);
+      if (!renderAllowed(`${ctx.actor.role}:${ctx.actor.id}`)) {
+        return res.status(429).json({ message: "Too many PDFs at once. Try again in a minute.", code: "TOO_MANY" });
+      }
+      const { render, cached } = await requestRender(ctx, req.body ?? {}, sendRender);
+      return res.status(render.status === "done" ? 200 : 202).json({ render, cached });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/forms/render/:id", requireRole(["student"]), async (req, res, next) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json({ render: await renderView(contextOf(pool, req), param(req, "id"), sendRender) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/forms/render/:id/file", requireRole(["student"]), async (req, res, next) => {
+    try {
+      const { bytes, fileName } = await renderFile(contextOf(pool, req), param(req, "id"));
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.attachment(fileName);
+      return res.send(bytes);
     } catch (error) {
       return answerError(res, next, error);
     }

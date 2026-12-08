@@ -1,0 +1,17 @@
+# Task 8 GREEN: test/forms-pdf.test.cjs with GOTENBERG_URL=http://127.0.0.1:3300 (docker gotenberg/gotenberg:8)
+✔ renderPdf posts the .docx to Gotenberg's LibreOffice route and gives up after its timeout (4384.2281ms)
+✔ the cache key is the version and the sha256 of the answers, whatever their key order (0.5685ms)
+✔ the job claims a render once across two replicas: one conversion, one file (396.1756ms)
+✔ a failed conversion is retried: the render waits again, and after the last try it is failed and its answers dropped (98.3103ms)
+✔ with no converter set up the API says so (the app keeps its own PDF), and nothing is queued (3355.416ms)
+✔ a filled FM-13 converts to a one-or-more page PDF whose text contains the trainee name and "FM-AA-INT-13" (7466.8116ms)
+✔ converter down: the .docx is still served, and the job is retried until it gives up (16536.8908ms)
+✔ POST /api/forms/render checks its input, its caller and how often it is called (295.2901ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36851.1708

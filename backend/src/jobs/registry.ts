@@ -16,10 +16,13 @@
 |   templates.notify        every 5 minutes, and at once after a publish: faculty
 |                           told about new form versions, reminded on the 3rd and
 |                           7th day (Plan A Task 6, templates/notify.ts)
+|   forms.render_pdf        a trainee's filled form converted to PDF by Gotenberg
+|                           (Plan A Task 8, templates/pdf.ts runRender); 3 retries
+|                           with a growing delay, one waiting job per render
 */
-export type JobName = "test.echo" | "test.echo_standard" | "templates.publish_due" | "templates.purge" | "templates.backup_verify" | "templates.notify";
+export type JobName = "test.echo" | "test.echo_standard" | "templates.publish_due" | "templates.purge" | "templates.backup_verify" | "templates.notify" | "forms.render_pdf";
 
-export const JOB_NAMES: readonly JobName[] = ["test.echo", "test.echo_standard", "templates.publish_due", "templates.purge", "templates.backup_verify", "templates.notify"];
+export const JOB_NAMES: readonly JobName[] = ["test.echo", "test.echo_standard", "templates.publish_due", "templates.purge", "templates.backup_verify", "templates.notify", "forms.render_pdf"];
 
 /** The dead-letter queue of a job: where it lands once every retry has failed. */
 export function deadLetterName(name: JobName): string {

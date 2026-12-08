@@ -179,6 +179,9 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/templates/:code/versions/:v/file` | template.read |  |
 | `GET /api/templates/:code/published` | template.read |  |
 | `POST /api/templates/:code/versions/:v/outputs` | template.read |  |
+| `POST /api/forms/render` | template.read |  |
+| `GET /api/forms/render/:id` | template.read |  |
+| `GET /api/forms/render/:id/file` | template.read |  |
 | `POST /api/templates/:code/versions/:v/restore` | template.create |  |
 | `GET /api/templates/backups` | template.update |  |
 | `GET /api/templates/settings` | template.update |  |
