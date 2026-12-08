@@ -117,7 +117,7 @@ export default function InstructorTrainees() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          {row.needs_support && <StatusBadge status="Needs support" tone="warn" />}
+                          {row.needs_support && <StatusBadge status="Needs support" tone="waiting" />}
                           <span className="text-xs font-semibold tabular-nums text-slate-700">
                             {rendered.toFixed(1)} / {required} h ({percent}%)
                           </span>
