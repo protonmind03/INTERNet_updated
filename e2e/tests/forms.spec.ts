@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Download, type Page } from "@playwright/test";
-import { api, apiSession, signIn } from "./helpers";
+import { ACCOUNTS, API, api, apiSession, signIn } from "./helpers";
 
 /*
 |--------------------------------------------------------------------------
@@ -106,6 +106,15 @@ test("trainee prints FM-17 from the library with the published revision in the h
   expect(headers.replace(/\s+/g, "")).toContain("Rev.9");
   expect(body).not.toContain("{{");
   expect(body).toContain("Demo Student");
+  // PR-070 / D-07 (Plan A Task 10): the hours come from the trainee's own record, never from the form's text.
+  const login = await fetch(`${API}/api/login/student`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: ACCOUNTS.student.email, password: ACCOUNTS.student.password }),
+  });
+  const hours = Number((await login.json()).student?.required_hours);
+  expect(hours, "the demo trainee has required hours").toBeGreaterThan(0);
+  expect(body).toMatch(new RegExp(`NUMBER OF HOURS\s*${hours}(?!\d)`));
   await expect(page.getByText("Saved as a Word file in your downloads.")).toBeVisible();
 });
 
