@@ -1392,3 +1392,18 @@ test("Task 10.7 & 10.8: seed refuses in production; reference cache works; no sa
     assert.ok(qCount <= 30, `${route} ran ${qCount} queries (> 30)`);
   }
 });
+
+// ---------------------------------------------------------------- Task 11: Chaos drills
+
+test("Task 11 chaos drill: killed DB connection makes readiness probe red (503 unavailable)", async () => {
+  const { checkReadiness } = require("../src/ops/problems.ts");
+  const brokenPool = {
+    query: async () => {
+      throw new Error("ECONNREFUSED 127.0.0.1:5434");
+    },
+  };
+  const ready = await checkReadiness(brokenPool, { pushConfigured: () => false });
+  assert.equal(ready.ok, false);
+  assert.equal(ready.status, "unavailable");
+  assert.equal(ready.checks.database.status, "error");
+});

@@ -394,7 +394,7 @@ test("supervisor details and password reset: inside works; outside and missing a
     fx.companies.idor.name,
   ]);
   try {
-    const done = await call(coordinator, "POST", reset(own), { password: "TemporaryPass123!" });
+    const done = await call(coordinator, "POST", reset(own), { delivery: "print" });
     assert.equal(done.response.status, 200, JSON.stringify(done.body));
     assert.equal((await call(coordinator, "POST", reset(own), { password: "short" })).response.status, 400, "inside, the body is checked");
   } finally {
