@@ -358,15 +358,16 @@ async function renderNow(id: number): Promise<ServerRender | null> {
 /**
  * Waits for a render to be done or failed, asking every `every` ms, for at most `within` ms.
  * Gives the last state seen (still waiting when time ran out), and `stopped` when it gave
- * up early: `signal` aborted (the page went), or the trainee who asked signed out or
- * someone else signed in (review N1: nothing of theirs reaches the next person).
+ * up early: `signal` aborted (the page went), or `owner`, the trainee who asked (by
+ * default whoever is signed in now), signed out or someone else signed in (review N1:
+ * nothing of theirs reaches the next person). Callers that hand a wait on pass the owner
+ * they started with (round 2, R2).
  */
 export async function waitForServerPdf(
   render: ServerRender,
   within: number,
-  { every = 1500, signal }: { every?: number; signal?: AbortSignal } = {}
+  { every = 1500, signal, owner = currentOwner("student") }: { every?: number; signal?: AbortSignal; owner?: string | null } = {}
 ): Promise<{ render: ServerRender; stopped: boolean }> {
-  const owner = currentOwner("student");
   const gone = () => Boolean(signal?.aborted) || currentOwner("student") !== owner;
   let last = render;
   const until = Date.now() + within;

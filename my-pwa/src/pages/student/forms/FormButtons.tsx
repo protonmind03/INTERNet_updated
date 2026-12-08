@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import Icon from "../../../components/Icon";
 import { Button } from "../../../components/ui";
+import { currentOwner } from "../../../lib/offlineStore";
 import { toast } from "../../../lib/toast";
 import {
   fillFromLibrary,
@@ -58,11 +59,11 @@ const PDF_FOLLOW_MS = 180_000;
 
 /**
  * A PDF left to follow: downloaded when it is ready, with one calm message either way. It
- * outlives the page (the PDF follows), but stops without a word when the trainee signs
- * out or someone else signs in (review N1).
+ * outlives the page (the PDF follows), but stops without a word when `owner`, the trainee
+ * who asked, signs out or someone else signs in (review N1, round 2 R2).
  */
-async function followPdf(render: ServerRender, name: string): Promise<void> {
-  const { render: last, stopped } = await waitForServerPdf(render, PDF_FOLLOW_MS, { every: 5000 });
+async function followPdf(render: ServerRender, name: string, owner: string | null): Promise<void> {
+  const { render: last, stopped } = await waitForServerPdf(render, PDF_FOLLOW_MS, { every: 5000, owner });
   if (stopped) return;
   if (last.ready) {
     try {
@@ -155,15 +156,18 @@ export default function FormButtons({
    * the Word file saved and the PDF to follow); false: the app makes its own PDF.
    */
   const saveServerPdf = async (found: LibraryVersion, answers: FillData): Promise<boolean> => {
+    // The trainee who asked: the PDF is theirs only (round 2, R2).
+    const owner = currentOwner("student");
     const render = await requestServerPdf(found, answers);
     if (!render) return false;
     setMaking(true);
     const { downloadBlob } = await import("./formOutput");
-    const { render: now, stopped } = await waitForServerPdf(render, PDF_WAIT_MS, { signal: leaving.current?.signal });
+    const { render: now, stopped } = await waitForServerPdf(render, PDF_WAIT_MS, { signal: leaving.current?.signal, owner });
     if (stopped) {
       // The page went: no Word file saved on whatever page is open now. The PDF still
-      // follows while the same trainee is signed in; signed out, nothing more happens.
-      if (!now.ready && now.status !== "failed") void followPdf(now, `${fileName}.pdf`);
+      // follows only while the same trainee is signed in; signed out (or someone else
+      // signed in), nothing more happens.
+      if (owner && currentOwner("student") === owner && !now.ready && now.status !== "failed") void followPdf(now, `${fileName}.pdf`, owner);
       return true;
     }
     let downloaded = false;
@@ -190,7 +194,7 @@ export default function FormButtons({
       toast.info("The PDF could not be made just now. Your Word file is saved in your downloads.");
     } else {
       toast.info("The PDF will follow. Your Word file is saved in your downloads now.");
-      void followPdf(now, `${fileName}.pdf`);
+      void followPdf(now, `${fileName}.pdf`, owner);
     }
     return true;
   };

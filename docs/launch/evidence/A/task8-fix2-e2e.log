@@ -1,0 +1,12 @@
+# Task 8 fix round 2 E2E: forms.spec (journeys), site built with VITE_API_URL=http://127.0.0.1:5055, API with GOTENBERG_URL (gotenberg 8.40.0)
+api up
+site up
+
+Running 4 tests using 1 worker
+
+  ok 1 [journeys] › tests\forms.spec.ts:97:5 › trainee prints FM-17 from the library with the published revision in the header (4.7s)
+  ok 2 [journeys] › tests\forms.spec.ts:112:5 › trainee saves FM-17 as an exact PDF made on the server from the published file (Task 8) (7.6s)
+  ok 3 [journeys] › tests\forms.spec.ts:135:5 › offline trainee with the copy kept on the phone still produces the docx (3.9s)
+  ok 4 [journeys] › tests\forms.spec.ts:160:5 › a feedback form started on v1 still prints v1 online after v2 is in force (7.7s)
+
+  4 passed (27.5s)
