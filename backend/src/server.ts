@@ -69,6 +69,7 @@ import { checkReadiness, recordServerError } from "./ops/problems";
 import { registerImportRoutes } from "./routes/imports";
 import { registerOpsCenterRoutes } from "./routes/opsCenter";
 import { registerQueryRoutes } from "./routes/query";
+import { deliverFrozenAnnouncement, registerAnnouncementRoutes } from "./routes/announcements";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -11192,6 +11193,7 @@ registerConsoleRoutes(app, {
 registerImportRoutes(app, { pool, requireRole });
 registerOpsCenterRoutes(app, { pool, requireAdmin, createRateLimiter });
 registerQueryRoutes(app, { pool, requireRole });
+registerAnnouncementRoutes(app, { pool, requireStaff, createNotification });
 registerAcademicRoutes(app, { pool, requireCoordinator, requireStaff, requireOffice });
 registerInstitutionRoutes(app, { pool, requireCoordinator });
 registerPasskeyRoutes(app, { pool, requireRole });
@@ -11416,6 +11418,17 @@ registerWorker(
     await refreshFacts(pool);
   },
   { policy: "short", retryLimit: 2, retryDelay: 15, retryBackoff: true, cron: "*/5 * * * *" }
+);
+
+// Plan C Task 7: deliver scheduled / throttled announcements to frozen recipients.
+registerWorker(
+  "announcement.send",
+  async (data: { announcementId?: number }) => {
+    if (data?.announcementId) {
+      await deliverFrozenAnnouncement(pool, createNotification, Number(data.announcementId));
+    }
+  },
+  { policy: "standard", retryLimit: 3, retryDelay: 30, retryBackoff: true }
 );
 
 registerExtensionRoutes(app, {

@@ -7,7 +7,7 @@ export const supervisorsRegistry = defineRegistry({
   idExpr: "sup.supervisor_id",
   select: `
     sup.supervisor_id, sup.name, sup.email, sup.company, sup.company_id,
-    sup.department_id, sup.position, sup.verification_status, sup.is_active
+    sup.department_id, sup.job_title, sup.verification_status, sup.is_active
   `,
   from: "supervisors sup",
   scope: (scope, offset) => supervisorScopeSql(scope, "sup", offset),
@@ -17,6 +17,16 @@ export const supervisorsRegistry = defineRegistry({
     department_id: { expr: "sup.department_id", type: "number", label: "Department" },
     verification_status: { expr: "sup.verification_status", type: "string", label: "Verification status" },
     is_active: { expr: "sup.is_active", type: "boolean", label: "Active" },
+    owes_evaluation: {
+      expr: "(EXISTS (SELECT 1 FROM students s WHERE s.supervisor_id = sup.supervisor_id AND s.is_active = TRUE AND NOT EXISTS (SELECT 1 FROM final_evaluations fe WHERE fe.student_id = s.student_id)))",
+      type: "boolean",
+      label: "Owes evaluation",
+    },
+    profile_incomplete: {
+      expr: "(sup.job_title IS NULL OR TRIM(sup.job_title) = '' OR sup.department_id IS NULL)",
+      type: "boolean",
+      label: "Incomplete profile",
+    },
   },
   sorts: {
     name_asc: "sup.name ASC",

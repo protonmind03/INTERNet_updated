@@ -140,12 +140,24 @@ export function registerSupervisorDeskRoutes(app: express.Express, deps: Depende
       const result = await pool.query(
         `SELECT a.id, a.title, a.created_at, COUNT(*) OVER ()::int AS unread
          FROM announcements a
-         WHERE a.audience IN ('supervisors', 'everyone')
+         WHERE (a.scheduled_for IS NULL OR a.scheduled_for <= NOW())
            AND (
-             a.company IS NULL OR TRIM(a.company) = ''
-             OR LOWER(TRIM(a.company)) = LOWER(TRIM(COALESCE((
-               SELECT company FROM supervisors WHERE supervisor_id = $1
-             ), '')))
+             (a.recipients_frozen = TRUE AND EXISTS (
+               SELECT 1 FROM announcement_recipients ar
+               WHERE ar.announcement_id = a.id
+                 AND ar.recipient_kind = 'supervisor'
+                 AND ar.recipient_id = $1
+             ))
+             OR (
+               COALESCE(a.recipients_frozen, FALSE) = FALSE
+               AND a.audience IN ('supervisors', 'everyone')
+               AND (
+                 a.company IS NULL OR TRIM(a.company) = ''
+                 OR LOWER(TRIM(a.company)) = LOWER(TRIM(COALESCE((
+                   SELECT company FROM supervisors WHERE supervisor_id = $1
+                 ), '')))
+               )
+             )
            )
            AND NOT EXISTS (
              SELECT 1 FROM announcement_reads r

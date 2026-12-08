@@ -1332,12 +1332,29 @@ export function registerExtensionRoutes(
 
       const saved = await pool.query(
         `
-        INSERT INTO announcements (title, message, audience, created_by, recipients, company)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        INSERT INTO announcements (title, message, audience, created_by, recipients, company, recipients_frozen, sent_at)
+        VALUES ($1, $2, $3, $4, $5, $6, TRUE, NOW())
         RETURNING id, title, message, audience, company, recipients, created_at
         `,
         [title, message, audience, (req as AuthedRequest).auth?.id || null, recipients, company]
       );
+      const savedId = saved.rows[0].id;
+      if (students.rows.length > 0) {
+        await pool.query(
+          `INSERT INTO announcement_recipients (announcement_id, recipient_kind, recipient_id)
+           SELECT $1, 'student', id FROM UNNEST($2::text[]) AS id
+           ON CONFLICT (announcement_id, recipient_kind, recipient_id) DO NOTHING`,
+          [savedId, students.rows.map((r) => String(r.student_id))]
+        );
+      }
+      if (supervisors.rows.length > 0) {
+        await pool.query(
+          `INSERT INTO announcement_recipients (announcement_id, recipient_kind, recipient_id)
+           SELECT $1, 'supervisor', id FROM UNNEST($2::text[]) AS id
+           ON CONFLICT (announcement_id, recipient_kind, recipient_id) DO NOTHING`,
+          [savedId, supervisors.rows.map((r) => String(r.supervisor_id))]
+        );
+      }
 
       await quietly("ANNOUNCEMENT DELIVERY ERROR", () =>
         Promise.all([
@@ -1821,18 +1838,30 @@ export function registerExtensionRoutes(
         `
         SELECT a.id, a.title, a.message, a.created_at
         FROM announcements a
-        WHERE a.audience IN ($1, 'everyone')
+        WHERE (a.scheduled_for IS NULL OR a.scheduled_for <= NOW())
           AND (
-            a.company IS NULL OR TRIM(a.company) = ''
-            OR LOWER(TRIM(a.company)) = LOWER(TRIM(COALESCE((
-              SELECT company FROM ${auth.role === "student" ? "students" : "supervisors"}
-              WHERE ${auth.role === "student" ? "student_id" : "supervisor_id"} = $2
-            ), '')))
+            (a.recipients_frozen = TRUE AND EXISTS (
+              SELECT 1 FROM announcement_recipients ar
+              WHERE ar.announcement_id = a.id
+                AND ar.recipient_kind = $3
+                AND ar.recipient_id = $2
+            ))
+            OR (
+              COALESCE(a.recipients_frozen, FALSE) = FALSE
+              AND a.audience IN ($1, 'everyone')
+              AND (
+                a.company IS NULL OR TRIM(a.company) = ''
+                OR LOWER(TRIM(a.company)) = LOWER(TRIM(COALESCE((
+                  SELECT company FROM ${auth.role === "student" ? "students" : "supervisors"}
+                  WHERE ${auth.role === "student" ? "student_id" : "supervisor_id"} = $2
+                ), '')))
+              )
+            )
           )
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT 100
         `,
-        [auth.role === "student" ? "students" : "supervisors", auth.id]
+        [auth.role === "student" ? "students" : "supervisors", auth.id, auth.role]
       );
       // Having the list is having seen what is on it. Recorded once each;
       // a failure to record it never keeps the list from the reader.
