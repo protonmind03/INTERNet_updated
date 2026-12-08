@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-426 routes in 38 files; 78 services in use.
+427 routes in 38 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -30,7 +30,7 @@ flowchart LR
     routes_clearance["routes/clearance.ts<br/>8 routes: /api/coordinator, /api/students"]
     routes_companyChoices["routes/companyChoices.ts<br/>6 routes: /api/coordinator, /api/students"]
     routes_completionDecision["routes/completionDecision.ts<br/>2 routes: /api/coordinator"]
-    routes_console["routes/console.ts<br/>17 routes: /api/coordinator, /api/admin, /api/privacy"]
+    routes_console["routes/console.ts<br/>18 routes: /api/coordinator, /api/admin, /api/privacy"]
     routes_deliverables["routes/deliverables.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_departments["routes/departments.ts<br/>5 routes: /api/coordinator"]
     routes_director["routes/director.ts<br/>4 routes: /api/director"]
@@ -548,7 +548,7 @@ flowchart LR
 | `routes/clearance.ts` | 8 | `/api/coordinator`, `/api/students` |
 | `routes/companyChoices.ts` | 6 | `/api/coordinator`, `/api/students` |
 | `routes/completionDecision.ts` | 2 | `/api/coordinator` |
-| `routes/console.ts` | 17 | `/api/coordinator`, `/api/admin`, `/api/privacy`, `/api/problem-reports` |
+| `routes/console.ts` | 18 | `/api/coordinator`, `/api/admin`, `/api/privacy`, `/api/problem-reports` |
 | `routes/deliverables.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/departments.ts` | 5 | `/api/coordinator` |
 | `routes/director.ts` | 4 | `/api/director` |

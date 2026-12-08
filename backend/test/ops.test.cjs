@@ -1095,3 +1095,78 @@ test("Task 8 (Review Focus 5): dry run writes nothing, idempotency replays, comm
     await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [lnCoordId]).catch(() => undefined);
   }
 });
+
+// ---------------------------------------------------------------- Task 9: weekly backup restore test (migration 109)
+
+test("Task 9: restore test passes on a fresh backup and records its duration; a truncated dump fails and alerts", async () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const { runBackupRestoreTest, buildTableManifest, findPgBin } = require("../src/ops/restoreTest.ts");
+
+  await pool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
+     VALUES ('D9-ALERT-ADM', 'd9-alert@ops.test', 'x', 'DR Alert Admin', TRUE, FALSE)
+     ON CONFLICT (admin_id) DO UPDATE SET is_active = TRUE`
+  );
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "d9-restore-"));
+  const dumpFile = path.join(tmpDir, "fresh.dump");
+  const truncatedFile = path.join(tmpDir, "truncated.dump");
+  const pgDump = findPgBin("pg_dump");
+
+  try {
+    // Capture manifest of the 20 largest tables before dumping.
+    const manifest = await buildTableManifest(pool, 20);
+    assert.ok(manifest.length > 0, "manifest has tables");
+
+    const dumped = spawnSync(pgDump, ["-Fc", "-f", dumpFile, ownUrl.toString()], { encoding: "utf8" });
+    assert.equal(dumped.status, 0, dumped.stderr);
+
+    const alerts = [];
+    const alertMailer = async (msg) => {
+      alerts.push(msg);
+    };
+
+    // 1. Fresh backup passes and records kind='restore_test' + duration_ms in backup_runs.
+    const okRes = await runBackupRestoreTest(pool, {
+      dumpPath: dumpFile,
+      manifest,
+      databaseUrl: ownUrl.toString(),
+      scratchDbName: `internet_restore_test_${process.pid}`,
+      alertMailer,
+    });
+    assert.equal(okRes.ok, true, JSON.stringify(okRes));
+    assert.ok(typeof okRes.durationMs === "number" && okRes.durationMs >= 0);
+    assert.deepEqual(okRes.mismatches, []);
+    assert.equal(alerts.length, 0, "no alert on passing restore test");
+
+    const okRow = (await pool.query(`SELECT kind, status, duration_ms, mismatches FROM backup_runs WHERE id = $1`, [okRes.id])).rows[0];
+    assert.equal(okRow.kind, "restore_test");
+    assert.equal(okRow.status, "ok");
+    assert.ok(okRow.duration_ms >= 0);
+
+    // 2. Truncated dump fails the test, records status='failed', and sends alert email.
+    const raw = fs.readFileSync(dumpFile);
+    fs.writeFileSync(truncatedFile, raw.subarray(0, Math.min(256, Math.floor(raw.length / 4))));
+
+    const failRes = await runBackupRestoreTest(pool, {
+      dumpPath: truncatedFile,
+      manifest,
+      databaseUrl: ownUrl.toString(),
+      scratchDbName: `internet_restore_test_${process.pid}`,
+      alertMailer,
+    });
+    assert.equal(failRes.ok, false, "truncated dump must fail");
+    assert.ok(alerts.some((m) => m.to === "d9-alert@ops.test"), "admin alerted on failed restore test");
+
+    const failRow = (await pool.query(`SELECT kind, status FROM backup_runs WHERE id = $1`, [failRes.id])).rows[0];
+    assert.equal(failRow.kind, "restore_test");
+    assert.equal(failRow.status, "failed");
+
+    // Admin endpoint POST /api/admin/backups/restore-test requires admin (403 for coordinator).
+    const asCoord = await apiWrite("POST", "/api/admin/backups/restore-test", {}, coordinatorToken);
+    assert.equal(asCoord.status, 403);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

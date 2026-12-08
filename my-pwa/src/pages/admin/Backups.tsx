@@ -14,7 +14,7 @@ import { adminRequest } from "./request";
 
 type Run = {
   id: number;
-  kind: "database" | "uploads" | "restore_drill";
+  kind: "database" | "uploads" | "restore_drill" | "restore_test";
   status: "running" | "ok" | "failed";
   started_at: string;
   finished_at: string | null;
@@ -28,7 +28,12 @@ type Backups = {
   photo_purges: Purge[];
 };
 
-const KIND: Record<Run["kind"], string> = { database: "Database", uploads: "Uploaded files", restore_drill: "Restore drill" };
+const KIND: Record<Run["kind"], string> = {
+  database: "Database",
+  uploads: "Uploaded files",
+  restore_drill: "Restore drill",
+  restore_test: "Restore test",
+};
 
 function runState(run: Run): { label: string; tone: "good" | "bad" | "info" } {
   if (run.status === "ok") return { label: "OK", tone: "good" };
@@ -42,6 +47,8 @@ export default function AdminBackups() {
   const [reload, setReload] = useState(0);
   const [asking, setAsking] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [askingRestore, setAskingRestore] = useState(false);
+  const [startingRestore, setStartingRestore] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,15 +77,34 @@ export default function AdminBackups() {
     }
   };
 
+  const startRestoreTest = async () => {
+    setStartingRestore(true);
+    try {
+      const done = await adminRequest<{ message: string }>("/api/admin/backups/restore-test", { method: "POST" });
+      toast.success(done.message);
+      setAskingRestore(false);
+      setReload((value) => value + 1);
+    } catch (startError) {
+      toast.error(errorText(startError, "The restore test could not start."));
+    } finally {
+      setStartingRestore(false);
+    }
+  };
+
   return (
     <AdminLayout
       title="Backups"
       actions={
-        data?.status.uploads.needed ? (
-          <Button variant="secondary" icon="upload" onClick={() => setAsking(true)}>
-            Back up uploaded files now
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" icon="activity" onClick={() => setAskingRestore(true)}>
+            Run restore test
           </Button>
-        ) : undefined
+          {data?.status.uploads.needed && (
+            <Button variant="secondary" icon="upload" onClick={() => setAsking(true)}>
+              Back up uploaded files now
+            </Button>
+          )}
+        </div>
       }
     >
       <div className="max-w-4xl space-y-4">
@@ -151,6 +177,15 @@ export default function AdminBackups() {
         busy={starting}
         onConfirm={() => void startPack()}
         onCancel={() => setAsking(false)}
+      />
+      <ConfirmDialog
+        open={askingRestore}
+        title="Run backup restore test now?"
+        message="Downloads the latest encrypted database backup, decrypts it, restores it into a temporary scratch database, checks row counts of the 20 largest tables, and drops the scratch database."
+        confirmLabel="Run restore test"
+        busy={startingRestore}
+        onConfirm={() => void startRestoreTest()}
+        onCancel={() => setAskingRestore(false)}
       />
     </AdminLayout>
   );

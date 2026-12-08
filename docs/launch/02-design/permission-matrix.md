@@ -225,3 +225,4 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/imports` | account.create |  |
 | `POST /api/imports/:id/commit` | account.create |  |
 | `POST /api/imports/:id/undo` | account.create |  |
+| `POST /api/admin/backups/restore-test` | audit.read |  |

@@ -9,6 +9,8 @@ import { emailRoute, sendEmail } from "../services/mailer";
 import { EmailLimitError } from "../services/emailBudget";
 import { checkFileStore, fileStoreKind } from "../services/privateFileStore";
 import { recentProblems } from "../services/problems";
+import { enqueue, queueStarted } from "../jobs/queue";
+import { runBackupRestoreTest } from "../ops/restoreTest";
 import {
   listGroupedErrors,
   listUserProblemReports,
@@ -127,6 +129,29 @@ export function registerConsoleRoutes(app: express.Express, deps: Dependencies):
   };
   app.post("/api/coordinator/backups/restore-drill", requireCoordinatorUntilAdmin, recordDrill);
   app.post("/api/admin/backups/restore-drill", requireAdmin, recordDrill);
+
+  // Plan D Task 9: trigger an automated restore test on demand (also runs weekly Sunday 03:00 Manila).
+  app.post("/api/admin/backups/restore-test", requireAdmin, async (req, res) => {
+    try {
+      const auth = (req as express.Request & { auth?: { id: string } }).auth!;
+      if (queueStarted()) {
+        await enqueue("backups.restore_test", { recordedBy: String(auth.id) }, { singletonKey: "manual" });
+        return res.status(202).json({
+          queued: true,
+          message: "Restore test started in the background. Refresh in a minute to see the result.",
+        });
+      }
+      const result = await runBackupRestoreTest(pool, { recordedBy: String(auth.id) });
+      return res.status(result.ok ? 200 : 500).json({
+        queued: false,
+        result,
+        message: result.ok ? result.detail : `Restore test failed: ${result.detail}`,
+      });
+    } catch (error) {
+      console.error("TRIGGER RESTORE TEST ERROR:", error);
+      return res.status(500).json({ message: "Could not start the restore test." });
+    }
+  });
 
   // How much of their room for uploads a student has used (services/uploadQuota.ts).
   app.get("/api/coordinator/students/:studentId/upload-usage", requireCoordinator, async (req, res) => {

@@ -61,6 +61,7 @@ import { confirmMfa, enrolMfa, hasMfaEnabled, isAdminIpAllowed, mfaStatus, verif
 import { activeImpersonation, auditImpersonationRequest, endImpersonation, startImpersonation, type ViewAsTargetKind } from "./ops/impersonation";
 import { clearOtpIssued, isOtpForced } from "./ops/otp";
 import { commitImportBatch } from "./ops/imports";
+import { runBackupRestoreTest } from "./ops/restoreTest";
 import { checkReadiness, recordServerError } from "./ops/problems";
 import { registerImportRoutes } from "./routes/imports";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
@@ -11369,6 +11370,15 @@ registerWorker<{ batchId: string }>(
     await commitImportBatch(pool, String(batchId));
   },
   { policy: "short", retryLimit: 1, retryDelay: 10, retryBackoff: false, pollingIntervalSeconds: 1 }
+);
+
+// Plan D Task 9: weekly backup restore test (Sunday 03:00 Asia/Manila = Saturday 19:00 UTC).
+registerWorker<{ recordedBy?: string }>(
+  "backups.restore_test",
+  async (data) => {
+    await runBackupRestoreTest(pool, { recordedBy: data?.recordedBy ?? "system" });
+  },
+  { policy: "short", retryLimit: 1, retryDelay: 60, retryBackoff: false, cron: "0 19 * * 6" }
 );
 
 registerExtensionRoutes(app, {
