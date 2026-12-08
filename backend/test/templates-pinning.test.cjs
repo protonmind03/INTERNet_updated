@@ -28,8 +28,17 @@ const adminUrl = new URL(process.env.DATABASE_PUBLIC_URL);
 adminUrl.pathname = "/postgres";
 const ownUrl = new URL(process.env.DATABASE_PUBLIC_URL);
 ownUrl.pathname = `/${OWN_DB}`;
-const PORT = 5900 + (process.pid % 90);
-const base = `http://127.0.0.1:${PORT}`;
+let PORT = 0;
+let base = "";
+/** A free port from the system: one worked out from the pid could be another test file's server's, run at the same time. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = require("node:net").createServer().once("error", reject).listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
 const PASSWORD = "Made-Up-Trainee-7!";
 
 async function onAdmin(text) {
@@ -70,15 +79,21 @@ before(async () => {
     `INSERT INTO students (student_id, email, password, name, campus_id, must_change_password) VALUES ('T7-STU-1', 't7-stu@x.test', $1, 'Made Up Trainee Seven', $2, FALSE)`,
     [await bcrypt.hash(PASSWORD, 4), campus]
   );
+  PORT = await freePort();
+  base = `http://127.0.0.1:${PORT}`;
   server = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backendDir, "src", "server.ts")], {
     cwd: backendDir,
     env: { ...process.env, DATABASE_PUBLIC_URL: ownUrl.toString(), PORT: String(PORT), API_BASE_URL: base },
     stdio: "ignore",
   });
-  for (let i = 0; i < 90; i += 1) {
-    if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) break;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+  let up = false;
+  for (let i = 0; i < 90 && !up; i += 1) {
+    // A server that exited (its port taken, a crash) fails here, not later with a hang.
+    assert.ok(server.exitCode === null && server.signalCode === null, `the API exited before it was ready (code ${server.exitCode})`);
+    up = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(5_000) }).then((r) => r.ok, () => false);
+    if (!up) await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  assert.ok(up && server.exitCode === null, "the API did not start in 90 s");
   const login = await call("POST", "/api/login/student", { email: "t7-stu@x.test", password: PASSWORD }, null);
   assert.equal(login.status, 200, JSON.stringify(login.body));
   token = login.body.token;

@@ -572,7 +572,14 @@ async function privateApi() {
   const backend = path.join(__dirname, "..");
   const migrated = spawnSync("npm run -s db:migrate", { cwd: backend, env: { ...process.env, DATABASE_PUBLIC_URL: url.toString() }, shell: true, encoding: "utf8" });
   assert.equal(migrated.status, 0, migrated.stderr);
-  const port = 5600 + (process.pid % 300);
+  // A free port from the system: one worked out from the pid could be another test file's
+  // server's (node --test runs files at once), and this file would then talk to that one.
+  const port = await new Promise((resolve, reject) => {
+    const probe = require("node:net").createServer().once("error", reject).listen(0, "127.0.0.1", () => {
+      const { port: free } = probe.address();
+      probe.close(() => resolve(free));
+    });
+  });
   const uploads = fs.mkdtempSync(path.join(os.tmpdir(), "guards-"));
   const server = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backend, "src", "server.ts")], {
     cwd: backend,
@@ -580,10 +587,13 @@ async function privateApi() {
     stdio: "ignore",
   });
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 90; i += 1) {
-    if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) break;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+  let up = false;
+  for (let i = 0; i < 90 && !up; i += 1) {
+    assert.ok(server.exitCode === null && server.signalCode === null, `the API exited before it was ready (code ${server.exitCode})`);
+    up = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(5_000) }).then((r) => r.ok, () => false);
+    if (!up) await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  assert.ok(up && server.exitCode === null, "the API did not start in 90 s");
   const db = new Pool({ connectionString: url.toString() });
   return {
     base,

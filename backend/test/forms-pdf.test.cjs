@@ -34,8 +34,11 @@ const adminUrl = new URL(process.env.DATABASE_PUBLIC_URL);
 adminUrl.pathname = "/postgres";
 const ownUrl = new URL(process.env.DATABASE_PUBLIC_URL);
 ownUrl.pathname = `/${OWN_DB}`;
-const PORT = 5800 + (process.pid % 90);
-const base = `http://127.0.0.1:${PORT}`;
+// The API's port is a free one the system hands out, at each start: a port worked out from
+// the pid could be the one another test file's server holds (node --test runs files at once),
+// and then this file would talk to that server while its own had died.
+let PORT = 0;
+let base = "";
 const PASSWORD = "Made-Up-Trainee-8!";
 const NAME = "Made Up Trainee Eight";
 const GOTENBERG = process.env.GOTENBERG_URL || "";
@@ -66,29 +69,75 @@ let server = null;
 const tokens = {};
 let v1;
 
-/** Starts the real server on this file's database with `env` added; stops the one before. */
-async function startServer(env) {
-  await stopServer();
-  server = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backendDir, "src", "server.ts")], {
-    cwd: backendDir,
-    env: { ...process.env, GOTENBERG_URL: "", ...env, DATABASE_PUBLIC_URL: ownUrl.toString(), PORT: String(PORT), API_BASE_URL: base },
-    stdio: "ignore",
-  });
-  for (let i = 0; i < 90; i += 1) {
-    if (await fetch(`${base}/api/health/ready`).then((r) => r.ok, () => false)) return;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-  throw new Error("the API did not start");
+/** No request to this file's API may hang the file: each gives up after this long. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** The last lines the spawned server wrote, said when it stops or dies unasked. */
+function serverTail(child) {
+  return child.output.join("").split(/\r?\n/).slice(-30).join("\n");
 }
 
+/**
+ * Starts the real server on this file's database with `env` added; stops the one before.
+ * A server that exits before it is ready fails at once with its own last lines.
+ */
+async function startServer(env) {
+  await stopServer();
+  PORT = await closedPort();
+  base = `http://127.0.0.1:${PORT}`;
+  const child = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backendDir, "src", "server.ts")], {
+    cwd: backendDir,
+    env: { ...process.env, GOTENBERG_URL: "", ...env, DATABASE_PUBLIC_URL: ownUrl.toString(), PORT: String(PORT), API_BASE_URL: base },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.output = [];
+  const keep = (chunk) => {
+    child.output.push(String(chunk));
+    if (child.output.length > 200) child.output.splice(0, child.output.length - 200);
+  };
+  child.stdout.on("data", keep);
+  child.stderr.on("data", keep);
+  child.exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+  server = child;
+  for (let i = 0; i < 90; i += 1) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      server = null;
+      throw new Error(`the API exited before it was ready (code ${child.exitCode}, signal ${child.signalCode}):\n${serverTail(child)}`);
+    }
+    const ready = await fetch(`${base}/api/health/ready`, { signal: AbortSignal.timeout(5_000) }).then((r) => r.ok, () => false);
+    // Ready, and the answer came from this server: it is still running.
+    if (ready && child.exitCode === null && child.signalCode === null) return;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  await stopServer();
+  throw new Error(`the API did not start in 90 s:\n${serverTail(child)}`);
+}
+
+/**
+ * Stops this file's server. Never waits for an 'exit' that already happened (a server that
+ * died on its own), and a server that ignores SIGTERM for 10 s is killed outright.
+ */
 async function stopServer() {
-  if (!server) return;
-  const done = new Promise((resolve) => server.once("exit", resolve));
-  server.kill();
-  await done;
+  const child = server;
+  if (!child) return;
   server = null;
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill();
+    const stopped = await Promise.race([child.exited.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), 10_000).unref())]);
+    if (!stopped) {
+      child.kill("SIGKILL");
+      await Promise.race([child.exited, new Promise((resolve) => setTimeout(resolve, 5_000).unref())]);
+    }
+  }
   // Its port is free again before the next one starts.
   await new Promise((resolve) => setTimeout(resolve, 300));
+}
+
+/** Fails the test at once when this file's server died while the test used it. */
+function assertServerAlive() {
+  if (server && (server.exitCode !== null || server.signalCode !== null)) {
+    assert.fail(`the API exited during the test (code ${server.exitCode}, signal ${server.signalCode}):\n${serverTail(server)}`);
+  }
 }
 
 async function signIn(role, email) {
@@ -128,11 +177,19 @@ after(async () => {
 });
 
 async function call(method, route, body, as) {
-  const response = await fetch(`${base}${route}`, {
-    method,
-    headers: { ...(as ? { Authorization: `Bearer ${as}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  assertServerAlive();
+  let response;
+  try {
+    response = await fetch(`${base}${route}`, {
+      method,
+      headers: { ...(as ? { Authorization: `Bearer ${as}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    assertServerAlive();
+    throw error;
+  }
   const type = response.headers.get("content-type") || "";
   if (type.includes("application/pdf")) return { status: response.status, type, bytes: new Uint8Array(await response.arrayBuffer()) };
   const text = await response.text();
@@ -164,13 +221,19 @@ async function pollRender(id, as, until, seconds = 60) {
 /** The PDF's pages and its text (pdfjs-dist, a dev dependency). */
 async function pdfText(bytes) {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await pdfjs.getDocument({ data: bytes, useSystemFonts: false, isEvalSupported: false }).promise;
-  let text = "";
-  for (let n = 1; n <= doc.numPages; n += 1) {
-    const content = await (await doc.getPage(n)).getTextContent();
-    text += `${content.items.map((item) => item.str).join(" ")}\n`;
+  const task = pdfjs.getDocument({ data: bytes, useSystemFonts: false, isEvalSupported: false });
+  const doc = await task.promise;
+  try {
+    let text = "";
+    for (let n = 1; n <= doc.numPages; n += 1) {
+      const content = await (await doc.getPage(n)).getTextContent();
+      text += `${content.items.map((item) => item.str).join(" ")}\n`;
+    }
+    return { pages: doc.numPages, text };
+  } finally {
+    // Its fake worker and streams let go, so the file can end.
+    await task.destroy();
   }
-  return { pages: doc.numPages, text };
 }
 
 // ---------------------------------------------------------------- in-process
