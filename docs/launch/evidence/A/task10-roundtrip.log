@@ -1,0 +1,19 @@
+== migrate to latest (fresh database, TZ=UTC)
+migrate 1 ok
+latest migration: 102_seed_official_forms.sql
+seeded versions: 24 (files, sha256 and field_schema are filled by the seeder at API start-up, not by migrate)
+== db:rollback -- --to 099
+rollback to 099 ok
+Rolling back 102_seed_official_forms.sql...
+Rolled back 102_seed_official_forms.sql.
+Rolling back 101_template_version_links.sql...
+Rolled back 101_template_version_links.sql.
+Rolling back 100_form_templates.sql...
+Rolled back 100_form_templates.sql.
+after rollback: form_templates=f form_template_versions=f form_renders=f form_outputs=f pinnable_fn=f journals.template_version_id=0 template settings=0
+schema lines: latest 8659, at 099 7613
+== migrate again
+migrate 2 ok
+schemas identical (8659 lines)
+seeded rows identical (24 versions)
+pin triggers: 8

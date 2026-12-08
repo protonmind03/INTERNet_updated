@@ -1,0 +1,55 @@
+api up
+built
+site up
+
+Running 5 tests using 1 worker
+
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+DRILL | setup: a version of FM-AA-INT-15 in force, backed up; an administrator and a Director made | 3886 ms | v1.0 in force (Rev. 1)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DRILL | upload refused: .docm content type | 804 ms | refused on "A Word .docx file"
+DRILL | upload refused: macro project (word/vbaProject.bin) | 777 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: embedded OLE object | 779 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: ActiveX control | 774 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: external image link (TargetMode=External) | 775 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: attachedTemplate at http:// | 743 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: attachedTemplate on a UNC share | 771 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: w:altChunk | 759 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: customXml with a script | 669 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: DOCTYPE / ENTITY (entity expansion) | 735 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: SVG picture with <script> | 743 ms | refused on "No macros, embedded objects or links to outside files"
+DRILL | upload refused: 11 MB file | 1805 ms | refused on "Within the size limits (10 MB, no hidden bulk)"
+DRILL | upload refused: 501 zip entries | 678 ms | refused on "Within the size limits (10 MB, no hidden bulk)"
+DRILL | upload refused: zip bomb (ratio about 200) | 717 ms | refused on "Within the size limits (10 MB, no hidden bulk)"
+DRILL | upload refused: entry ../evil.xml | 711 ms | refused on "Within the size limits (10 MB, no hidden bulk)"
+DRILL | upload refused: hidden zip record | 709 ms | refused on "A Word .docx file"
+DRILL | upload refused: PNG renamed .docx | 720 ms | refused on "A Word .docx file"
+DRILL | upload refused: clean file named .docm | 735 ms | refused on "A Word .docx file"
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  ok 1 [journeys] › tests\templates-drill.spec.ts:150:5 › drill 1: every harmful sample is refused at upload, on the check it fails, and nothing is stored (21.6s)
+DRILL | upload a clean version and send it for approval (admin) | 1308 ms | v1.1 waiting for approval
+  ok 2 [journeys] › tests\templates-drill.spec.ts:182:5 › drill 2: a clean version is uploaded and sent for approval (3.7s)
+DRILL | publish with the typed text (Director) | 1289 ms | v1.1 in force, v1.0 archived
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  ok 3 [journeys] › tests\templates-drill.spec.ts:209:5 › drill 2b: the Director publishes it with the typed text (5.6s)
+DRILL | roll back to v1.0 (Director) | 1062 ms | v1.0 in force again, v1.1 archived
+◇ injected env (0) from .env
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  ok 4 [journeys] › tests\templates-drill.spec.ts:240:5 › drill 3: the Director rolls back to the version in force before (5.8s)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DRILL | the retention time passes for v1.1 (backup check job, then due yesterday) | 2493 ms | due 2026-12-07
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DRILL | purge dry run on Form backups (admin) | 895 ms | lists FM-AA-INT-15 v1.1 under "Would be removed"; nothing changed
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DRILL | purge (the nightly job, once) | 1835 ms | 1 purged, 0 skipped
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+DRILL | restore v1.1 from the backup as a draft (admin) | 1862 ms | draft v1.2
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 5 [journeys] › tests\templates-drill.spec.ts:270:5 › drill 4-6: purge dry run, purge, and restore from the backup (15.7s)
+
+  5 passed (58.5s)

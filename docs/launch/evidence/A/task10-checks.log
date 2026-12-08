@@ -1,0 +1,30 @@
+== Tue Dec  8 07:02:23 UTC 2026
+== backend npm run lint
+Every date the backend formats names its time zone.
+exit=0
+== backend npm run check:route-tests
+All 405 routes are named by a test.
+exit=0
+== backend npm run check:scope
+All 405 routes are in the permission map and scoped (287 allowlisted).
+exit=0
+== backend npm run docs:architecture -- --check
+docs/ARCHITECTURE.md matches the code.
+exit=0
+== backend npm run docs:permissions -- --check
+docs/launch/02-design/permission-matrix.md matches permissions.ts.
+exit=0
+== backend tsc --noEmit
+error TS5081: Cannot find a tsconfig.json file at the current directory: C:/Users/M S I/Downloads/INTERNet_CC106_updated/INTERNet-updated/INTERNet/backend/tsconfig.json.
+exit=1
+== my-pwa tsc -b
+exit=0
+== my-pwa eslint .
+exit=0
+== my-pwa vite build (VITE_API_URL=http://127.0.0.1:5055)
+  - plugin vite:build-html transform (5 calls)
+  - plugin @tailwindcss/vite:generate:build transform (8 calls)
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m
+exit=0
+(backend has no tsconfig.json; CI type-checks only my-pwa, so 'tsc --noEmit' does not apply to backend)
