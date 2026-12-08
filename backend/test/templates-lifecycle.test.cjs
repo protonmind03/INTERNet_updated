@@ -1099,3 +1099,35 @@ test("the API server schedules templates.publish_due every minute", async () => 
     await client.end();
   }
 });
+
+// ---------------------------------------------------------------- Task 9: what the screens read
+
+test("the versions list tells the admin and the Director whether a Director is active (the fallback), never a coordinator (Task 9)", async () => {
+  const code = await publishedTemplate();
+  await setDirector(true);
+  const withDirector = await call(ADMIN_1, "GET", `/api/templates/${code}/versions`);
+  assert.equal(withDirector.status, 200, JSON.stringify(withDirector.body));
+  assert.equal(withDirector.body.director_active, true);
+  assert.equal((await call(DIRECTOR, "GET", `/api/templates/${code}/versions`)).body.director_active, true);
+  await setDirector(false);
+  assert.equal((await call(ADMIN_1, "GET", `/api/templates/${code}/versions`)).body.director_active, false);
+  const coordinator = await call(COORDINATOR, "GET", `/api/templates/${code}/versions`);
+  assert.equal(coordinator.status, 200);
+  assert.equal("director_active" in coordinator.body, false);
+});
+
+test("the library gives the admin and the Director how many faculty were told and how many have read the version in force (Task 9)", async () => {
+  const code = await publishedTemplate();
+  const rowOf = async (as) => (await call(as, "GET", "/api/templates")).body.templates.find((t) => t.code === code);
+  const before = await rowOf(ADMIN_1);
+  const counted = await call(ADMIN_1, "GET", `/api/templates/${code}/versions/1.0/acknowledgements`);
+  assert.equal(counted.status, 200);
+  assert.ok(counted.body.told >= 1, "the coordinator was to be told");
+  assert.equal(before.told, counted.body.told);
+  assert.equal(before.acknowledged, 0);
+  assert.equal((await call(COORDINATOR, "POST", `/api/templates/${code}/versions/1.0/acknowledge`)).status, 201);
+  assert.equal((await rowOf(DIRECTOR)).acknowledged, 1);
+  const coordinatorRow = await rowOf(COORDINATOR);
+  assert.equal("told" in coordinatorRow, false, "faculty see no counts");
+  assert.equal("acknowledged" in coordinatorRow, false);
+});

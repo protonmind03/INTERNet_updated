@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-404 routes in 37 files; 78 services in use.
+405 routes in 37 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -55,7 +55,7 @@ flowchart LR
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
     routes_supervisorDesk["routes/supervisorDesk.ts<br/>13 routes: /api/supervisor, /api/tasks, /api/student-notes"]
     routes_supervisorProfile["routes/supervisorProfile.ts<br/>2 routes: /api/coordinator, /api/supervisors"]
-    routes_templates["routes/templates.ts<br/>25 routes: /api/templates, /api/forms"]
+    routes_templates["routes/templates.ts<br/>26 routes: /api/templates, /api/forms"]
     routes_timeRecord["routes/timeRecord.ts<br/>5 routes: /api/student, /api/students, /api/time-record"]
     routes_traineeRecord["routes/traineeRecord.ts<br/>12 routes: /api/students"]
   end
@@ -570,7 +570,7 @@ flowchart LR
 | `routes/semesters.ts` | 4 | `/api/coordinator` |
 | `routes/supervisorDesk.ts` | 13 | `/api/supervisor`, `/api/tasks`, `/api/student-notes`, `/api/coordinator` |
 | `routes/supervisorProfile.ts` | 2 | `/api/coordinator`, `/api/supervisors` |
-| `routes/templates.ts` | 25 | `/api/templates`, `/api/forms` |
+| `routes/templates.ts` | 26 | `/api/templates`, `/api/forms` |
 | `routes/timeRecord.ts` | 5 | `/api/student`, `/api/students`, `/api/time-record` |
 | `routes/traineeRecord.ts` | 12 | `/api/students` |
 

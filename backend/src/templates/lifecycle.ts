@@ -1227,7 +1227,7 @@ async function tellScheduleFailed(db: Pick<Db, "query">, tell: Tell, row: Versio
 // visibleCampuses and sees moved to audience.ts (Task 6), which the notices share.
 export { visibleCampuses };
 
-/** Every template the actor's campus covers, with its version in force; admin and Director also see what waits. */
+/** Every template the actor's campus covers, with its version in force; admin and Director also see what waits, and how many faculty have read it. */
 export async function listTemplates(ctx: Ctx) {
   const db = ctx.db as unknown as Tx;
   const campuses = await visibleCampuses(db, ctx.actor, ctx.scope);
@@ -1241,6 +1241,8 @@ export async function listTemplates(ctx: Ctx) {
       published: Record<string, unknown> | null;
       drafts: number;
       pending: number;
+      told: number;
+      acknowledged: number;
     }>(
       `SELECT t.code, t.title, t.audience, t.campus_id,
               (SELECT json_build_object('id', v.id, 'version', v.version, 'psu_revision', v.psu_revision,
@@ -1248,14 +1250,22 @@ export async function listTemplates(ctx: Ctx) {
                         'sha256', v.sha256, 'size_bytes', v.size_bytes)
                  FROM form_template_versions v WHERE v.template_id = t.id AND v.status = 'published') AS published,
               (SELECT COUNT(*)::int FROM form_template_versions v WHERE v.template_id = t.id AND v.status = 'draft') AS drafts,
-              (SELECT COUNT(*)::int FROM form_template_versions v WHERE v.template_id = t.id AND v.status = 'pending_approval') AS pending
+              (SELECT COUNT(*)::int FROM form_template_versions v WHERE v.template_id = t.id AND v.status = 'pending_approval') AS pending,
+              -- Task 9: of the faculty told about the version in force (for this time in force), how many
+              -- have read it; the same rule as notify.ts acknowledgements().
+              (SELECT COUNT(DISTINCT TRIM(n.account_id))::int FROM template_notices n
+                 JOIN form_template_versions v ON v.id = n.version_id AND v.status = 'published' AND n.published_at = v.published_at
+                WHERE v.template_id = t.id AND n.account_kind = 'faculty' AND n.stage = 'published') AS told,
+              (SELECT COUNT(DISTINCT TRIM(a.account_id))::int FROM template_acknowledgements a
+                 JOIN form_template_versions v ON v.id = a.version_id AND v.status = 'published'
+                WHERE v.template_id = t.id AND a.account_kind = 'faculty' AND a.acknowledged_at >= v.published_at) AS acknowledged
        FROM form_templates t
        WHERE t.campus_id IS NULL OR $1::boolean OR t.campus_id = ANY($2::int[])
        ORDER BY t.code`,
       [campuses === "all", campuses === "all" ? [] : campuses]
     )
   ).rows;
-  return rows.map(({ drafts, pending, ...row }) => (staff ? { ...row, drafts, pending } : row));
+  return rows.map(({ drafts, pending, told, acknowledged, ...row }) => (staff ? { ...row, drafts, pending, told, acknowledged } : row));
 }
 
 /** A template's versions: everything for the admin and the Director; what has been in force for a coordinator. */
@@ -1287,6 +1297,8 @@ export async function listVersions(ctx: Ctx, code: string) {
   return {
     template: { code: template.code, title: template.title, campus_id: template.campus_id },
     versions: rows.map((row) => ({ ...versionView(row), schedule: scheduleState(row, lastFailure.get(row.id) ?? null) })),
+    // Task 9: the screens offer the administrator's fallback approval only while no Director is active (D-03).
+    director_active: await activeDirectorExists(db),
   };
 }
 

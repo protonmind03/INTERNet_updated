@@ -814,3 +814,30 @@ test("the purge and backup-verify jobs are known, and the API server schedules t
     await client.end();
   }
 });
+
+// ---------------------------------------------------------------- Task 9: the purge dry run on the screen (carried T5)
+
+test("purge preview: the admin sees what the next purge would remove and what it would keep, and nothing changes (Task 9)", async () => {
+  const goes = await archivedTemplate();
+  await makeDue(goes.row);
+  const stays = await archivedTemplate({ backup: false });
+  await makeDue(stays.row);
+  const audits = (await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log`)).rows[0].n;
+  const answer = await call(ADMIN, "GET", "/api/templates/purge-preview");
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.equal(answer.body.backup_configured, true);
+  const removed = answer.body.would_remove.find((v) => v.code === goes.code);
+  assert.ok(removed, "listed as what would go");
+  assert.equal(removed.version, "1.0");
+  assert.ok(removed.purge_after, "with its deletion date");
+  const kept = answer.body.kept.find((v) => v.code === stays.code);
+  assert.ok(kept, "the one with no backup is kept");
+  assert.equal(kept.reason, "no_backup");
+  assert.equal(answer.body.would_remove.some((v) => v.code === stays.code), false);
+  assert.equal((await versionRow(goes.code, "1.0")).status, "archived", "a dry run changes nothing");
+  assert.ok(fs.existsSync(primaryPath(goes.row)));
+  assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log`)).rows[0].n, audits);
+  assert.equal((await call(DIRECTOR, "GET", "/api/templates/purge-preview")).status, 403);
+  assert.equal((await call(COORDINATOR, "GET", "/api/templates/purge-preview")).status, 403);
+  assert.deepEqual(permissionFor("GET /api/templates/purge-preview", "admin"), { resource: "template", action: "update" });
+});

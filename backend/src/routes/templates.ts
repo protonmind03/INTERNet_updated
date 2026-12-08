@@ -26,7 +26,7 @@ import { acknowledge, acknowledgements, myNotices } from "../templates/notify";
 import { RENDER_RATE_PER_MINUTE, renderFile, renderView, requestRender } from "../templates/pdf";
 import { logOutput, publishedVersion } from "../templates/pinning";
 import { tryEnqueue } from "../jobs/queue";
-import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSettings, templateSettings } from "../templates/retention";
+import { purgePreview, restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSettings, templateSettings } from "../templates/retention";
 
 /*
 |--------------------------------------------------------------------------
@@ -47,6 +47,7 @@ import { restoreFromBackup, searchBackups, setDefaultRetention, setTemplateSetti
 |   GET  /api/templates/:code/versions/:v/file       the .docx                                scope and status checked
 |   POST /api/templates/:code/versions/:v/restore    from its backup: {as: draft|archived, reason}   admin
 |   GET  /api/templates/backups?code=&version=       the backup manifest                      admin
+|   GET  /api/templates/purge-preview                what the next purge would remove or keep (dry run)   admin
 |   GET  /api/templates/settings                     retention, legal holds, backup store set? admin
 |   PUT  /api/templates/settings                     {retention_days, reason?}                admin
 |   PUT  /api/templates/:code/settings               {retention_days?, legal_hold?, reason?}  admin
@@ -154,6 +155,14 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   app.get("/api/templates/backups", requireRole(["admin"]), async (req, res, next) => {
     try {
       return res.json({ backups: await searchBackups(contextOf(pool, req), { code: req.query.code, version: req.query.version }) });
+    } catch (error) {
+      return answerError(res, next, error);
+    }
+  });
+
+  app.get("/api/templates/purge-preview", requireRole(["admin"]), async (req, res, next) => {
+    try {
+      return res.json(await purgePreview(contextOf(pool, req)));
     } catch (error) {
       return answerError(res, next, error);
     }

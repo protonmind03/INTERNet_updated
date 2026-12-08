@@ -37,7 +37,8 @@ import {
 | its row, its source_key (ledger M3) and its backup.
 |
 |   purgeDue        the job templates.purge (daily 02:30 Manila); dryRun lists
-|                   what would go and changes nothing
+|                   what would go and changes nothing (purgePreview: the
+|                   admin's screen, GET /api/templates/purge-preview)
 |   verifyBackups   the job templates.backup_verify (daily 03:00 Manila): backs up
 |                   what has no copy yet (a seeded file, an upload made while the
 |                   store was down) and checks every copy, purged versions' too.
@@ -419,6 +420,32 @@ export async function restoreFromBackup(ctx: Ctx, versionId: number, as: unknown
     });
     return versionById(client, row.id);
   });
+}
+
+// ---------------------------------------------------------------- the next purge, as a dry run (Task 9)
+
+/**
+ * What the next purge would remove and what it would keep (with why), for the IT
+ * Administrator's screen: purgeDue's dry run, which writes nothing.
+ */
+export async function purgePreview(ctx: Ctx) {
+  requireAdmin(ctx.actor);
+  const result = await purgeDue(ctx.db, { dryRun: true });
+  const ids = [...result.purged, ...result.skipped.map((s) => s.id)];
+  const rows = new Map(
+    (
+      await ctx.db.query<{ id: number; code: string; title: string; version: string; purge_after: string | null }>(
+        `SELECT v.id, t.code, t.title, v.version, to_char(v.purge_after, 'YYYY-MM-DD') AS purge_after
+         FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id WHERE v.id = ANY($1::int[])`,
+        [ids]
+      )
+    ).rows.map((row) => [row.id, row])
+  );
+  return {
+    backup_configured: backupConfigured(),
+    would_remove: result.purged.flatMap((id) => (rows.has(id) ? [rows.get(id)!] : [])),
+    kept: result.skipped.flatMap((s) => (rows.has(s.id) ? [{ ...rows.get(s.id)!, reason: s.reason }] : [])),
+  };
 }
 
 // ---------------------------------------------------------------- backups list

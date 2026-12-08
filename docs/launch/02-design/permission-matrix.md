@@ -185,6 +185,7 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/templates/:code/versions/:v/restore` | template.create |  |
 | `GET /api/templates/backups` | template.update |  |
 | `GET /api/templates/settings` | template.update |  |
+| `GET /api/templates/purge-preview` | template.update |  |
 | `PUT /api/templates/settings` | template.update |  |
 | `PUT /api/templates/:code/settings` | template.update |  |
 | `POST /api/templates/:code/versions/:v/acknowledge` | template.acknowledge |  |

@@ -388,6 +388,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   // Admin-only reads: mapped to the admin's cell, not the library read everyone has (review M7).
   "GET /api/templates/backups": { resource: "template", action: "update" },
   "GET /api/templates/settings": { resource: "template", action: "update" },
+  // Task 9: the purge dry run on the Form backups screen.
+  "GET /api/templates/purge-preview": { resource: "template", action: "update" },
   "PUT /api/templates/settings": { resource: "template", action: "update" },
   "PUT /api/templates/:code/settings": { resource: "template", action: "update" },
   // Task 6: notices and acknowledgements (templates/notify.ts). A faculty member acknowledges
