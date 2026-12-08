@@ -37,11 +37,15 @@ const DOCK: DockItem[] = [
   { label: "Rules", path: "/director/rules", icon: "sliders" },
 ];
 
+// Form approvals sits under Campus on both menus, with its own icon (Task 9 review N5).
 const MORE: DockGroup[] = [
+  {
+    label: "Campus",
+    items: [{ label: "Form approvals", path: "/director/templates", icon: "check-circle" }],
+  },
   {
     label: "Office",
     items: [
-      { label: "Form approvals", path: "/director/templates", icon: "document" },
       { label: "Programs", path: "/director/programs", icon: "cap" },
       { label: "Requirements", path: "/director/requirements", icon: "document" },
       { label: "Evaluation form", path: "/director/evaluation-form", icon: "clipboard" },
@@ -60,7 +64,7 @@ const MORE: DockGroup[] = [
 const SIDE: SideItem[] = [
   { label: "Overview", path: HOME, icon: "home" },
   { label: "Approvals", path: "/director/approvals", icon: "check" },
-  { label: "Form approvals", path: "/director/templates", icon: "document" },
+  { label: "Form approvals", path: "/director/templates", icon: "check-circle" },
   { label: "Programs", path: "/director/programs", icon: "cap", section: "Office" },
   { label: "Coordinators", path: "/director/coordinators", icon: "users" },
   { label: "Requirements", path: "/director/requirements", icon: "document" },
