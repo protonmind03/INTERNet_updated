@@ -36,7 +36,8 @@ export type JobName =
   | "forms.purge_renders"
   | "accounts.send_otp"
   | "imports.commit"
-  | "backups.restore_test";
+  | "backups.restore_test"
+  | "facts.refresh";
 
 export const JOB_NAMES: readonly JobName[] = [
   "test.echo",
@@ -50,6 +51,7 @@ export const JOB_NAMES: readonly JobName[] = [
   "accounts.send_otp",
   "imports.commit",
   "backups.restore_test",
+  "facts.refresh",
 ];
 
 /** The dead-letter queue of a job: where it lands once every retry has failed. */

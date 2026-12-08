@@ -83,6 +83,12 @@ export const OJT_SETTINGS = {
   at_risk_absence_days: whole("At-risk consecutive absence days", 5, 1, 30),
   notify_per_minute: whole("Notification send rate per minute", 60, 1, 600),
   notification_footer: shortText("Notification footer text", "", 200),
+  // Plan C Task 1: "Needs support" thresholds for trainee_facts.
+  support_pace_pct: whole("Needs support: pace delta percent", -15, -100, 0),
+  support_dtr_streak: whole("Needs support: missed DTR days", 3, 1, 30),
+  support_journal_weeks: whole("Needs support: weeks without journal", 2, 1, 12),
+  support_inactive_days: whole("Needs support: inactive days", 7, 1, 60),
+  support_eval_score: whole("Needs support: evaluation score threshold", 75, 0, 100),
 } satisfies Record<string, Setting<unknown>>;
 
 export type OjtSettingKey = keyof typeof OJT_SETTINGS;

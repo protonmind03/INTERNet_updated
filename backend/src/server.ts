@@ -62,6 +62,7 @@ import { activeImpersonation, auditImpersonationRequest, endImpersonation, start
 import { clearOtpIssued, isOtpForced } from "./ops/otp";
 import { commitImportBatch } from "./ops/imports";
 import { runBackupRestoreTest } from "./ops/restoreTest";
+import { refreshFacts } from "./filters/facts";
 import { recordRestrictedDocumentAccess } from "./ops/privacy";
 import { installQueryCounter, queryCounterMiddleware } from "./ops/queryCounter";
 import { checkReadiness, recordServerError } from "./ops/problems";
@@ -11404,6 +11405,15 @@ registerWorker<{ recordedBy?: string }>(
     await runBackupRestoreTest(pool, { recordedBy: data?.recordedBy ?? "system" });
   },
   { policy: "short", retryLimit: 1, retryDelay: 60, retryBackoff: false, cron: "0 19 * * 6" }
+);
+
+// Plan C Task 1: refresh trainee_facts materialized view concurrently every 5 min (or on demand).
+registerWorker(
+  "facts.refresh",
+  async () => {
+    await refreshFacts(pool);
+  },
+  { policy: "short", retryLimit: 2, retryDelay: 15, retryBackoff: true, cron: "*/5 * * * *" }
 );
 
 registerExtensionRoutes(app, {
