@@ -242,3 +242,8 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/q/:registry/options` | trainee.read |  |
 | `POST /api/q/:registry/export` | trainee.read |  |
 | `GET /api/q/exports/:id/download` | trainee.read |  |
+| `GET /api/filter-views` | trainee.read |  |
+| `POST /api/filter-views` | trainee.read |  |
+| `GET /api/filter-views/:id/apply` | trainee.read |  |
+| `PUT /api/filter-views/:id` | trainee.read |  |
+| `DELETE /api/filter-views/:id` | trainee.read |  |

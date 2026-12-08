@@ -466,4 +466,91 @@ test("Plan C Task 3 & 4: /api/q/:registry, /count, /options, and CSV/XLSX export
   // Audited in audit_log
   const expAudit = await pool.query(`SELECT 1 FROM audit_log WHERE action = 'export' AND entity_id = $1`, [csvMeta.jobId]);
   assert.equal(expAudit.rows.length, 1, "export is audited");
+
+  // ---------------------------------------------------------------- Plan C Task 5: Saved presets & segments (Review Focus #2 & #4)
+
+  // 1. Existing legacy row defaults to registry='trainees'.
+  const legacy = (
+    await pool.query(`INSERT INTO filter_views (coordinator_id, name, filters) VALUES ($1, 'Legacy View', '{}'::jsonb) RETURNING registry`, [lnCrdId])
+  ).rows[0];
+  assert.equal(legacy.registry, "trainees");
+
+  // 2. Review Focus #4: Director (system scope) creates a shared campus preset; LN coordinator applies it and ONLY sees LN trainees, never AC!
+  const sharedRes = await fetch(`${apiBase}/api/filter-views`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${dirTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Shared Seeking View",
+      registry: "trainees",
+      sharedWith: "campus",
+      scopeCampusId: Number(lnCampus),
+      kind: "dynamic",
+      spec: { all: [{ dim: "deployment_status", op: "eq", values: ["seeking"] }], any: [], not: [] },
+    }),
+  });
+  const sharedView = (await sharedRes.json()).view;
+  assert.equal(sharedRes.status, 201);
+
+  const lnApply = await getQ(`/api/filter-views/${sharedView.id}/apply?size=100`, crdTok);
+  assert.equal(lnApply.status, 200, JSON.stringify(lnApply.body));
+  assert.ok(lnApply.body.rows.every((r) => Number(r.campus_id) === Number(lnCampus)), "shared preset re-scoped to LN viewer");
+
+  // 3. Snapshot ids never widen scope: Director saves a snapshot containing LN + AC trainees; LN viewer only gets LN intersection.
+  const snapRes = await fetch(`${apiBase}/api/filter-views`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${dirTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Shared Snapshot All",
+      registry: "trainees",
+      sharedWith: "campus",
+      scopeCampusId: Number(lnCampus),
+      kind: "snapshot",
+      spec: { all: [{ dim: "student_id", op: "in", values: [stuLn, stuAc] }], any: [], not: [] },
+    }),
+  });
+  const snapView = (await snapRes.json()).view;
+  assert.equal(snapRes.status, 201);
+  assert.equal(snapView.snapshot_ids.length, 2, "Director snapshot froze both LN and AC");
+
+  const lnSnap = await getQ(`/api/filter-views/${snapView.id}/apply`, crdTok);
+  assert.equal(lnSnap.status, 200);
+  assert.deepEqual(lnSnap.body.rows.map((r) => r.student_id), [stuLn], "snapshot re-intersected with LN scope");
+
+  // 4. Review Focus #2: deleted department in a preset is flagged stale: true, NOT 400!
+  const coId = (await pool.query(`INSERT INTO companies (name) VALUES ('C5 Stale Co') RETURNING id`)).rows[0].id;
+  const deptId = (await pool.query(`INSERT INTO departments (company_id, name) VALUES ($1, 'Temp Dept') RETURNING id`, [coId])).rows[0].id;
+  const staleSave = await fetch(`${apiBase}/api/filter-views`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${crdTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Dept Preset",
+      registry: "trainees",
+      kind: "dynamic",
+      spec: { all: [{ dim: "department_id", op: "eq", values: [deptId] }], any: [], not: [] },
+    }),
+  });
+  const staleView = (await staleSave.json()).view;
+  assert.equal(staleSave.status, 201);
+
+  await pool.query(`DELETE FROM departments WHERE id = $1`, [deptId]);
+
+  const appliedStale = await getQ(`/api/filter-views/${staleView.id}/apply`, crdTok);
+  assert.equal(appliedStale.status, 200, "deleted department must NOT 400 the screen");
+  assert.equal(appliedStale.body.staleCount, 1);
+  assert.equal(appliedStale.body.view.spec.all[0].stale, true, "clause flagged stale: true");
+
+  // List, update, and delete saved view.
+  const listViews = await getQ("/api/filter-views?registry=trainees", crdTok);
+  assert.equal(listViews.status, 200);
+  const updRes = await fetch(`${apiBase}/api/filter-views/${staleView.id}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${crdTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Dept Preset Renamed" }),
+  });
+  assert.equal(updRes.status, 200);
+  const delRes = await fetch(`${apiBase}/api/filter-views/${staleView.id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${crdTok}` },
+  });
+  assert.equal(delRes.status, 200);
 });

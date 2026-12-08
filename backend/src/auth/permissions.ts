@@ -455,6 +455,11 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/q/:registry/options": { resource: "trainee", action: "read" },
   "POST /api/q/:registry/export": { resource: "trainee", action: "read" },
   "GET /api/q/exports/:id/download": { resource: "trainee", action: "read" },
+  "GET /api/filter-views": { resource: "trainee", action: "read" },
+  "POST /api/filter-views": { resource: "trainee", action: "read" },
+  "GET /api/filter-views/:id/apply": { resource: "trainee", action: "read" },
+  "PUT /api/filter-views/:id": { resource: "trainee", action: "read" },
+  "DELETE /api/filter-views/:id": { resource: "trainee", action: "read" },
 };
 
 /** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */
