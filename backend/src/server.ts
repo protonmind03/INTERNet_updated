@@ -58,6 +58,7 @@ import { readOnlyMiddleware } from "./middleware/readOnly";
 import { initFlagsPool } from "./ops/flags";
 import { concurrency, limit, readHits, recordHit } from "./ops/limits";
 import { confirmMfa, enrolMfa, hasMfaEnabled, isAdminIpAllowed, mfaStatus, verifyMfaChallenge, type MfaRole } from "./ops/mfa";
+import { clearOtpIssued, isOtpForced } from "./ops/otp";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -830,6 +831,7 @@ app.post("/api/auth/password-reset/confirm", async (req, res) => {
        WHERE ${account.idColumn} = $2 AND is_active = TRUE`,
       [await hashPassword(password), accountId]
     );
+    clearOtpIssued(role, accountId);
     if (updated.rowCount !== 1) {
       await client.query("ROLLBACK");
       return res.status(400).json({
@@ -880,10 +882,13 @@ const PASSWORD_CHANGE_PATH =
 
 function passwordChangeBlocks(
   req: express.Request,
-  mustChangePassword: boolean | undefined
+  mustChangePassword: boolean | undefined,
+  role?: string,
+  id?: string
 ): boolean {
+  const enforced = ENFORCE_PASSWORD_CHANGE || Boolean(role && id && isOtpForced(role, id));
   return (
-    ENFORCE_PASSWORD_CHANGE &&
+    enforced &&
     mustChangePassword === true &&
     !PASSWORD_CHANGE_PATH.test(req.path) &&
     req.path !== "/api/logout"
@@ -970,6 +975,7 @@ async function changeOwnPassword(
      RETURNING auth_version`,
     [await hashPassword(newPassword), accountId]
   );
+  clearOtpIssued(role, accountId);
   closeNotificationStreams({ role, id: accountId });
   return {
     status: 200,
@@ -1296,7 +1302,7 @@ async function requireCoordinator(
   if (sid && !(await checkSession(pool, sid))) {
     return res.status(401).json({ message: "This session has been revoked.", code: SESSION_INVALID });
   }
-  if (passwordChangeBlocks(req, account.rows[0].must_change_password)) {
+  if (passwordChangeBlocks(req, account.rows[0].must_change_password, "coordinator", payload.id)) {
     return res.status(403).json(PASSWORD_CHANGE_REQUIRED_RESPONSE);
   }
 
@@ -1429,7 +1435,7 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
       if (sid && !(await checkSession(pool, sid))) {
         return res.status(401).json({ message: "This session has been revoked.", code: SESSION_INVALID });
       }
-      if (passwordChangeBlocks(req, account.rows[0].must_change_password)) {
+      if (passwordChangeBlocks(req, account.rows[0].must_change_password, tokenRole, payload.id)) {
         return res.status(403).json(PASSWORD_CHANGE_REQUIRED_RESPONSE);
       }
       // Plan B Task 9: a suspended supervisor approves nothing. Everything they
@@ -2178,7 +2184,8 @@ app.post(
       );
       delete student.password;
       student.must_change_password =
-        ENFORCE_PASSWORD_CHANGE && student.must_change_password === true;
+        (ENFORCE_PASSWORD_CHANGE || isOtpForced("student", String(student.student_id))) &&
+        student.must_change_password === true;
 
       return res.json({
         message:
@@ -2291,7 +2298,8 @@ app.post(
       );
       delete supervisor.password;
       supervisor.must_change_password =
-        ENFORCE_PASSWORD_CHANGE && supervisor.must_change_password === true;
+        (ENFORCE_PASSWORD_CHANGE || isOtpForced("supervisor", String(supervisor.supervisor_id))) &&
+        supervisor.must_change_password === true;
 
       return res.json({
         message:
@@ -6471,7 +6479,8 @@ function staffLogin(role: "coordinator" | "director" | "admin", words: string): 
       await strengthenPasswordHash(role, String(account[idColumn]), password, account.password);
       delete account.password;
       account.must_change_password =
-        ENFORCE_PASSWORD_CHANGE && account.must_change_password === true;
+        (ENFORCE_PASSWORD_CHANGE || isOtpForced(role, String(account[idColumn]))) &&
+        account.must_change_password === true;
 
       // Plan D Task 4 (F-15): admin and Director with MFA enabled must complete the TOTP/recovery step.
       if ((role === "admin" || role === "director") && (await hasMfaEnabled(pool, role, String(account[idColumn])))) {
@@ -6588,7 +6597,7 @@ app.post("/api/auth/mfa", async (req, res) => {
     if (!row || row.is_active === false || Number(row.auth_version) !== Number(payload.authVersion ?? 0)) {
       return res.status(403).json({ message: "This account is unavailable or its session has expired.", code: SESSION_INVALID });
     }
-    row.must_change_password = ENFORCE_PASSWORD_CHANGE && row.must_change_password === true;
+    row.must_change_password = (ENFORCE_PASSWORD_CHANGE || isOtpForced(role, id)) && row.must_change_password === true;
     return res.json({
       message: "Login successful!",
       [role]: row,
@@ -11248,6 +11257,19 @@ registerWorker(
     if (result.deleted || result.filesRemoved || result.failed) logger.info(result, "form PDF render purge");
   },
   { policy: "short", cron: "45 18 * * *", retryLimit: 0 }
+);
+// Plan D Task 5 (F-25): email a system-issued 12-char one-time password (outside EMAIL_DAILY_LIMIT).
+registerWorker<{ to: string; name: string; role: string; password: string }>(
+  "accounts.send_otp",
+  async ({ to, name, role, password }) => {
+    if (!isEmailConfigured()) return;
+    await sendEmail({
+      to,
+      subject: "Your INTERNet one-time password",
+      text: `Hello ${name},\n\nA one-time password has been issued for your INTERNet ${role} account:\n\n    ${password}\n\nYou will be asked to choose a new password as soon as you sign in.\n`,
+    });
+  },
+  { policy: "short", retryLimit: 3, retryDelay: 30, retryBackoff: true }
 );
 
 registerExtensionRoutes(app, {

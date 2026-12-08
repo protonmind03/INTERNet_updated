@@ -22,6 +22,8 @@
 |   forms.purge_renders     daily 02:45 Manila: expired form PDF renders lose
 |                           their private store file and cache row (T8 N4,
 |                           templates/pdf.ts purgeOldRenders)
+|   accounts.send_otp       emails a system-issued 12-char one-time password
+|                           (Plan D Task 5, F-25; outside EMAIL_DAILY_LIMIT)
 */
 export type JobName =
   | "test.echo"
@@ -31,7 +33,8 @@ export type JobName =
   | "templates.backup_verify"
   | "templates.notify"
   | "forms.render_pdf"
-  | "forms.purge_renders";
+  | "forms.purge_renders"
+  | "accounts.send_otp";
 
 export const JOB_NAMES: readonly JobName[] = [
   "test.echo",
@@ -42,6 +45,7 @@ export const JOB_NAMES: readonly JobName[] = [
   "templates.notify",
   "forms.render_pdf",
   "forms.purge_renders",
+  "accounts.send_otp",
 ];
 
 /** The dead-letter queue of a job: where it lands once every retry has failed. */

@@ -1,6 +1,8 @@
 import { randomInt } from "node:crypto";
 import type express from "express";
 import type { Pool, PoolClient } from "pg";
+import { tryEnqueue } from "../jobs/queue";
+import { generateOneTimePassword, markOtpIssued } from "../ops/otp";
 import { PRIVACY_NOTICE, hasCurrentConsent } from "../services/privacy";
 import { categoriesFor } from "../services/notificationPreferences";
 import { grantRole, liveCoordinatorSql, type CoordinatorAudience, type GrantActor } from "../auth/grants";
@@ -1725,12 +1727,18 @@ export function registerExtensionRoutes(
         });
       }
       try {
-        const password = typeof req.body?.password === "string" ? req.body.password : "";
-        const policyError = passwordPolicyError(password);
-        if (policyError) {
-          return res.status(400).json({ message: policyError });
+        // Plan D Task 5 (F-25): the coordinator never chooses another person's password.
+        if (req.body && Object.prototype.hasOwnProperty.call(req.body, "password") && req.body.password !== undefined) {
+          return res.status(400).json({
+            message: "Passwords are issued by the system. Choose email or print-once delivery instead of sending a password.",
+          });
+        }
+        const delivery = req.body?.delivery === "print" ? "print" : "email";
+        if (req.body?.delivery !== undefined && req.body.delivery !== "email" && req.body.delivery !== "print") {
+          return res.status(400).json({ message: "delivery must be 'email' or 'print'." });
         }
 
+        const password = generateOneTimePassword();
         const result = await pool.query<{ email: string; name: string }>(
           `
           UPDATE ${target.table}
@@ -1745,6 +1753,7 @@ export function registerExtensionRoutes(
         }
 
         const account = result.rows[0];
+        markOtpIssued(target.role, String(req.params.id));
         closeNotificationStreams({ role: target.role, id: String(req.params.id) });
         await quietly("CLEAR LOGIN LOCK ERROR", () =>
           pool.query(`DELETE FROM login_attempts WHERE key_hash = ANY($1::text[])`, [
@@ -1755,8 +1764,35 @@ export function registerExtensionRoutes(
           ])
         );
 
+        const actorId = (req as AuthedRequest).auth?.id || "COORDINATOR";
+        const actorRole = actor === "director" ? "director" : "coordinator";
+        if (delivery === "print") {
+          await pool.query(
+            `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details)
+             VALUES ($1, $2, 'password_slip_printed', $3, $4, '{}'::jsonb)`,
+            [actorRole, actorId, target.role, String(req.params.id)]
+          );
+          return res.json({
+            message: `One-time password issued for ${account.name}. Print or hand it over once; they must change it at first sign-in.`,
+            delivery: "print",
+            password,
+          });
+        }
+
+        await tryEnqueue("accounts.send_otp", {
+          to: account.email,
+          name: account.name,
+          role: target.role,
+          password,
+        });
+        await pool.query(
+          `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details)
+           VALUES ($1, $2, 'password.otp_emailed', $3, $4, '{}'::jsonb)`,
+          [actorRole, actorId, target.role, String(req.params.id)]
+        );
         return res.json({
-          message: `Password reset for ${account.name}. They must set their own at next login.`,
+          message: `One-time password emailed to ${account.name}. They must change it at first sign-in.`,
+          delivery: "email",
         });
       } catch (error) {
         console.error("COORDINATOR PASSWORD RESET ERROR:", error);

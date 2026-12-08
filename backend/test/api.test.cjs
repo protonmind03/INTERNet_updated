@@ -1194,13 +1194,13 @@ test("bulk import, announcements and password resets are coordinator-only and va
 
   const unknownReset = await jsonRequest(
     "/api/coordinator/students/no-such-student/reset-password",
-    jsonBody(coordinatorToken, "POST", { password: "TemporaryPass123!" })
+    jsonBody(coordinatorToken, "POST", { delivery: "print" })
   );
   assert.equal(unknownReset.response.status, 404);
 
   const supervisorReset = await jsonRequest(
     `/api/coordinator/students/${student.student_id}/reset-password`,
-    jsonBody(supervisor.token, "POST", { password: "TemporaryPass123!" })
+    jsonBody(supervisor.token, "POST", { delivery: "print" })
   );
   assert.equal(supervisorReset.response.status, 403);
 });
@@ -4544,17 +4544,27 @@ test("a second coordinator is created, must change their password, and can be de
     const second = await login("coordinator", email, "StartingPass123!");
     assert.equal((await jsonRequest(path, { headers: authHeaders(second.token) })).response.status, 200);
 
-    // A temporary password from another coordinator ends their sessions.
-    const reset = await jsonRequest(`${path}/${id}/reset-password`, jsonBody(coordinatorToken, "POST", { password: "TemporaryPass456!" }));
+    // A temporary password from another coordinator ends their sessions (system-issued OTP, Plan D Task 5).
+    const reset = await jsonRequest(`${path}/${id}/reset-password`, jsonBody(coordinatorToken, "POST", { delivery: "print" }));
     assert.equal(reset.response.status, 200, JSON.stringify(reset.body));
+    const issuedOtp = reset.body.password;
+    assert.equal(typeof issuedOtp, "string");
     assert.equal((await jsonRequest(path, { headers: authHeaders(second.token) })).response.status, 401);
-    const again = await login("coordinator", email, "TemporaryPass456!");
+    const again = await login("coordinator", email, issuedOtp);
+    // System-issued OTP forces a password change even outside production; change it now so subsequent checks work.
+    assert.equal(again.must_change_password, true);
+    const changed = await jsonRequest(
+      `/api/coordinators/${encodeURIComponent(id)}/password`,
+      jsonBody(again.token, "PUT", { current_password: issuedOtp, new_password: "TemporaryPass456!" })
+    );
+    assert.equal(changed.response.status, 200, JSON.stringify(changed.body));
+    const afterChange = await login("coordinator", email, "TemporaryPass456!");
 
     // Deactivated: signed out at once, and cannot sign in.
     const off = await jsonRequest(`${path}/${id}/status`, jsonBody(coordinatorToken, "PATCH", { is_active: false }));
     assert.equal(off.response.status, 200);
     assert.equal(off.body.coordinator.is_active, false);
-    assert.equal((await jsonRequest(path, { headers: authHeaders(again.token) })).response.status, 401);
+    assert.equal((await jsonRequest(path, { headers: authHeaders(afterChange.token) })).response.status, 401);
     const refused = await jsonRequest("/api/login/coordinator", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "TemporaryPass456!" }) });
     assert.notEqual(refused.response.status, 200);
 

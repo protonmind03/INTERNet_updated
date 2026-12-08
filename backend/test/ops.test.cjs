@@ -576,3 +576,83 @@ test("Task 4: revoking one session leaves others active; admin can revoke anothe
     await apiWrite("PUT", "/api/admin/security", { admin_ip_allowlist: [] }, adminToken).catch(() => undefined);
   }
 });
+
+// ---------------------------------------------------------------- Task 5: system-issued one-time passwords (F-25)
+
+test("Task 5 (F-25): coordinator cannot choose password (400), print-once slip is audited, and issued OTP forces change even outside production", async () => {
+  const sid = `D5-STU-${process.pid}`;
+  const stuEmail = `${sid.toLowerCase()}@ops.test`;
+  const hash = await bcrypt.hash("StartingPass123!", 4);
+  const campus = (await sharedPool.query(`SELECT id FROM campuses ORDER BY id LIMIT 1`)).rows[0].id;
+  await sharedPool.query(
+    `INSERT INTO students (student_id, email, password, name, campus_id, must_change_password)
+     VALUES ($1, $2, $3, 'OTP Test Student', $4, FALSE)
+     ON CONFLICT (student_id) DO UPDATE SET password = EXCLUDED.password, must_change_password = FALSE`,
+    [sid, stuEmail, hash, campus]
+  );
+
+  try {
+    // Coordinator trying to pick a password is refused (400).
+    const chosen = await apiWrite(
+      "POST",
+      `/api/coordinator/students/${encodeURIComponent(sid)}/reset-password`,
+      { password: "CoordinatorChosen123!" },
+      coordinatorToken
+    );
+    assert.equal(chosen.status, 400, JSON.stringify(chosen.body));
+
+    // Email delivery: queues accounts.send_otp and never returns the password in the HTTP response.
+    const emailed = await apiWrite(
+      "POST",
+      `/api/coordinator/students/${encodeURIComponent(sid)}/reset-password`,
+      { delivery: "email" },
+      coordinatorToken
+    );
+    assert.equal(emailed.status, 200, JSON.stringify(emailed.body));
+    assert.equal(emailed.body.delivery, "email");
+    assert.equal(emailed.body.password, undefined, "emailed OTP is never returned in the API response");
+
+    // Print-once slip: returns 12-char OTP once and writes audit_log 'password_slip_printed'.
+    const printed = await apiWrite(
+      "POST",
+      `/api/coordinator/students/${encodeURIComponent(sid)}/reset-password`,
+      { delivery: "print" },
+      coordinatorToken
+    );
+    assert.equal(printed.status, 200, JSON.stringify(printed.body));
+    assert.equal(printed.body.delivery, "print");
+    assert.equal(printed.body.password.length, 12);
+
+    const slipAudit = (
+      await sharedPool.query(
+        `SELECT 1 FROM audit_log WHERE action = 'password_slip_printed' AND entity_id = $1`,
+        [sid]
+      )
+    ).rows;
+    assert.ok(slipAudit.length >= 1, "password_slip_printed is audited");
+
+    // Signing in with the issued OTP forces a password change even outside production.
+    const otpLogin = await apiWrite("POST", "/api/login/student", { email: stuEmail, password: printed.body.password }, null);
+    assert.equal(otpLogin.status, 200, JSON.stringify(otpLogin.body));
+    assert.equal(otpLogin.body.must_change_password, true);
+    const blocked = await apiJson("/api/templates", otpLogin.body.token);
+    assert.equal(blocked.status, 403, "normal routes blocked until OTP is changed");
+    assert.equal(blocked.body.code, "PASSWORD_CHANGE_REQUIRED");
+
+    // Changing the password clears the block.
+    const changed = await apiWrite(
+      "PUT",
+      `/api/students/${encodeURIComponent(sid)}/password`,
+      { current_password: printed.body.password, new_password: "BrandNewPass123!" },
+      otpLogin.body.token
+    );
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    const afterLogin = await apiWrite("POST", "/api/login/student", { email: stuEmail, password: "BrandNewPass123!" }, null);
+    assert.equal(afterLogin.status, 200);
+    assert.equal(afterLogin.body.must_change_password, false);
+    assert.equal((await apiJson("/api/templates", afterLogin.body.token)).status, 200);
+  } finally {
+    await sharedPool.query(`DELETE FROM sessions WHERE account_kind = 'student' AND account_id = $1`, [sid]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM students WHERE student_id = $1`, [sid]).catch(() => undefined);
+  }
+});
