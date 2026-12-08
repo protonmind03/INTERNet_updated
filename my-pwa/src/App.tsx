@@ -225,6 +225,7 @@ const DirectorHelp = page("director", () => import("./pages/PortalHelp").then((m
 // Phase 1.7: the system administrator's portal.
 const AdminAccounts = page("admin", () => import("./pages/admin/Accounts"));
 const AdminStatus = page("admin", () => import("./pages/admin/Status"));
+const AdminControls = page("admin", () => import("./pages/admin/Controls"));
 const AdminBackups = page("admin", () => import("./pages/admin/Backups"));
 const AdminWarnings = page("admin", () => import("./pages/admin/Warnings"));
 const AdminNotice = page("admin", () => import("./pages/admin/Notice"));
@@ -600,6 +601,7 @@ function App() {
         <Route path="/admin" element={<Navigate to="/admin/accounts" replace />} />
         <Route path="/admin/accounts" element={<AdminAccounts />} />
         <Route path="/admin/status" element={<AdminStatus />} />
+        <Route path="/admin/controls" element={<AdminControls />} />
         <Route path="/admin/backups" element={<AdminBackups />} />
         <Route path="/admin/warnings" element={<AdminWarnings />} />
         <Route path="/admin/notice" element={<AdminNotice />} />

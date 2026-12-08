@@ -205,3 +205,5 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/admin/accounts` | account.read |  |
 | `POST /api/admin/accounts` | account.create |  |
 | `POST /api/admin/accounts/:role/:id` | account.update |  |
+| `GET /api/admin/flags` | account.read |  |
+| `PUT /api/admin/flags/:key` | account.update |  |

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>INTERNet — Maintenance</title>
+    <style>
+      :root { color-scheme: light; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        padding: 1.5rem;
+      }
+      main {
+        max-width: 34rem;
+        width: 100%;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-top: 4px solid #0b2545;
+        border-radius: 14px;
+        padding: 1.75rem;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+      }
+      .badge {
+        display: inline-block;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        background: #fef3c7;
+        color: #92400e;
+        padding: 0.25rem 0.6rem;
+        border-radius: 999px;
+      }
+      h1 { font-size: 1.35rem; margin: 0.9rem 0 0.5rem; color: #0b2545; }
+      p { line-height: 1.6; color: #334155; margin: 0.5rem 0; font-size: 0.95rem; }
+      a {
+        display: inline-block;
+        margin-top: 1.1rem;
+        background: #0b2545;
+        color: #ffffff;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 0.9rem;
+        padding: 0.65rem 1.1rem;
+        border-radius: 8px;
+      }
+      a:hover { background: #13396b; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="badge">Maintenance</span>
+      <h1>INTERNet is temporarily in read-only mode</h1>
+      <p>The OJT system is undergoing brief maintenance. Viewing records still works, and any time-in saved offline on your phone will stay queued and send automatically once maintenance ends.</p>
+      <p>Please try again in a few minutes.</p>
+      <a href="/">Back to INTERNet</a>
+    </main>
+  </body>
+</html>

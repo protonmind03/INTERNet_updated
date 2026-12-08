@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-406 routes in 37 files; 78 services in use.
+408 routes in 37 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -24,7 +24,7 @@ flowchart LR
     server["server.ts<br/>109 routes: /api/coordinator, /api/attendance, /api/notifications"]
     routes_academics["routes/academics.ts<br/>11 routes: /api/coordinator"]
     routes_accountDetails["routes/accountDetails.ts<br/>7 routes: /api/coordinator, /api/me"]
-    routes_admin["routes/admin.ts<br/>10 routes: /api/admin, /api/system-notice"]
+    routes_admin["routes/admin.ts<br/>12 routes: /api/admin, /api/system-notice"]
     routes_appeals["routes/appeals.ts<br/>4 routes: /api/appeals, /api/coordinator"]
     routes_attachments["routes/attachments.ts<br/>5 routes: /api/attachments"]
     routes_clearance["routes/clearance.ts<br/>8 routes: /api/coordinator, /api/students"]
@@ -540,7 +540,7 @@ flowchart LR
 | `server.ts` | 109 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/students`, `/api/supervisor`, `/api/tasks` |
 | `routes/academics.ts` | 11 | `/api/coordinator` |
 | `routes/accountDetails.ts` | 7 | `/api/coordinator`, `/api/me` |
-| `routes/admin.ts` | 10 | `/api/admin`, `/api/system-notice` |
+| `routes/admin.ts` | 12 | `/api/admin`, `/api/system-notice` |
 | `routes/appeals.ts` | 4 | `/api/appeals`, `/api/coordinator` |
 | `routes/attachments.ts` | 5 | `/api/attachments` |
 | `routes/clearance.ts` | 8 | `/api/coordinator`, `/api/students` |

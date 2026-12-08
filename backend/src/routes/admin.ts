@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type express from "express";
 import type { Pool } from "pg";
+import { isFlagKey, listFlags, setFlag } from "../ops/flags";
 import { verifyAuditChain } from "../services/audit";
 import {
   ACCOUNT_ACTIONS,
@@ -241,6 +242,37 @@ export function registerAdminRoutes(app: express.Express, deps: Dependencies): v
     } catch (error) {
       console.error("ADMIN NOTICE ERROR:", error);
       return res.status(500).json({ message: "Failed to save the notice." });
+    }
+  });
+
+  // Plan D Task 2: feature flags — read-only maintenance mode and per-module kill switches (admin only).
+  app.get("/api/admin/flags", requireAdmin, async (_req, res) => {
+    try {
+      return res.json({ flags: await listFlags(pool) });
+    } catch (error) {
+      console.error("LIST FLAGS ERROR:", error);
+      return res.status(500).json({ message: "Failed to load system controls." });
+    }
+  });
+
+  app.put("/api/admin/flags/:key", requireAdmin, async (req, res) => {
+    try {
+      const key = String(req.params.key || "");
+      if (!isFlagKey(key)) {
+        return res.status(404).json({ message: "Unknown control flag." });
+      }
+      const { enabled, reason } = req.body ?? {};
+      if (typeof enabled !== "boolean") {
+        return res.status(400).json({ message: "enabled must be true or false." });
+      }
+      const actorId = (req as Authed).auth?.id || "ADMIN";
+      const flag = await setFlag(pool, key, enabled, typeof reason === "string" ? reason : "", actorId);
+      return res.json({ flag });
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (status === 400) return res.status(400).json({ message: (error as Error).message });
+      console.error("SET FLAG ERROR:", error);
+      return res.status(500).json({ message: "Failed to update system control." });
     }
   });
 

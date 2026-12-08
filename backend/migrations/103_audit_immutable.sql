@@ -84,13 +84,18 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 DECLARE
+  last_id   BIGINT;
   last_hash CHAR(64);
 BEGIN
-  -- Serialize inserts so concurrent transactions never fork the hash chain.
+  -- Serialize inserts so concurrent transactions never fork or invert the hash chain.
   PERFORM pg_advisory_xact_lock(hashtext('audit_log_chain'));
-  SELECT row_hash INTO last_hash FROM audit_log ORDER BY id DESC LIMIT 1;
+  SELECT id, row_hash INTO last_id, last_hash FROM audit_log ORDER BY id DESC LIMIT 1;
   IF last_hash IS NULL THEN
     last_hash := repeat('0', 64)::char(64);
+  ELSIF NEW.id <= last_id THEN
+    -- BIGSERIAL nextval() runs before this trigger; if another transaction with a higher
+    -- id acquired the lock first, advance NEW.id so committed ids stay strictly monotonic.
+    NEW.id := GREATEST(nextval(pg_get_serial_sequence('audit_log', 'id')), last_id + 1);
   END IF;
   NEW.prev_hash := last_hash;
   NEW.row_hash := audit_log_compute_hash(

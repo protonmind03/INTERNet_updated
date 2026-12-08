@@ -192,3 +192,97 @@ test("GET /api/admin/audit/verify requires admin, validates range, and verifies 
   assert.equal(ok.body.ok, true, JSON.stringify(ok.body));
   assert.ok(typeof ok.body.checked === "number");
 });
+
+// ---------------------------------------------------------------- Task 2: feature flags, read-only mode, kill switches
+
+async function apiWrite(method, route, body, token) {
+  const res = await fetch(`${apiBaseUrl}${route}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const parsed = await res.json().catch(() => ({}));
+  return { status: res.status, headers: res.headers, body: parsed };
+}
+
+test("Task 2 (Review Focus 1 & 2): read-only mode refuses writes with 503 + retryAfter, allows reads, keeps flags writable, and holds offline time-in", async () => {
+  // Auth & validation on /api/admin/flags
+  assert.equal((await apiJson("/api/admin/flags", null)).status, 401);
+  assert.equal((await apiJson("/api/admin/flags", coordinatorToken)).status, 403);
+  const listed = await apiJson("/api/admin/flags", adminToken);
+  assert.equal(listed.status, 200);
+  assert.ok(listed.body.flags.some((f) => f.key === "read_only"));
+  assert.ok(listed.body.flags.some((f) => f.key === "kill.timein"));
+  assert.equal((await apiWrite("PUT", "/api/admin/flags/nope", { enabled: true, reason: "test" }, adminToken)).status, 404);
+  assert.equal((await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: "yes", reason: "test" }, adminToken)).status, 400);
+  assert.equal((await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: true, reason: "no" }, adminToken)).status, 400);
+
+  try {
+    // Turn read-only mode ON.
+    const on = await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: true, reason: "Scheduled maintenance" }, adminToken);
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    assert.equal(on.body.flag.enabled, true);
+
+    // Reads still work.
+    assert.equal((await apiJson("/api/health", null)).status, 200);
+    assert.equal((await apiJson("/api/admin/flags", adminToken)).status, 200);
+    assert.equal((await apiJson("/api/templates", coordinatorToken)).status, 200);
+
+    // Writes are refused with 503 + retryAfter.
+    const ann = await apiWrite("POST", "/api/coordinator/announcements", { title: "Test", message: "Test" }, coordinatorToken);
+    assert.equal(ann.status, 503, JSON.stringify(ann.body));
+    assert.equal(ann.body.code, "READ_ONLY");
+    assert.equal(ann.body.retryAfter, 300);
+    assert.equal(ann.headers.get("retry-after"), "300");
+
+    // Review Focus 2: offline time-in replay gets 503 + retryAfter so the phone queue keeps it.
+    const offline = await apiWrite("POST", "/api/attendance/offline-time-in", {}, coordinatorToken);
+    assert.equal(offline.status, 503, JSON.stringify(offline.body));
+    assert.equal(offline.body.retryAfter, 300);
+
+    // Review Focus 1: the flags route stays writable so the admin can turn read-only OFF.
+    const off = await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: false, reason: "Maintenance complete" }, adminToken);
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.equal(off.body.flag.enabled, false);
+
+    // Audited in audit_log.
+    const audits = (
+      await sharedPool.query(
+        `SELECT details FROM audit_log WHERE action = 'flag.change' AND entity_id = 'read_only' AND actor_id = $1 ORDER BY id DESC LIMIT 2`,
+        [THROWAWAY_ADMIN]
+      )
+    ).rows;
+    assert.equal(audits.length, 2);
+  } finally {
+    await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: false, reason: "Test cleanup" }, adminToken).catch(() => undefined);
+  }
+});
+
+test("Task 2: kill.timein pauses only time-in/attendance writes with 503 + retryAfter", async () => {
+  try {
+    const on = await apiWrite("PUT", "/api/admin/flags/kill.timein", { enabled: true, reason: "Investigating time-in issue" }, adminToken);
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    assert.equal(on.body.flag.enabled, true);
+
+    // Attendance / offline time-in writes return 503 with the plain pause message.
+    const att = await apiWrite("POST", "/api/attendance", {}, coordinatorToken);
+    assert.equal(att.status, 503, JSON.stringify(att.body));
+    assert.equal(att.body.code, "MODULE_PAUSED");
+    assert.equal(att.body.module, "timein");
+    assert.equal(att.body.retryAfter, 300);
+    assert.match(att.body.message, /Time-in is paused by the administrator/i);
+
+    const offline = await apiWrite("POST", "/api/attendance/offline-time-in", {}, coordinatorToken);
+    assert.equal(offline.status, 503, JSON.stringify(offline.body));
+    assert.equal(offline.body.module, "timein");
+
+    // Non-time-in writes are NOT blocked by kill.timein (validation/auth runs as usual, never 503).
+    const ann = await apiWrite("POST", "/api/coordinator/announcements", {}, coordinatorToken);
+    assert.notEqual(ann.status, 503, "kill.timein must not pause announcements");
+  } finally {
+    await apiWrite("PUT", "/api/admin/flags/kill.timein", { enabled: false, reason: "Test cleanup" }, adminToken).catch(() => undefined);
+  }
+});

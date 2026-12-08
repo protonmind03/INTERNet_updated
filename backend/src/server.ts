@@ -54,6 +54,8 @@ import { coordinatorAudienceSql, coordinatorCoversStudentSql, coordinatorCoversS
 import { registerInstructorRoutes } from "./routes/instructor";
 import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
+import { readOnlyMiddleware } from "./middleware/readOnly";
+import { initFlagsPool } from "./ops/flags";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
 import { applyPlacement, inTransaction, PlacementError, typedCompanyProblem } from "./services/placementService";
@@ -485,6 +487,10 @@ const JWT_SECRET = requireJwtSecret();
 // Writes the audit log (services/audit.ts). Registered here, ahead of every
 // route that changes a record, so none of them can be missed.
 app.use(auditMiddleware(pool, JWT_SECRET));
+
+// Plan D Task 2: read-only maintenance mode & per-module kill switches (cached 10 s).
+initFlagsPool(pool);
+app.use(readOnlyMiddleware(pool));
 
 /*
 |--------------------------------------------------------------------------

@@ -418,6 +418,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/admin/accounts": { resource: "account", action: "read" },
   "POST /api/admin/accounts": { resource: "account", action: "create" },
   "POST /api/admin/accounts/:role/:id": { resource: "account", action: "update" },
+  "GET /api/admin/flags": { resource: "account", action: "read" },
+  "PUT /api/admin/flags/:key": { resource: "account", action: "update" },
 };
 
 /** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */
