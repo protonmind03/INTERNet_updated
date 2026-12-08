@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-438 routes in 39 files; 78 services in use.
+441 routes in 40 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -52,6 +52,7 @@ flowchart LR
     routes_passkeys["routes/passkeys.ts<br/>5 routes: /api/passkeys"]
     routes_programme["routes/programme.ts<br/>9 routes: /api/coordinator"]
     routes_projections["routes/projections.ts<br/>1 routes: /api/students"]
+    routes_query["routes/query.ts<br/>3 routes: /api/q"]
     routes_requirements["routes/requirements.ts<br/>3 routes: /api/coordinator, /api/ojt-requirements"]
     routes_roles["routes/roles.ts<br/>2 routes: /api/me"]
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
@@ -478,6 +479,7 @@ flowchart LR
   routes_passkeys -.-> ext_postgres
   routes_programme -.-> ext_postgres
   routes_projections -.-> ext_postgres
+  routes_query -.-> ext_postgres
   routes_requirements -.-> ext_postgres
   routes_roles -.-> ext_postgres
   routes_semesters -.-> ext_postgres
@@ -574,6 +576,7 @@ flowchart LR
 | `routes/passkeys.ts` | 5 | `/api/passkeys` |
 | `routes/programme.ts` | 9 | `/api/coordinator` |
 | `routes/projections.ts` | 1 | `/api/students` |
+| `routes/query.ts` | 3 | `/api/q` |
 | `routes/requirements.ts` | 3 | `/api/coordinator`, `/api/ojt-requirements` |
 | `routes/roles.ts` | 2 | `/api/me` |
 | `routes/semesters.ts` | 4 | `/api/coordinator` |

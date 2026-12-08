@@ -68,6 +68,7 @@ import { installQueryCounter, queryCounterMiddleware } from "./ops/queryCounter"
 import { checkReadiness, recordServerError } from "./ops/problems";
 import { registerImportRoutes } from "./routes/imports";
 import { registerOpsCenterRoutes } from "./routes/opsCenter";
+import { registerQueryRoutes } from "./routes/query";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -11190,6 +11191,7 @@ registerConsoleRoutes(app, {
 });
 registerImportRoutes(app, { pool, requireRole });
 registerOpsCenterRoutes(app, { pool, requireAdmin, createRateLimiter });
+registerQueryRoutes(app, { pool, requireRole });
 registerAcademicRoutes(app, { pool, requireCoordinator, requireStaff, requireOffice });
 registerInstitutionRoutes(app, { pool, requireCoordinator });
 registerPasskeyRoutes(app, { pool, requireRole });

@@ -265,3 +265,116 @@ test("Plan C Task 2 property checks: result subset of scope, adding all-clause n
     assert.ok(narrowCount <= count, `trial ${trial}: narrower count ${narrowCount} > ${count}`);
   }
 });
+
+// ---------------------------------------------------------------- Plan C Task 3: Query API and scoped options
+
+test("Plan C Task 3: /api/q/:registry, /count, /options enforce scope, page size <= 100, supervisor isolation, and admin 403", async () => {
+  const bcrypt = require("bcryptjs");
+  const { encodeFilterSpec } = require("../src/filters/parse.ts");
+  const apiBase = process.env.API_BASE_URL || "http://127.0.0.1:5055";
+  const sharedPool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL, max: 4 });
+  const pid = process.pid;
+  const pass = "Filter-Api-Pass-1!";
+  const hash = await bcrypt.hash(pass, 4);
+
+  const lnCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  const acCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'AC'`)).rows[0].id;
+
+  const admId = `C3-ADM-${pid}`;
+  const lnCrdId = `C3-LN-CRD-${pid}`;
+  const supId = `C3-SUP-${pid}`;
+  const stuLn = `C3-LN-STU-${pid}`;
+  const stuAc = `C3-AC-STU-${pid}`;
+
+  await sharedPool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'C3 Admin', TRUE, FALSE)
+     ON CONFLICT (admin_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [admId, `${admId.toLowerCase()}@filters.test`, hash]
+  );
+  await sharedPool.query(
+    `INSERT INTO coordinators (coordinator_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'C3 LN Coord', TRUE, FALSE)
+     ON CONFLICT (coordinator_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [lnCrdId, `${lnCrdId.toLowerCase()}@filters.test`, hash]
+  );
+  await sharedPool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id)
+     VALUES ('faculty', $1, 'coordinator', 'campus', $2) ON CONFLICT DO NOTHING`,
+    [lnCrdId, lnCampus]
+  );
+  await sharedPool.query(
+    `INSERT INTO supervisors (supervisor_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'C3 Sup', TRUE, FALSE)
+     ON CONFLICT (supervisor_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [supId, `${supId.toLowerCase()}@filters.test`, hash]
+  );
+  await sharedPool.query(
+    `INSERT INTO students (student_id, email, password, name, campus_id, supervisor_id, must_change_password) VALUES
+       ($1, $2, $5, 'C3 LN Student', $3, $6, FALSE),
+       ($4, $7, $5, 'C3 AC Student', $8, NULL, FALSE)
+     ON CONFLICT (student_id) DO NOTHING`,
+    [stuLn, `${stuLn.toLowerCase()}@filters.test`, lnCampus, stuAc, hash, supId, `${stuAc.toLowerCase()}@filters.test`, acCampus]
+  );
+  await refreshFacts(sharedPool);
+
+  const login = async (role, email) => {
+    const r = await fetch(`${apiBase}/api/login/${role}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: pass }),
+    });
+    const b = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(b));
+    return b.token;
+  };
+  const getQ = async (url, token) => {
+    const r = await fetch(`${apiBase}${url}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+
+  try {
+    const admTok = await login("admin", `${admId.toLowerCase()}@filters.test`);
+    const crdTok = await login("coordinator", `${lnCrdId.toLowerCase()}@filters.test`);
+    const supTok = await login("supervisor", `${supId.toLowerCase()}@filters.test`);
+
+    // 1. Admin gets 403 on trainee registries, 200 on audit.
+    assert.equal((await getQ("/api/q/trainees", admTok)).status, 403);
+    assert.equal((await getQ("/api/q/audit?size=5", admTok)).status, 200);
+
+    // 2. Page size > 100 -> 400.
+    assert.equal((await getQ("/api/q/trainees?size=101", crdTok)).status, 400);
+
+    // 3. Unknown registry -> 404.
+    assert.equal((await getQ("/api/q/nonexistent", crdTok)).status, 404);
+
+    // 4. Count equals total from list query.
+    const f = encodeFilterSpec({ all: [{ dim: "hours_band", op: "eq", values: ["0-25"] }], any: [], not: [] });
+    const listRes = await getQ(`/api/q/trainees?f=${f}&size=50`, crdTok);
+    const countRes = await getQ(`/api/q/trainees/count?f=${f}`, crdTok);
+    assert.equal(listRes.status, 200, JSON.stringify(listRes.body));
+    assert.equal(countRes.status, 200);
+    assert.equal(countRes.body.total, listRes.body.total);
+    assert.ok(listRes.body.asOf, "asOf timestamp present");
+
+    // 5. Options never list out-of-scope values (LN coordinator only sees LN campus_id, never AC).
+    const optsRes = await getQ("/api/q/trainees/options?dim=campus_id", crdTok);
+    assert.equal(optsRes.status, 200, JSON.stringify(optsRes.body));
+    const campusIds = optsRes.body.values.map((v) => Number(v.id));
+    assert.ok(campusIds.includes(Number(lnCampus)), "LN campus present in options");
+    assert.ok(!campusIds.includes(Number(acCampus)), "AC campus must NOT appear in LN coordinator options");
+
+    // 6. Supervisor only sees own trainees.
+    const supRes = await getQ("/api/q/trainees?size=50", supTok);
+    assert.equal(supRes.status, 200, JSON.stringify(supRes.body));
+    assert.deepEqual(supRes.body.rows.map((r) => r.student_id), [stuLn]);
+  } finally {
+    await sharedPool.query(`DELETE FROM sessions WHERE account_id = ANY($1)`, [[admId, lnCrdId, supId]]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM students WHERE student_id = ANY($1)`, [[stuLn, stuAc]]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM supervisors WHERE supervisor_id = $1`, [supId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM role_grants WHERE account_id = $1`, [lnCrdId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [lnCrdId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM system_admins WHERE admin_id = $1`, [admId]).catch(() => undefined);
+    await sharedPool.end();
+  }
+});

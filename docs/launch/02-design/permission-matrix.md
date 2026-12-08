@@ -237,3 +237,6 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/admin/feedback` | audit.read |  |
 | `PATCH /api/admin/feedback/:id` | audit.read |  |
 | `GET /api/whats-new` | template.read |  |
+| `GET /api/q/:registry` | trainee.read |  |
+| `GET /api/q/:registry/count` | trainee.read |  |
+| `GET /api/q/:registry/options` | trainee.read |  |
