@@ -358,7 +358,6 @@ export function registerExtensionRoutes(
         WHERE s.supervisor_id = $1
           AND s.is_active = TRUE
         ORDER BY CASE WHEN a.status = 'Pending' THEN 0 ELSE 1 END, a.date DESC
-        LIMIT 500
         `,
         [auth.id]
       );
@@ -381,7 +380,6 @@ export function registerExtensionRoutes(
         LEFT JOIN supervisors sup ON sup.supervisor_id = s.supervisor_id
         WHERE TRUE${inScope.sql}
         ORDER BY a.date DESC
-        LIMIT 500
         `,
         inScope.values
       );
@@ -4452,7 +4450,7 @@ export function registerExtensionRoutes(
          WHERE ($1::int IS NULL OR v.company_id = $1::int) AND v.status = 'done'
            AND (v.student_id IS NULL OR (TRUE${scope.sql}))
            AND (v.student_id IS NOT NULL OR ${companies.sql})
-         ORDER BY v.visit_date DESC, v.id DESC LIMIT 500`,
+         ORDER BY v.visit_date DESC, v.id DESC`,
         [company === undefined ? null : Number(company), ...scope.values, ...companies.values]
       );
       return res.json({ visits: result.rows });

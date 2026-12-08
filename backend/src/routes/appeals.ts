@@ -190,8 +190,7 @@ export function registerAppealRoutes(app: express.Express, deps: Dependencies): 
          JOIN students s ON s.student_id = p.student_id
          LEFT JOIN supervisors sup ON sup.supervisor_id = s.supervisor_id
          WHERE ($1 = 'all' OR ($1 = 'open' AND p.status = 'open') OR ($1 = 'decided' AND p.status <> 'open'))${inScope.sql}
-         ORDER BY (p.status = 'open') DESC, p.created_at ASC
-         LIMIT 500`,
+         ORDER BY (p.status = 'open') DESC, p.created_at ASC`,
         [status, ...inScope.values]
       );
       return res.json({ appeals: result.rows });

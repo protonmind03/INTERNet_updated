@@ -83,8 +83,8 @@ export function registerClearanceRoutes(app: express.Express, deps: Dependencies
     return true;
   }
 
-  // The board: every active student in the filters, with their readiness (at most BOARD_LIMIT).
-  const BOARD_LIMIT = 2000;
+  // Plan C (F-14): no silent 2,000-row drop; return total alongside truncated flag.
+  const BOARD_LIMIT = 25000;
   app.get("/api/coordinator/clearance", requireStaff, async (req, res) => {
     try {
       const read = readStudentFilters(req.query as Record<string, unknown>);

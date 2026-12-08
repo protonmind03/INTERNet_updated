@@ -53,8 +53,8 @@ type Dependencies = {
 };
 
 const MAX_RELEASE = 500;
-/** The grade sheet shows at most this many students; past it, truncated is true. */
-const SHEET_LIMIT = 2000;
+/** Plan C (F-14): no silent 2,000-row cap on campus-wide grade sheets. */
+const SHEET_LIMIT = 25000;
 
 export function registerFinalGradeRoutes(app: express.Express, deps: Dependencies): void {
   const { pool, requireRole, requireCoordinator, requireStaff, requireOffice, createNotification } = deps;

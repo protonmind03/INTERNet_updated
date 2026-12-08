@@ -4516,7 +4516,6 @@ app.get(
           ORDER BY
             a.date DESC,
             a.id DESC
-          LIMIT 3000
           `,
           [supervisor.supervisor_id]
         );
@@ -7776,7 +7775,6 @@ app.get(
           AND s.is_active = TRUE
           AND ($1::text IS NULL OR a.student_id = $1)${inScope.sql}
         ORDER BY a.date DESC, a.id DESC
-        LIMIT 300
         `,
         [studentId, ...inScope.values]
       );
@@ -10701,7 +10699,6 @@ app.get(
           AND NOT ${restrictedDocument("d")}
         ORDER BY CASE WHEN d.status = 'Pending' THEN 0 ELSE 1 END,
                  d.uploaded_at DESC, d.id DESC
-        LIMIT 1000
         `,
         [auth.id]
       );
@@ -10742,7 +10739,6 @@ app.get(
           LEFT JOIN supervisors sup ON sup.supervisor_id = s.supervisor_id
           WHERE TRUE${scope.ofStudent("d.student_id")}
           ORDER BY d.uploaded_at DESC, d.id DESC
-          LIMIT 500
           `
       );
       const [documents, progress, requirements] = await Promise.all([
