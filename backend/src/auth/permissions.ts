@@ -464,6 +464,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/announcements/preview": { resource: "announcement", action: "create" },
   "POST /api/announcements": { resource: "announcement", action: "create" },
   "GET /api/announcements/:id/unread": { resource: "announcement", action: "read" },
+  "POST /api/offline/daily-report": { resource: "journal", action: "create" },
+  "POST /api/offline/weekly-report": { resource: "journal", action: "create" },
 };
 
 /** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */
