@@ -103,6 +103,20 @@ LANGUAGE sql IMMUTABLE AS $$
   END
 $$;
 
+-- The one rule for a version the client names for a new row (Task 7 review M1, N2): this
+-- form's version in force, or one superseded in the last 30 days (an offline draft is
+-- that recent). Never a draft, one awaiting approval, another form's, an older one or a
+-- purged one. The pin trigger below and the API's clientPin (templates/pinning.ts) both
+-- call it, so the two cannot drift apart.
+CREATE OR REPLACE FUNCTION form_template_version_pinnable(version_id INTEGER, form_code TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+    WHERE v.id = version_id AND t.code = form_code AND v.published_at IS NOT NULL AND v.published_at <= NOW()
+      AND (v.status = 'published' OR (v.status = 'archived' AND v.archived_at >= NOW() - interval '30 days'))
+  )
+$$;
+
 CREATE OR REPLACE FUNCTION form_template_pin() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -141,13 +155,9 @@ BEGIN
   IF given IS NOT NULL THEN
     -- A version the client started on (offline, from its cached copy): this form's
     -- version in force, or one superseded in the last 30 days (Task 7 review M1: an
-    -- offline draft is that recent). Never a draft, a version awaiting approval,
-    -- another form's, an older one or a purged one. The API checks the same first (400).
-    IF form_code IS NULL OR NOT EXISTS (
-      SELECT 1 FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
-      WHERE v.id = given AND t.code = form_code AND v.published_at IS NOT NULL AND v.published_at <= NOW()
-        AND (v.status = 'published' OR (v.status = 'archived' AND v.archived_at >= NOW() - interval '30 days'))
-    ) THEN
+    -- offline draft is that recent): form_template_version_pinnable, the rule the API
+    -- checks first (400).
+    IF form_code IS NULL OR NOT form_template_version_pinnable(given, form_code) THEN
       RAISE EXCEPTION '%: version % is not the version of % in force, nor one superseded in the last 30 days', TG_TABLE_NAME, given, COALESCE(form_code, 'its form') USING ERRCODE = '23514';
     END IF;
     RETURN NEW;

@@ -1,0 +1,63 @@
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ upload: a .docx becomes a draft with its fields, stored under a random key; the name and bad files are refused (2707.5386ms)
+✔ upload: the virus scan, when on, fails closed (15.7759ms)
+✔ upload: the stored copy drops the local attachedTemplate link; its sha256 is the stored bytes' (156.8933ms)
+✔ edit: text and field changes make a new draft and never change the version edited (88.8097ms)
+✔ preview fills only fixture data and lists unknown sources (114.4326ms)
+✔ uploader cannot approve (403) (45.599ms)
+✔ coordinator cannot approve (403) (24.7295ms)
+✔ director approves with exact typed text (50.1402ms)
+✔ wrong typed text → 400 (62.5041ms)
+✔ admin approves only when no director is active and it is flagged (39.3888ms)
+✔ approve refuses a version with no stored file (the seeder has not run) (12.3827ms)
+✔ publish archives the previous version (94.9568ms)
+✔ concurrent publish → one published, other 409 (239.8564ms)
+✔ effective date in the past publishes now (72.8414ms)
+✔ scheduled version publishes when due (102.8376ms)
+✔ schedule: a date for a waiting version, and a new date (past: now) for an approved one (107.9315ms)
+✔ reject: back to draft with a reason; it can be sent again (44.5414ms)
+✔ removed field in use blocks publish without mapping (163.4289ms)
+✔ a guessed rename counts as removed: it blocks publish until a mapping confirms it (133.9896ms)
+✔ a tag the app cannot fill (raw XML) is refused at submit and at approval (31.1209ms)
+✔ a version sent before another was published must be sent again (409) (123.0552ms)
+✔ rollback re-publishes the previous version and is audited (102.1878ms)
+✔ every transition writes audit_log, in its own transaction (105.0542ms)
+✔ a seeded version is never approved under the admin fallback: only the Director (I1) (48.5751ms)
+✔ A uploads, B edits, A cannot approve: every maker of the unpublished chain is refused (I2) (85.2344ms)
+✔ a blocked rollback gets through with mappings, and never uses the target's old ones (I3) (125.4895ms)
+✔ the fallback admin may not be an account the uploader made (I4) (48.4042ms)
+✔ the fallback admin may not be an account made after the version was uploaded (I4) (20.3718ms)
+✔ a character reference that is not a character is a 400, not a 500 (M3) (1.8294ms)
+✔ an edit of the archived seed FM-10b, never approved, still needs the Director (N1) (757.6172ms)
+✔ edited_from cannot change once a version has left draft (N6) (53.2032ms)
+✔ history, diff and file: coordinators see what has been in force, for their campus only (226.7551ms)
+✔ the API: everyone signed in reads the library; only the admin uploads; a coordinator cannot approve (771.1038ms)
+✔ a scheduled version that can no longer go out is told once to its approver and the admins, and no longer tried (T4 M1) (133.9368ms)
+✔ the versions list shows a failed schedule and its reason, and a cleared one after it is sent back (T6 M8) (121.6263ms)
+✔ a transient failure of the publish job is not marked failed: it is tried again next minute (T4 M1) (88.4621ms)
+✔ the API server schedules templates.publish_due every minute (59.1116ms)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+✔ with no version in force a report keeps no pin, and the app is told there is none (ruling P1) (7920.779ms)
+✔ a weekly report started on v1 stays v1 after v2 is published (177.6775ms)
+✔ a new weekly report after the effective date uses v2 (99.2401ms)
+✔ the server refuses a version the app names that is not one of the form's in-force versions (400) (100.9302ms)
+✔ every submission table is pinned by the database: a day's report, a document by its form, a hard copy by its record (43.9041ms)
+✔ form_outputs logs version and sha256 (28.9989ms)
+✔ the publish block finds a real open report pinned to the version in force (49.5112ms)
+✔ an in-progress report started on v1 still fills from v1 online once v2 is in force: the app reads its pin and v1's details (I1) (48.601ms)
+✔ the feedback form's read and save give its pin (I1) (18.5543ms)
+✔ the other submission tables are pinned to their own forms: a final evaluation, an overtime request, a site visit, a final evaluation's hard copy (M7) (45.6501ms)
+✔ the app may name only the version in force or one superseded in the last 30 days; never older, never purged (M1) (68.4658ms)
+✔ an output log sent again is recorded once (the app's own id), and a trainee's logs are capped per minute (M3) (247.2631ms)
+✔ the end-to-end setup script refuses any database but this machine's, and any server (I2) (877.0553ms)
+✔ the setup script reads the connection's final host: a host= or hostaddr= in the query, or PGHOST, that is not this machine is refused (T7 N5) (883.748ms)
+✔ the 30-day rule is one database function, used by the trigger and by the app's check alike: day 29 accepted, day 31 refused (T7 N2) (51.2928ms)
+ℹ tests 52
+ℹ suites 0
+ℹ pass 52
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64732.9061
+API log: /c/Users/MSI~1/AppData/Local/Temp/claude/s/053912715224/scratchpad/api-tests.log

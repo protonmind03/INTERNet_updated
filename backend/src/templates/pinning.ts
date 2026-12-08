@@ -59,7 +59,8 @@ export type PublishedVersion = {
 
 /**
  * How long a superseded version may still be named by the app for a new row: an offline
- * draft started on the version then in force is that recent (review M1).
+ * draft started on the version then in force is that recent (review M1). For messages
+ * only: the rule itself is the database's form_template_version_pinnable (T7 N2).
  */
 export const PIN_GRACE_DAYS = 30;
 
@@ -97,8 +98,8 @@ export async function publishedVersion(ctx: Ctx, code: string, pinned?: unknown)
  * The version a client says a new row of `code` was started on, checked: a whole
  * number naming this form's version in force, or one superseded in the last
  * PIN_GRACE_DAYS days (review M1); never a draft, one awaiting approval, another
- * form's, one that goes into force only later, an older or a purged one. Migration
- * 101's trigger holds the same rule. Absent: null (the database pins the version in force).
+ * form's, one that goes into force only later, an older or a purged one. The rule is
+ * migration 101's form_template_version_pinnable, which its pin trigger calls too. Absent: null (the database pins the version in force).
  */
 export async function clientPin(db: Query, code: string, value: unknown): Promise<number | null> {
   if (value === undefined || value === null || value === "") return null;
@@ -106,11 +107,9 @@ export async function clientPin(db: Query, code: string, value: unknown): Promis
   if (Number.isNaN(id)) throw refuse(400, "BAD_TEMPLATE_VERSION", "The form version this was started on is not a valid one.");
   const found = (
     await db.query<{ ok: boolean }>(
-      `SELECT (v.published_at IS NOT NULL AND v.published_at <= NOW()
-               AND (v.status = 'published' OR (v.status = 'archived' AND v.archived_at >= NOW() - make_interval(days => $3)))) AS ok
-       FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
-       WHERE v.id = $1 AND t.code = $2`,
-      [id, code, PIN_GRACE_DAYS]
+      // The rule lives in one place, the database function the pin trigger uses too (T7 N2).
+      `SELECT form_template_version_pinnable($1, $2) AS ok`,
+      [id, code]
     )
   ).rows[0];
   if (!found?.ok) {

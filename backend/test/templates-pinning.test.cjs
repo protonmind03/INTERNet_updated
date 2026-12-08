@@ -474,3 +474,48 @@ test("the end-to-end setup script refuses any database but this machine's, and a
     assert.match(run.stderr, /only against a database on this machine/i, what);
   }
 });
+
+test("the setup script reads the connection's final host: a host= or hostaddr= in the query, or PGHOST, that is not this machine is refused (T7 N5)", () => {
+  const script = path.join(backendDir, "..", "e2e", "tests", "support", "publish-form.cjs");
+  const tsx = require.resolve("tsx/cli");
+  const clean = { ...process.env };
+  for (const name of Object.keys(clean)) if (name.startsWith("RAILWAY_ENVIRONMENT") || name === "NODE_ENV" || name.startsWith("PG")) delete clean[name];
+  for (const [what, env] of [
+    ["host= in the query", { ...clean, DATABASE_PUBLIC_URL: "postgresql://postgres@localhost:5434/internet_ojt?host=db.example.invalid" }],
+    ["hostaddr= in the query", { ...clean, DATABASE_PUBLIC_URL: "postgresql://postgres@localhost:5434/internet_ojt?hostaddr=203.0.113.7" }],
+    ["two hosts", { ...clean, DATABASE_PUBLIC_URL: "postgresql://postgres@localhost,db.example.invalid:5434/internet_ojt" }],
+    ["no host, PGHOST elsewhere", { ...clean, DATABASE_PUBLIC_URL: "postgresql:///internet_ojt", PGHOST: "db.example.invalid" }],
+  ]) {
+    const run = spawnSync(process.execPath, [tsx, script, "FM-AA-INT-17"], { env, encoding: "utf8", timeout: 60_000 });
+    assert.notEqual(run.status, 0, `${what}: ${run.stdout}`);
+    assert.match(run.stderr, /only against a database on this machine/i, what);
+  }
+});
+
+test("the 30-day rule is one database function, used by the trigger and by the app's check alike: day 29 accepted, day 31 refused (T7 N2)", async () => {
+  // One rule in one place: the trigger and clientPin both call it, so they cannot drift.
+  const fn = (await pool.query(`SELECT to_regprocedure('form_template_version_pinnable(integer, text)') IS NOT NULL AS ok`)).rows[0];
+  assert.equal(fn.ok, true, "form_template_version_pinnable(integer, text) exists");
+  const trigger = (await pool.query(`SELECT pg_get_functiondef('form_template_pin()'::regprocedure) AS src`)).rows[0].src;
+  assert.match(trigger, /form_template_version_pinnable\(/, "the trigger uses it");
+  const source = require("node:fs").readFileSync(path.join(backendDir, "src", "templates", "pinning.ts"), "utf8");
+  assert.match(source, /form_template_version_pinnable\(/, "clientPin uses it");
+  assert.doesNotMatch(source, /archived_at >= NOW\(\)/, "clientPin holds no copy of the rule");
+
+  const v2 = await versionRow("FM-AA-INT-19", "1.1");
+  assert.equal(v2.status, "archived");
+  const insertDirect = (week) =>
+    pool.query(`INSERT INTO journals (student_id, week_start, activities, learnings, template_version_id) VALUES ('T7-STU-1', $1, 'x', 'y', $2)`, [week, v2.id]);
+  // Superseded 29 days ago: the route and the trigger both accept it.
+  await pool.query(`UPDATE form_template_versions SET archived_at = NOW() - interval '29 days' WHERE id = $1`, [v2.id]);
+  assert.equal((await writeWeek(monday(12), { template_version_id: v2.id })).status, 201);
+  assert.equal(await pinOf(monday(12)), v2.id);
+  await insertDirect(monday(13));
+  assert.equal(await pinOf(monday(13)), v2.id);
+  // 31 days ago: both refuse it.
+  await pool.query(`UPDATE form_template_versions SET archived_at = NOW() - interval '31 days' WHERE id = $1`, [v2.id]);
+  const late = await writeWeek(monday(14), { template_version_id: v2.id });
+  assert.equal(late.status, 400, JSON.stringify(late.body));
+  assert.equal(late.body.code, "BAD_TEMPLATE_VERSION");
+  await assert.rejects(insertDirect(monday(15)), (e) => e.code === "23514");
+});

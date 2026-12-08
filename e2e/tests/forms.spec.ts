@@ -16,8 +16,9 @@ import { api, apiSession, signIn } from "./helpers";
 | changed to "Rev. 9") in force with the backend's own lifecycle code
 | (support/publish-form.cjs), then the trainee saves the Internship Time
 | Frame from Fill and print, online and then offline from the kept copy.
-| Then a feedback form (FM-AA-INT-20) started on v1.0 is printed after v1.1
-| is in force: still v1.0's file, and logged as v1.0 (Task 7 review I1).
+| Then a feedback form (FM-AA-INT-20) started on the version in force is
+| printed after the next one goes into force: still the first one's file, and
+| logged as it (Task 7 review I1). It works on a used database too (T7 N1).
 |
 | Needs DATABASE_PUBLIC_URL and PRIVATE_UPLOAD_DIR, as the API has them.
 |
@@ -120,30 +121,36 @@ test("offline trainee with the copy kept on the phone still produces the docx", 
 test("a feedback form started on v1 still prints v1 online after v2 is in force", async ({ page }) => {
   const student = await apiSession("student");
   const form = `/api/students/${encodeURIComponent(student.id)}/feedback-form`;
-  // FM-AA-INT-20 v1.0 in force, and the trainee's form started afresh on it.
-  const v1 = publishForm("FM-AA-INT-20", "--only-first", `--reset-feedback=${student.id}`);
-  expect(v1).toMatchObject({ version: "1.0", status: "published", psu_revision: "Rev. 1" });
+  // "v1" is whichever version of FM-AA-INT-20 is in force now (v1.0 on a fresh database,
+  // a later one when the journeys ran before or a retry runs it again: T7 N1), and the
+  // trainee's form is started afresh on it.
+  const v1 = publishForm("FM-AA-INT-20", "--in-force", `--reset-feedback=${student.id}`);
+  expect(v1).toMatchObject({ status: "published" });
+  expect(v1.psu_revision).toMatch(/^Rev\. \d+$/);
   const started = await api<{ form: { template_version_id: number | null } }>(student.token, "PUT", form, { ratings: {}, problems_met: "", other_concerns: "" });
   expect(started.status, JSON.stringify(started.body)).toBe(200);
   expect(started.body.form.template_version_id).toBe(v1.id);
-  // v1.1 ("Rev. 9") goes into force while the form is still being written.
-  const v2 = publishForm("FM-AA-INT-20");
-  expect(v2).toMatchObject({ version: "1.1", status: "published", psu_revision: "Rev. 9" });
+  // The next version (its header's revision one higher) goes into force while the form is still being written.
+  const v2 = publishForm("FM-AA-INT-20", "--next");
+  expect(v2.status).toBe("published");
+  expect(v2.id).not.toBe(v1.id);
+  expect(v2.psu_revision).not.toBe(v1.psu_revision);
+  const compact = (revision: string) => revision.replace(/\s+/g, "");
 
   try {
     await signIn(page, "student");
     await page.goto("/student/resolution?tab=evaluation");
     const preview = page.getByRole("article", { name: "Student-Intern's Feedback Form" });
     await expect(preview.locator(".pf-code")).toContainText("FM-AA-INT-20");
-    await expect(preview.locator(".pf-code")).toContainText("Rev. 1");
-    await expect(preview.locator(".pf-code")).not.toContainText("Rev. 9");
+    await expect(preview.locator(".pf-code")).toContainText(v1.psu_revision);
+    await expect(preview.locator(".pf-code")).not.toContainText(v2.psu_revision);
 
-    // Online, the Word file is v1.0's own file, and it is logged as v1.0.
+    // Online, the Word file is v1's own file, and it is logged as v1.
     const logged = page.waitForRequest((request) => request.method() === "POST" && /\/api\/templates\/FM-AA-INT-20\/versions\/[^/]+\/outputs$/.test(request.url()));
     const { headers } = await wordText(await saveWord(page));
-    expect(headers.replace(/\s+/g, "")).toContain("Rev.1");
-    expect(headers.replace(/\s+/g, "")).not.toContain("Rev.9");
-    expect((await logged).url()).toContain("/versions/1.0/outputs");
+    expect(headers.replace(/\s+/g, "")).toContain(compact(v1.psu_revision));
+    expect(headers.replace(/\s+/g, "")).not.toContain(compact(v2.psu_revision));
+    expect((await logged).url()).toContain(`/versions/${v1.version}/outputs`);
     await expect(page.getByText("Saved as a Word file in your downloads.", { exact: true })).toBeVisible();
   } finally {
     // Left sent, as the earlier journeys (change1108) left it.

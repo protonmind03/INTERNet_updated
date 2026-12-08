@@ -1,0 +1,12 @@
+# T7 N1 GREEN: forms.spec (journeys) run twice on the same database (fresh Postgres 5434, API 5055, site 4173)
+Running 3 tests using 1 worker
+  ok 1 [journeys] › tests\forms.spec.ts:80:5 › trainee prints FM-17 from the library with the published revision in the header (4.2s)
+  ok 2 [journeys] › tests\forms.spec.ts:96:5 › offline trainee with the copy kept on the phone still produces the docx (4.0s)
+  ok 3 [journeys] › tests\forms.spec.ts:121:5 › a feedback form started on v1 still prints v1 online after v2 is in force (7.5s)
+  3 passed (19.0s)
+=== second run on the same database ===
+Running 3 tests using 1 worker
+  ok 1 [journeys] › tests\forms.spec.ts:80:5 › trainee prints FM-17 from the library with the published revision in the header (4.3s)
+  ok 2 [journeys] › tests\forms.spec.ts:96:5 › offline trainee with the copy kept on the phone still produces the docx (3.8s)
+  ok 3 [journeys] › tests\forms.spec.ts:121:5 › a feedback form started on v1 still prints v1 online after v2 is in force (7.3s)
+  3 passed (18.0s)

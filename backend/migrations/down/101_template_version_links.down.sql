@@ -13,6 +13,7 @@ DROP TRIGGER IF EXISTS overtime_requests_template_pin ON overtime_requests;
 DROP TRIGGER IF EXISTS site_visits_template_pin ON site_visits;
 DROP TRIGGER IF EXISTS hard_copies_template_pin ON hard_copies;
 DROP FUNCTION IF EXISTS form_template_pin();
+DROP FUNCTION IF EXISTS form_template_version_pinnable(INTEGER, TEXT);
 DROP FUNCTION IF EXISTS form_template_code_of_document(TEXT);
 ALTER TABLE documents DROP COLUMN IF EXISTS template_version_id;
 ALTER TABLE journals DROP COLUMN IF EXISTS template_version_id;
