@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { checkAccessibility, signIn } from "./helpers";
+import { expectAccessible, signIn } from "./helpers";
 
 /*
 |--------------------------------------------------------------------------
@@ -39,11 +39,11 @@ test.describe("Unified filter panel", () => {
 
     const dialog = page.getByRole("dialog");
     if (await dialog.isVisible().catch(() => false)) {
-      await checkAccessibility(page, "Filter sheet open on phone");
+      await expectAccessible(page, "Filter sheet open on phone");
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
     } else {
-      await checkAccessibility(page, "Phone filter controls open");
+      await expectAccessible(page, "Phone filter controls open");
     }
   });
 });

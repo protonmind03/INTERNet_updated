@@ -1,106 +1,161 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import FilterPanel, { type FilterDimensionConfig, type SortOption } from "../../components/filters/FilterPanel";
+import { INSTRUCTOR_TRAINEE_PRESETS } from "../../components/filters/presets";
 import { Card, EmptyState, ErrorNotice, ProgressBar, SkeletonRows, StatusBadge } from "../../components/ui";
-import { errorText } from "../../lib/toast";
-import { coordinatorRequest } from "../coordinator/request";
+import { useQueryFilter } from "../../lib/useQueryFilter";
 import InstructorLayout from "./InstructorLayout";
 
 /*
 |--------------------------------------------------------------------------
-| THE INSTRUCTOR'S TRAINEES (Plan B Task 6)
+| THE INSTRUCTOR'S TRAINEES (Plan B Task 6 + Plan C Task 8)
 |--------------------------------------------------------------------------
 |
-| Everyone in the sections they teach, with the hours verified so far. The
-| list is whatever the server lets this instructor see (their sections only).
+| Powered by the unified filter engine (/api/q/trainees) scoped strictly
+| to the sections this instructor teaches, with C3 quick-filter chips,
+| URL-synced filters, offline cache banner, and CSV/XLSX export.
 |
 */
 
-type Trainee = {
+type TraineeFactRow = {
   student_id: string;
   name: string;
-  company: string | null;
-  program: string | null;
-  section: string | null;
+  email: string;
   required_hours: number;
-  verified_hours: number;
-  at_risk: boolean;
+  hours_rendered: number;
+  hours_band: string;
+  deployment_status: string | null;
+  needs_support: boolean;
+  docs_missing: number;
+  docs_pending: number;
 };
 
+const DIMENSIONS: FilterDimensionConfig[] = [
+  { dim: "block_id", label: "Section / block", allLabel: "All my sections" },
+  {
+    dim: "hours_band",
+    label: "Hours progress",
+    staticOptions: [
+      { id: "0-25", label: "0–25%" },
+      { id: "25-50", label: "25–50%" },
+      { id: "50-75", label: "50–75%" },
+      { id: "75-99", label: "75–99%" },
+      { id: "100", label: "100% completed" },
+    ],
+  },
+  {
+    dim: "deployment_status",
+    label: "Deployment status",
+    staticOptions: [
+      { id: "deployed", label: "Deployed" },
+      { id: "unassigned", label: "Not yet deployed" },
+      { id: "completed", label: "Completed" },
+      { id: "on_leave", label: "On leave" },
+    ],
+  },
+  { dim: "needs_support", label: "Needs support", kind: "boolean" },
+];
+
+const SORTS: SortOption[] = [
+  { value: "name_asc", label: "Name (A–Z)" },
+  { value: "hours_desc", label: "Hours rendered (high)" },
+  { value: "hours_asc", label: "Hours rendered (low)" },
+  { value: "activity_desc", label: "Most recent activity" },
+];
+
 export default function InstructorTrainees() {
-  const [params, setParams] = useSearchParams();
-  const [trainees, setTrainees] = useState<Trainee[] | null>(null);
-  const [error, setError] = useState("");
-  const section = params.get("section");
+  const filter = useQueryFilter<TraineeFactRow>("trainees", {
+    role: "coordinator",
+    presets: INSTRUCTOR_TRAINEE_PRESETS,
+    defaultSort: "name_asc",
+    pageSize: 50,
+  });
 
-  const load = useCallback(async () => {
-    try {
-      const data = await coordinatorRequest<{ trainees: Trainee[] }>("/api/instructor/trainees");
-      setTrainees(data.trainees);
-      setError("");
-    } catch (loadError) {
-      setError(errorText(loadError, "Your trainees could not be loaded."));
-    }
-  }, []);
-
-  useEffect(() => {
-    void Promise.resolve().then(load);
-  }, [load]);
-
-  const sections = useMemo(() => [...new Set((trainees ?? []).map((row) => row.section).filter((value): value is string => Boolean(value)))], [trainees]);
-  const shown = (trainees ?? []).filter((row) => !section || row.section === section);
+  const { rows, total, page, size, loading, error } = filter.query;
+  const totalPages = Math.max(1, Math.ceil(total / size));
 
   return (
     <InstructorLayout title="Trainees" subtitle="In the sections you teach">
       <div className="space-y-4">
-        {error && <ErrorNotice message={error} onRetry={() => void load()} />}
-        {sections.length > 1 && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Section">
-            {[null, ...sections].map((name) => (
-              <button
-                key={name ?? "all"}
-                type="button"
-                aria-pressed={section === name || (!section && name === null)}
-                onClick={() => setParams(name ? { section: name } : {})}
-                className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${
-                  section === name || (!section && name === null) ? "border-[#121a5e] bg-[#121a5e] text-white" : "border-slate-300 bg-white text-slate-800"
-                }`}
-              >
-                {name ?? "All sections"}
-              </button>
-            ))}
-          </div>
-        )}
+        <FilterPanel
+          filter={filter}
+          dimensions={DIMENSIONS}
+          sorts={SORTS}
+          showExport
+          searchPlaceholder="Search trainee name, student ID, or email…"
+        />
+
+        {error && <ErrorNotice message={error} onRetry={filter.refresh} />}
+
         <Card>
-          {!trainees ? (
+          {loading && rows.length === 0 ? (
             <SkeletonRows rows={4} />
-          ) : shown.length === 0 ? (
-            <EmptyState icon="users" title="No trainees here yet" description="Trainees appear once the coordinator places them in your sections." />
+          ) : rows.length === 0 ? (
+            <EmptyState
+              icon="users"
+              title="No matching trainees"
+              description={
+                filter.activeCount > 0
+                  ? "Try clearing one of your active filters."
+                  : "Trainees appear once the coordinator places them in your sections."
+              }
+            />
           ) : (
-            <ul className="divide-y divide-slate-100">
-              {shown.map((row) => {
-                const percent = row.required_hours > 0 ? Math.min(100, Math.round((row.verified_hours / row.required_hours) * 100)) : 0;
-                return (
-                  <li key={row.student_id} className="px-4 py-3 sm:px-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{row.name}</p>
-                      <span className="flex items-center gap-2 text-xs text-slate-600">
-                        {row.at_risk && <StatusBadge status="Follow up" tone="waiting" />}
-                        {row.section}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-600">{row.company || "No company yet"}</p>
-                    <div className="mt-2 flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
-                        <ProgressBar value={percent} label={`${row.name}: ${row.verified_hours} of ${row.required_hours} hours`} />
+            <>
+              <ul className="divide-y divide-slate-100">
+                {rows.map((row) => {
+                  const required = Number(row.required_hours) || 0;
+                  const rendered = Number(row.hours_rendered) || 0;
+                  const percent = required > 0 ? Math.min(100, Math.round((rendered / required) * 100)) : 0;
+                  return (
+                    <li key={row.student_id} className="px-4 py-3 sm:px-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">{row.name}</p>
+                          <p className="text-xs text-slate-500">
+                            {row.student_id}
+                            {row.deployment_status ? ` · ${row.deployment_status}` : ""}
+                            {row.docs_pending > 0 ? ` · ${row.docs_pending} pending docs` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {row.needs_support && <StatusBadge status="Needs support" tone="warn" />}
+                          <span className="text-xs font-semibold tabular-nums text-slate-700">
+                            {rendered.toFixed(1)} / {required} h ({percent}%)
+                          </span>
+                        </div>
                       </div>
-                      <span className="shrink-0 text-xs font-semibold text-slate-700">
-                        {Math.round(row.verified_hours)} / {row.required_hours} h
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                      <div className="mt-2">
+                        <ProgressBar value={percent} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-600 sm:px-5">
+                  <span>
+                    Page {page} of {totalPages} ({total.toLocaleString()} total)
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => filter.setPage(page - 1)}
+                      className="min-h-10 rounded-lg border border-slate-300 px-3 font-semibold disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => filter.setPage(page + 1)}
+                      className="min-h-10 rounded-lg border border-slate-300 px-3 font-semibold disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </Card>
       </div>
