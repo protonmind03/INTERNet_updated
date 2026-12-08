@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import EntryPictures from "../../components/EntryPictures";
 import Icon from "../../components/Icon";
+import QueueStatus from "../../components/QueueStatus";
+import { enqueueReport } from "../../lib/offlineReportQueue";
 import { Button, ConfirmDialog, ErrorNotice, SkeletonRows } from "../../components/ui";
 import { MAX_PICTURES, preparePicture, uploadPicture } from "../../lib/attachments";
 import { formatHours, formatTime } from "../../lib/format";
@@ -163,6 +165,9 @@ export default function DailyReports() {
           <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-psu-600" /> Report written</span>
           <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-psu-300" /> More than one event</span>
         </p>
+        <div className="mt-3">
+          <QueueStatus />
+        </div>
       </section>
 
       {loading || !studentId ? (
@@ -227,8 +232,16 @@ function DayReport({
     // What the server has: a day opened with the time-out note in it is saved as a draft at once.
     start: report?.summary ?? "",
     save: async (value) => {
-      const { report: saved } = await traineeRecord.saveDay(studentId, day, value);
-      onChanged({ ...(latest.current ?? { entries: [] }), ...saved, entries: latest.current?.entries ?? entries });
+      try {
+        const { report: saved } = await traineeRecord.saveDay(studentId, day, value);
+        onChanged({ ...(latest.current ?? { entries: [] }), ...saved, entries: latest.current?.entries ?? entries });
+      } catch (err) {
+        if ((!navigator.onLine || err instanceof TypeError) && value.trim().length > 0) {
+          await enqueueReport("daily_report", { date: day, body: value });
+          return;
+        }
+        throw err;
+      }
     },
   });
 

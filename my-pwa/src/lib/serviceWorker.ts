@@ -1,32 +1,50 @@
 import { toast } from "./toast";
+import { anyDirty, onDirtyChange } from "./dirtyForms";
+import { QUEUE_CHANGED, waitingSteps } from "./offlineQueue";
+import { pendingReports, REPORT_QUEUE_CHANGED } from "./offlineReportQueue";
 
 /*
 |--------------------------------------------------------------------------
-| SERVICE WORKER: REGISTRATION AND UPDATES
+| SERVICE WORKER: REGISTRATION AND SAFE UPDATES (Plan E Task 3)
 |--------------------------------------------------------------------------
 |
-| The worker itself is src/service-worker.ts. This file registers it and
-| handles a new version: the new worker installs in the background and
-| waits, the person sees "Update available" with a Reload action, and only
-| then does it take over. Nothing reloads by itself, so nobody loses what
-| they were typing.
-|
-| The worker exists only in a built app (`npm run build`, then
-| `npm run preview`, or the deployed site). `npm run dev` has none.
+| A new worker installs in the background and waits. Before offering a
+| reload, we check both the dirty-form registry (dirtyForms.ts) and the
+| offline queues (time-in steps + daily/weekly reports):
+|   - If a form has unsaved text OR the queue has unsent items, we show
+|     "Update after you send this" without reloading, and re-prompt once
+|     both clear (Review Focus #3).
+|   - Reload happens ONLY on an explicit tap of "Reload".
 |
 */
 
 const WORKER_URL = "/service-worker.js";
-// Not more often than this, however many times the app is brought forward.
 const CHECK_EVERY_MS = 15 * 60 * 1000;
 
 let offered: ServiceWorker | null = null;
+let deferredWorker: ServiceWorker | null = null;
+let deferredNotified = false;
 let reloadAsked = false;
 
-function offerUpdate(waiting: ServiceWorker): void {
-  // One offer per waiting worker, however many times it is noticed.
+async function hasPendingQueue(): Promise<boolean> {
+  try {
+    const [steps, reports] = await Promise.all([waitingSteps(), pendingReports()]);
+    return steps.length > 0 || reports.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function isBusyWithWork(): Promise<boolean> {
+  if (anyDirty()) return true;
+  return hasPendingQueue();
+}
+
+function showReloadOffer(waiting: ServiceWorker): void {
   if (offered === waiting) return;
   offered = waiting;
+  deferredWorker = null;
+  deferredNotified = false;
   toast.sticky("Update available. Reload to get the latest version.", {
     label: "Reload",
     onClick: () => {
@@ -36,22 +54,49 @@ function offerUpdate(waiting: ServiceWorker): void {
   });
 }
 
+async function offerUpdate(waiting: ServiceWorker): Promise<void> {
+  if (offered === waiting) return;
+  if (await isBusyWithWork()) {
+    deferredWorker = waiting;
+    if (!deferredNotified) {
+      deferredNotified = true;
+      toast.info("Update ready — we will offer to reload after you finish or send your work.");
+    }
+    return;
+  }
+  showReloadOffer(waiting);
+}
+
+async function maybeFlushDeferredOffer(): Promise<void> {
+  if (!deferredWorker) return;
+  if (await isBusyWithWork()) return;
+  showReloadOffer(deferredWorker);
+}
+
 function watch(registration: ServiceWorkerRegistration): void {
-  // A version that finished installing before this page opened.
   if (registration.waiting && navigator.serviceWorker.controller) {
-    offerUpdate(registration.waiting);
+    void offerUpdate(registration.waiting);
   }
 
   registration.addEventListener("updatefound", () => {
     const incoming = registration.installing;
     if (!incoming) return;
     incoming.addEventListener("statechange", () => {
-      // "installed" with a worker already in charge means an update; with
-      // none, it is the very first install and there is nothing to offer.
       if (incoming.state === "installed" && navigator.serviceWorker.controller) {
-        offerUpdate(incoming);
+        void offerUpdate(incoming);
       }
     });
+  });
+
+  // Re-check whenever drafts or offline queues clear
+  onDirtyChange(() => {
+    void maybeFlushDeferredOffer();
+  });
+  window.addEventListener(QUEUE_CHANGED, () => {
+    void maybeFlushDeferredOffer();
+  });
+  window.addEventListener(REPORT_QUEUE_CHANGED, () => {
+    void maybeFlushDeferredOffer();
   });
 
   let lastCheck = Date.now();
@@ -66,8 +111,6 @@ function watch(registration: ServiceWorkerRegistration): void {
 export function registerServiceWorker(): void {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
 
-  // The page reloads once, and only after Reload was pressed. The first
-  // install also changes the controller, and must not reload anything.
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!reloadAsked) return;
     reloadAsked = false;
@@ -78,8 +121,8 @@ export function registerServiceWorker(): void {
     navigator.serviceWorker
       .register(WORKER_URL)
       .then(watch)
-      .catch((error) => {
-        console.error("SERVICE WORKER REGISTRATION ERROR:", error);
+      .catch(() => {
+        /* Running over plain HTTP on a LAN, or blocked by browser settings. */
       });
   });
 }

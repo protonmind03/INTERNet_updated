@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { clearDraft, readDraft, saveDraft, type OfflineRole } from "./offlineStore";
+import { markClean, markDirty } from "./dirtyForms";
 
 /**
  * Keeps what someone is typing in a field, so a closed dialog, a reload or a
@@ -41,6 +42,15 @@ export function useDraft(
       active = false;
     };
   }, [role, name]);
+
+  // Plan E Task 3: mark dirty while unsaved text exists so SW updates wait.
+  useEffect(() => {
+    if (!name) return;
+    const key = `${role}:${name}`;
+    if (value.trim().length > 0) markDirty(key);
+    else markClean(key);
+    return () => markClean(key);
+  }, [role, name, value]);
 
   // True while a change waits for its save.
   const pending = useRef(false);

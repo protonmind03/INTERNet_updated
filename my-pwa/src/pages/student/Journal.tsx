@@ -19,6 +19,8 @@ import { API_URL, withStudentAuth } from "../../lib/api";
 import { MAX_PICTURES, uploadPictures, type PictureDraft } from "../../lib/attachments";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { clearDraft, readDraft, saveDraft, savedFetch } from "../../lib/offlineStore";
+import { enqueueReport, onReportQueueChange } from "../../lib/offlineReportQueue";
+import QueueStatus from "../../components/QueueStatus";
 import { holdTemplate, libraryVersion, releaseTemplate, type LibraryVersion } from "../../lib/formLibrary";
 import { useAccount } from "../../lib/session";
 import { errorText, toast } from "../../lib/toast";
@@ -119,9 +121,13 @@ export default function WeeklyJournal() {
       void load();
     };
     refresh();
-    // A review arrives as a live notification.
+    // A review arrives as a live notification, or a queued report finishes sending.
     window.addEventListener("internet-notification", refresh);
-    return () => window.removeEventListener("internet-notification", refresh);
+    const stopQueue = onReportQueueChange(refresh);
+    return () => {
+      window.removeEventListener("internet-notification", refresh);
+      stopQueue();
+    };
   }, [load]);
 
   const byWeek = useMemo(() => new Map(journals.map((item) => [item.week_start, item])), [journals]);
@@ -144,6 +150,7 @@ export default function WeeklyJournal() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-4 py-3 ring-1 ring-inset ring-(--role-hairline)">
           <PracticumWeeklyReport journals={journals} />
         </div>
+        <QueueStatus />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
         <Card>
@@ -405,6 +412,26 @@ function JournalDialog({
       );
       onSaved();
     } catch (saveError) {
+      // Plan E Task 2: if offline or network dropped, queue the weekly report instead of failing.
+      if (!navigator.onLine || saveError instanceof TypeError) {
+        try {
+          await enqueueReport("weekly_report", {
+            weekStart: week,
+            activities,
+            learnings,
+            challenges,
+          });
+          clearActivities();
+          clearLearnings();
+          clearChallenges();
+          clearSolutions();
+          toast.info("You're offline. Your weekly report is waiting to send automatically once you reconnect.");
+          onSaved();
+          return;
+        } catch {
+          /* fall through to normal error message */
+        }
+      }
       setError(errorText(saveError, "The weekly report could not be saved."));
     } finally {
       setSaving(false);

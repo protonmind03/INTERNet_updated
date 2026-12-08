@@ -6,6 +6,11 @@ import { dequeue, enqueue, queued, requeue } from "./offlineStore";
 import { checkReachable, markUnreachable, REACHABILITY_CHANGED, watchReachability } from "./reachability";
 import { cue } from "./cues";
 import { toast } from "./toast";
+import { watchOfflineReportQueue } from "./offlineReportQueue";
+
+function isAttendanceQueueRow(data: unknown): data is QueuedStep {
+  return Boolean(data && typeof data === "object" && (data as { __queueType?: unknown }).__queueType !== "report");
+}
 
 /*
 |--------------------------------------------------------------------------
@@ -212,7 +217,7 @@ export async function queuePictures(
 /** The signed-in student's steps still waiting to be sent, oldest first. */
 export async function waitingSteps(): Promise<QueuedStep[]> {
   try {
-    return (await queued<QueuedStep>("student")).map((row) => row.data);
+    return (await queued<QueuedStep>("student")).map((row) => row.data).filter(isAttendanceQueueRow);
   } catch {
     return [];
   }
@@ -221,7 +226,9 @@ export async function waitingSteps(): Promise<QueuedStep[]> {
 /** The same, with the id each is kept under, for the "Waiting to send" panel. */
 export async function waitingRows(): Promise<{ id: number; step: QueuedStep }[]> {
   try {
-    return (await queued<QueuedStep>("student")).map((row) => ({ id: row.id, step: row.data }));
+    return (await queued<QueuedStep>("student"))
+      .filter((row) => isAttendanceQueueRow(row.data))
+      .map((row) => ({ id: row.id, step: row.data }));
   } catch {
     return [];
   }
@@ -310,7 +317,7 @@ export function sendWaitingSteps(): Promise<void> {
 async function send(): Promise<"done" | "waiting"> {
   let rows;
   try {
-    rows = await queued<QueuedStep>("student");
+    rows = (await queued<QueuedStep>("student")).filter((row) => isAttendanceQueueRow(row.data));
   } catch {
     return "done";
   }
@@ -563,4 +570,5 @@ export function watchOfflineQueue(): void {
   });
   watchReachability();
   attempt();
+  watchOfflineReportQueue();
 }
