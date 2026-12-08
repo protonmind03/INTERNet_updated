@@ -159,7 +159,7 @@ import { publishDue, type Tell } from "./templates/lifecycle";
 import { backupAlerts, purgeDue, verifyBackups } from "./templates/retention";
 import { NOTICE_TYPE, sendTemplateNotices, type Emailer } from "./templates/notify";
 import { registerTemplateRoutes } from "./routes/templates";
-import { RENDER_ATTEMPTS, runRender } from "./templates/pdf";
+import { RENDER_ATTEMPTS, retryDelaySeconds, runRender } from "./templates/pdf";
 import {
   correctedTime,
   judgeLunch,
@@ -10991,7 +10991,7 @@ registerWorker(
 registerWorker<{ id: number }>("forms.render_pdf", async ({ id }) => runRender(pool, Number(id)), {
   policy: "short",
   retryLimit: RENDER_ATTEMPTS - 1,
-  retryDelay: Math.max(1, Number(process.env.FORMS_PDF_RETRY_DELAY_SECONDS) || 10),
+  retryDelay: retryDelaySeconds(),
   retryBackoff: true,
   pollingIntervalSeconds: 1,
 });

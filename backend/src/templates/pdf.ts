@@ -47,15 +47,29 @@ export const RENDER_RATE_PER_MINUTE = 20;
 export const MAX_ANSWERS_BYTES = 64 * 1024;
 /** A render still "rendering" this long after its start lost its replica: another may take it. */
 const STALE_SECONDS = 120;
+/** The first wait before a failed conversion is tried again (FORMS_PDF_RETRY_DELAY_SECONDS, 10 by default). */
+export function retryDelaySeconds(env: NodeJS.ProcessEnv = process.env): number {
+  const seconds = Number(env.FORMS_PDF_RETRY_DELAY_SECONDS);
+  return Number.isFinite(seconds) && seconds >= 1 ? Math.floor(seconds) : 10;
+}
+
 /**
  * A render "retrying" with no try for this long has no retry coming (the queue used up its
- * tries before the claim, review M1): longer than the last backoff (about 80 s) and a try.
+ * tries before the claim, review M1): past the last backoff, which is at most 8 times the
+ * first wait (pg-boss doubles it, with jitter, for the 3rd retry), and a minute more
+ * (round 2, R4: it follows the setting).
  */
-const RETRY_STALE_SECONDS = 300;
+export function retryStaleSeconds(env: NodeJS.ProcessEnv = process.env): number {
+  return 8 * retryDelaySeconds(env) + 60;
+}
 /** Unfinished renders a trainee may have at once (review M2): one converter serves everyone. */
 export const MAX_UNFINISHED = 2;
-/** Items in any one list of answers (the weeks of FM-19 are about 20). */
-export const MAX_LIST_ITEMS = 100;
+/**
+ * Items in any one list of answers: a year of days (round 2, R3: FM-17 lists one item per
+ * verified day, more than 100 for short shifts or long programmes). The 64 KB and MAX_NODES
+ * caps still bound the job.
+ */
+export const MAX_LIST_ITEMS = 400;
 /** Values in the answers in all. */
 const MAX_NODES = 20_000;
 const MAX_DEPTH = 8;
@@ -176,12 +190,12 @@ function checkAnswers(data: unknown): FillData {
 /**
  * A render that will not move on by itself (review M1), so a request or a poll starts it
  * again: failed; "rendering" past STALE_SECONDS (its replica stopped, even on the last
- * try); "retrying" with no try for RETRY_STALE_SECONDS (the queue has no retry left).
+ * try); "retrying" with no try for retryStaleSeconds() (the queue has no retry left).
  */
 const STUCK = (t: string) =>
   `(${t}.status = 'failed'
     OR (${t}.status = 'rendering' AND ${t}.started_at < NOW() - make_interval(secs => ${STALE_SECONDS}))
-    OR (${t}.status = 'retrying' AND ${t}.updated_at < NOW() - make_interval(secs => ${RETRY_STALE_SECONDS})))`;
+    OR (${t}.status = 'retrying' AND ${t}.updated_at < NOW() - make_interval(secs => ${retryStaleSeconds()})))`;
 
 function idOf(value: unknown): number {
   const id = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
@@ -236,39 +250,56 @@ export async function requestRender(
   const data = checkAnswers(body.data);
   const sha = answersSha256(data);
   // New work for the converter (a new render, or one started again): at most MAX_UNFINISHED
-  // per trainee waiting or being made (review M2). The app makes its own PDF on a 429.
-  const existing = (
-    await db.query<{ id: number; work: boolean }>(
-      `SELECT id, COALESCE(${STUCK("r")}, FALSE) AS work FROM form_renders r WHERE student_id = $1 AND version_id = $2 AND data_sha256 = $3`,
-      [ctx.actor.id, version.id, sha]
-    )
-  ).rows[0];
-  if (!existing || existing.work) {
-    const unfinished = (
-      await db.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM form_renders r
-         WHERE student_id = $1 AND status IN ('queued', 'rendering', 'retrying') AND NOT ${STUCK("r")} AND id IS DISTINCT FROM $2`,
-        [ctx.actor.id, existing?.id ?? null]
+  // per trainee waiting or being made (review M2). The count and the insert are one
+  // transaction behind a lock per trainee (round 2, R1), so requests sent at once are
+  // counted one after the other. The app makes its own PDF on a 429.
+  const client = await ctx.db.connect();
+  let row: RenderRow & { created: boolean };
+  try {
+    await client.query("BEGIN");
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('form_renders:' || $1::text))`, [ctx.actor.id]);
+    const existing = (
+      await client.query<{ id: number; work: boolean }>(
+        `SELECT id, COALESCE(${STUCK("r")}, FALSE) AS work FROM form_renders r WHERE student_id = $1 AND version_id = $2 AND data_sha256 = $3`,
+        [ctx.actor.id, version.id, sha]
       )
-    ).rows[0].n;
-    if (unfinished >= MAX_UNFINISHED) throw refuse(429, "TOO_MANY", "Your other PDFs are still being made. Try again in a minute.");
+    ).rows[0];
+    if (!existing || existing.work) {
+      const unfinished = (
+        await client.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM form_renders r
+           WHERE student_id = $1 AND status IN ('queued', 'rendering', 'retrying') AND NOT ${STUCK("r")} AND id IS DISTINCT FROM $2`,
+          [ctx.actor.id, existing?.id ?? null]
+        )
+      ).rows[0].n;
+      if (unfinished >= MAX_UNFINISHED) throw refuse(429, "TOO_MANY", "Your other PDFs are still being made. Try again in a minute.");
+    }
+    // Asked again: a stuck render starts afresh with these answers and all its tries (a
+    // person asked; polls alone never give tries back, round 2 R4).
+    row = (
+      await client.query<RenderRow & { created: boolean }>(
+        `INSERT INTO form_renders (student_id, version_id, data_sha256, data) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (student_id, version_id, data_sha256) DO UPDATE SET
+           data = CASE WHEN ${STUCK("form_renders")} THEN EXCLUDED.data ELSE form_renders.data END,
+           attempts = CASE WHEN ${STUCK("form_renders")} THEN 0 ELSE form_renders.attempts END,
+           last_error = CASE WHEN ${STUCK("form_renders")} THEN NULL ELSE form_renders.last_error END,
+           updated_at = CASE WHEN ${STUCK("form_renders")} THEN NOW() ELSE form_renders.updated_at END,
+           status = CASE WHEN ${STUCK("form_renders")} THEN 'queued' ELSE form_renders.status END
+         RETURNING ${RENDER_COLUMNS}, (xmax = 0) AS created`,
+        [ctx.actor.id, version.id, sha, JSON.stringify(data)]
+      )
+    ).rows[0];
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
-  const row = (
-    await db.query<RenderRow & { created: boolean }>(
-      `INSERT INTO form_renders (student_id, version_id, data_sha256, data) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (student_id, version_id, data_sha256) DO UPDATE SET
-         data = CASE WHEN ${STUCK("form_renders")} THEN EXCLUDED.data ELSE form_renders.data END,
-         attempts = CASE WHEN ${STUCK("form_renders")} THEN 0 ELSE form_renders.attempts END,
-         last_error = CASE WHEN ${STUCK("form_renders")} THEN NULL ELSE form_renders.last_error END,
-         updated_at = CASE WHEN ${STUCK("form_renders")} THEN NOW() ELSE form_renders.updated_at END,
-         status = CASE WHEN ${STUCK("form_renders")} THEN 'queued' ELSE form_renders.status END
-       RETURNING ${RENDER_COLUMNS}, (xmax = 0) AS created`,
-      [ctx.actor.id, version.id, sha, JSON.stringify(data)]
-    )
-  ).rows[0];
   if (row.status === "done") return { render: view(row), cached: !row.created };
-  // Waiting for its first try (new, started again after a failure or a stop, or its job was never queued): queue it.
-  // One waiting job per render (the queue's singleton key), so asking twice runs it once.
+  // Waiting for its first try (new, started again after a failure or a stop, or its job was never queued):
+  // queue it, now that the row is committed. One waiting job per render (the queue's singleton
+  // key), so asking twice runs it once.
   if (row.status === "queued") await send(row.id);
   return { render: view(row), cached: false };
 }
@@ -298,23 +329,29 @@ const REQUEUE_SECONDS = 10;
  *   - one still waiting for its first try after REQUEUE_SECONDS (its job was never queued:
  *     the queue had not started, or was down);
  *   - one stuck "rendering" or "retrying" (review M1, STUCK; not "failed", which needs the
- *     answers again): started again with its tries given back.
+ *     answers again): started again with the tries it has left, or failed when it has none.
  */
 export async function renderView(ctx: Ctx, id: unknown, send?: (renderId: number) => Promise<unknown>): Promise<RenderView> {
   const row = await ownRender(ctx, id);
   if (send && ["queued", "rendering", "retrying"].includes(row.status)) {
     const due = (
       await (ctx.db as unknown as Query).query<RenderRow>(
+        // A stuck one keeps the tries it used (the one its replica stopped in counts, as the
+        // claim counted it): queued for the next, or failed once none is left, so a render
+        // that takes its replica down is not tried for ever (round 2, R4).
         `UPDATE form_renders r SET
-           attempts = CASE WHEN r.status = 'queued' THEN r.attempts ELSE 0 END, status = 'queued', updated_at = NOW()
+           status = CASE WHEN r.status <> 'queued' AND r.attempts >= $3 THEN 'failed' ELSE 'queued' END,
+           data = CASE WHEN r.status <> 'queued' AND r.attempts >= $3 THEN NULL ELSE r.data END,
+           last_error = CASE WHEN r.status <> 'queued' AND r.attempts >= $3 THEN 'stopped mid-way on its last try' ELSE r.last_error END,
+           updated_at = NOW()
          WHERE r.id = $1 AND r.data IS NOT NULL
            AND ((r.status = 'queued' AND r.updated_at < NOW() - make_interval(secs => $2)) OR (r.status <> 'failed' AND ${STUCK("r")}))
          RETURNING ${RENDER_COLUMNS}`,
-        [row.id, REQUEUE_SECONDS]
+        [row.id, REQUEUE_SECONDS, RENDER_ATTEMPTS]
       )
     ).rows[0];
     if (due) {
-      await send(row.id);
+      if (due.status === "queued") await send(row.id);
       return view(due);
     }
   }

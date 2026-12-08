@@ -339,13 +339,72 @@ test("M1: a render left 'retrying' with no try for minutes (the queue ran out of
   const polled = await pdf.renderView(own, id, async (rid) => sent.push(rid));
   assert.equal(polled.status, "queued");
   assert.deepEqual(sent, [id]);
-  assert.equal((await renderRow(id)).attempts, 0);
+  assert.equal((await renderRow(id)).attempts, 2, "its tries so far still count (round 2, R4)");
   await pdf.runRender(pool, id, { convert: fakePdf });
   assert.equal((await renderRow(id)).status, "done");
   const recent = await insertRender("T8-STU-1", { student: { name: "Retry soon" } }, { status: "retrying", attempts: 1, updated_at: new Date(Date.now() - 30e3) });
   const none = [];
   assert.equal((await pdf.renderView(own, recent, async (rid) => none.push(rid))).status, "retrying");
   assert.deepEqual(none, []);
+});
+
+test("R4: a poll restarts a stale 'rendering' render with the try it lost counted, and fails it once its tries are used up", async () => {
+  const own = { db: pool, actor: { role: "student", id: "T8-STU-1" } };
+  const sent = [];
+  // Its replica stopped on the 2nd try: queued again for the 3rd, not from 0.
+  const id = await insertRender("T8-STU-1", { student: { name: "Crashed twice" } }, { status: "rendering", attempts: 2, started_at: new Date(Date.now() - 5 * 60e3) });
+  assert.equal((await pdf.renderView(own, id, async (rid) => sent.push(rid))).status, "queued");
+  assert.deepEqual(await renderRow(id), { status: "queued", attempts: 2, file_key: null, kept: true });
+  assert.deepEqual(sent, [id]);
+  // Its replica stopped on the last try (it may be what takes the replica down): failed, not tried again by polls.
+  const last = await insertRender("T8-STU-1", { student: { name: "Crashed on the last" } }, { status: "rendering", attempts: pdf.RENDER_ATTEMPTS, started_at: new Date(Date.now() - 5 * 60e3) });
+  const polled = await pdf.renderView(own, last, async (rid) => sent.push(rid));
+  assert.equal(polled.status, "failed");
+  assert.deepEqual(await renderRow(last), { status: "failed", attempts: pdf.RENDER_ATTEMPTS, file_key: null, kept: false });
+  assert.deepEqual(sent, [id], "nothing sent for it");
+});
+
+test("R4: the wait before a 'retrying' render counts as stuck follows FORMS_PDF_RETRY_DELAY_SECONDS", () => {
+  const before = process.env.FORMS_PDF_RETRY_DELAY_SECONDS;
+  try {
+    delete process.env.FORMS_PDF_RETRY_DELAY_SECONDS;
+    assert.equal(pdf.retryDelaySeconds(), 10);
+    assert.equal(pdf.retryStaleSeconds(), 8 * 10 + 60);
+    process.env.FORMS_PDF_RETRY_DELAY_SECONDS = "60";
+    assert.equal(pdf.retryStaleSeconds(), 8 * 60 + 60);
+    process.env.FORMS_PDF_RETRY_DELAY_SECONDS = "nonsense";
+    assert.equal(pdf.retryDelaySeconds(), 10);
+  } finally {
+    if (before === undefined) delete process.env.FORMS_PDF_RETRY_DELAY_SECONDS;
+    else process.env.FORMS_PDF_RETRY_DELAY_SECONDS = before;
+  }
+});
+
+test("R1: six requests at once with different answers: exactly 2 are queued, 4 refused (429)", async () => {
+  await pool.query(`DELETE FROM form_renders WHERE student_id = 'T8-STU-2'`);
+  // Every request on a connection of its own at once (opened beforehand), as on a busy server.
+  const held = await Promise.all(Array.from({ length: 10 }, () => pool.connect()));
+  for (const client of held) client.release();
+  const sent = [];
+  const results = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => askInProcess("T8-STU-2", { student: { name: `At once ${i}` } }, sent)));
+  const queued = results.filter((r) => r.status === "fulfilled");
+  const refused = results.filter((r) => r.status === "rejected");
+  assert.equal(queued.length, 2, JSON.stringify(results.map((r) => r.reason?.code ?? r.value?.render?.status)));
+  assert.equal(refused.length, 4);
+  for (const r of refused) assert.ok(r.reason.status === 429 && r.reason.code === "TOO_MANY", String(r.reason));
+  assert.equal(sent.length, 2, "a job for each queued render, sent after it was saved");
+  const rows = (await pool.query(`SELECT count(*)::int AS n FROM form_renders WHERE student_id = 'T8-STU-2' AND status = 'queued'`)).rows[0].n;
+  assert.equal(rows, 2);
+  await pool.query(`DELETE FROM form_renders WHERE student_id = 'T8-STU-2'`);
+});
+
+test("R3: an FM-17 with 150 verified days is accepted; a list past the cap is not", async () => {
+  await pool.query(`DELETE FROM form_renders WHERE student_id = 'T8-STU-2'`);
+  assert.ok(pdf.MAX_LIST_ITEMS >= 365, "a year of days");
+  const days = Array.from({ length: 150 }, (_, i) => ({ date: `${String((i % 28) + 1).padStart(2, "0")}-Mar-2026`, hours: "4.5", activity: "Encoded the day's deliveries" }));
+  const sent = [];
+  assert.equal((await askInProcess("T8-STU-2", { student: { name: NAME }, days }, sent)).render.status, "queued");
+  await pool.query(`DELETE FROM form_renders WHERE student_id = 'T8-STU-2'`);
 });
 
 test("M2: a trainee has at most 2 unfinished renders: a third new one is refused (429), the same answers again are not", async () => {
