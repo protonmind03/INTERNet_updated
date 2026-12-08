@@ -1,0 +1,27 @@
+# Task 8 fix round 1 RED: the new M1, M2, N2, N3, N5 tests before the fix (no Gotenberg)
+✔ renderPdf posts the .docx to Gotenberg's LibreOffice route and gives up after its timeout (4247.0131ms)
+✔ the cache key is the version and the sha256 of the answers, whatever their key order (0.5553ms)
+✔ the job claims a render once across two replicas: one conversion, one file (387.0473ms)
+✔ a failed conversion is retried: the render waits again, and after the last try it is failed and its answers dropped (96.9004ms)
+✔ a render whose job was never queued (the queue not started yet) is queued again when the app polls, once per 10 s (3.4311ms)
+✖ M1: a render left 'rendering' by a replica that stopped is reset and queued again when the same answers are asked for (5.3ms)
+✖ M1: a render left 'retrying' with no try for minutes (the queue ran out of tries) is queued again when polled; a recent one waits for its retry (3.4955ms)
+✖ M2: a trainee has at most 2 unfinished renders: a third new one is refused (429), the same answers again are not (54.4674ms)
+✖ M2, N3: long lists and very deep answers are refused with 400, never a server error (2.6982ms)
+✖ N5: the cache key includes the fill engine's version (1.9739ms)
+✖ N2: a done render whose PDF is gone from the store is marked failed (409, not 500), and asking again queues it afresh (1.5889ms)
+✔ with no converter set up the API says so (the app keeps its own PDF), and nothing is queued (3388.1251ms)
+﹣ a filled FM-13 converts to a one-or-more page PDF whose text contains the trainee name and "FM-AA-INT-13" (0.1289ms) # needs a Gotenberg: set GOTENBERG_URL (docker run --rm -p 3300:3000 gotenberg/gotenberg:8.40.0)
+✔ converter down: the .docx is still served, and the job is retried until it gives up (17555.0241ms)
+✔ POST /api/forms/render checks its input, its caller and how often it is called (311.0948ms)
+ℹ tests 15
+ℹ pass 8
+ℹ fail 6
+ℹ skipped 1
+✖ failing tests:
+✖ M1: a render left 'rendering' by a replica that stopped is reset and queued again when the same answers are asked for (5.3ms)
+✖ M1: a render left 'retrying' with no try for minutes (the queue ran out of tries) is queued again when polled; a recent one waits for its retry (3.4955ms)
+✖ M2: a trainee has at most 2 unfinished renders: a third new one is refused (429), the same answers again are not (54.4674ms)
+✖ M2, N3: long lists and very deep answers are refused with 400, never a server error (2.6982ms)
+✖ N5: the cache key includes the fill engine's version (1.9739ms)
+✖ N2: a done render whose PDF is gone from the store is marked failed (409, not 500), and asking again queues it afresh (1.5889ms)

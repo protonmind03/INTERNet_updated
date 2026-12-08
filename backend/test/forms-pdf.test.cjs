@@ -8,7 +8,7 @@
 // both are the owner's only.
 //
 // The conversion test needs a Gotenberg: GOTENBERG_URL (locally
-// `docker run --rm -p 3300:3000 gotenberg/gotenberg:8`, CI has a service container).
+// `docker run --rm -p 3300:3000 gotenberg/gotenberg:8.40.0`, CI has a service container).
 // Without it that test skips and says so. The "converter down" test needs no Docker:
 // its server points GOTENBERG_URL at a port nothing listens on.
 //
@@ -286,6 +286,118 @@ test("a render whose job was never queued (the queue not started yet) is queued 
   assert.deepEqual(sent, [row.id]);
 });
 
+// ---------------------------------------------------------------- review round 1
+
+/** requestRender in this process, with the converter "set up" and `send` recorded. */
+async function askInProcess(student, data, sent) {
+  const before = process.env.GOTENBERG_URL;
+  process.env.GOTENBERG_URL = "http://127.0.0.1:9";
+  try {
+    return await pdf.requestRender({ db: pool, actor: { role: "student", id: student } }, { code: CODE, version_id: v1.id, data }, async (id) => sent.push(id));
+  } finally {
+    if (before === undefined) delete process.env.GOTENBERG_URL;
+    else process.env.GOTENBERG_URL = before;
+  }
+}
+const fakePdf = async () => new TextEncoder().encode("%PDF-1.7\nmade up\n%%EOF");
+async function insertRender(student, data, columns) {
+  const names = Object.keys(columns);
+  const values = Object.values(columns);
+  return (
+    await pool.query(
+      `INSERT INTO form_renders (student_id, version_id, data_sha256, data${names.map((n) => `, ${n}`).join("")})
+       VALUES ($1, $2, $3, $4${values.map((_, i) => `, $${i + 5}`).join("")}) RETURNING id`,
+      [student, v1.id, pdf.answersSha256(data), JSON.stringify(data), ...values]
+    )
+  ).rows[0].id;
+}
+const renderRow = async (id) => (await pool.query(`SELECT status, attempts, file_key, data IS NOT NULL AS kept FROM form_renders WHERE id = $1`, [id])).rows[0];
+
+test("M1: a render left 'rendering' by a replica that stopped is reset and queued again when the same answers are asked for", async () => {
+  const data = { student: { name: "Stopped mid-way" } };
+  const id = await insertRender("T8-STU-1", data, { status: "rendering", attempts: 4, started_at: new Date(Date.now() - 5 * 60e3) });
+  const sent = [];
+  const asked = await askInProcess("T8-STU-1", data, sent);
+  assert.equal(asked.render.id, id);
+  assert.equal(asked.render.status, "queued");
+  assert.deepEqual(sent, [id], "sent once");
+  assert.deepEqual(await renderRow(id), { status: "queued", attempts: 0, file_key: null, kept: true }, "its 4 tries given back");
+  await pdf.runRender(pool, id, { convert: fakePdf });
+  assert.equal((await renderRow(id)).status, "done");
+  // One that is really still being made (started a moment ago) is left alone.
+  const busy = await insertRender("T8-STU-1", { student: { name: "Busy" } }, { status: "rendering", attempts: 1, started_at: new Date() });
+  const again = [];
+  assert.equal((await askInProcess("T8-STU-1", { student: { name: "Busy" } }, again)).render.status, "rendering");
+  assert.deepEqual(again, []);
+  assert.equal((await renderRow(busy)).attempts, 1);
+});
+
+test("M1: a render left 'retrying' with no try for minutes (the queue ran out of tries) is queued again when polled; a recent one waits for its retry", async () => {
+  const id = await insertRender("T8-STU-1", { student: { name: "Out of tries" } }, { status: "retrying", attempts: 2, updated_at: new Date(Date.now() - 10 * 60e3) });
+  const sent = [];
+  const own = { db: pool, actor: { role: "student", id: "T8-STU-1" } };
+  const polled = await pdf.renderView(own, id, async (rid) => sent.push(rid));
+  assert.equal(polled.status, "queued");
+  assert.deepEqual(sent, [id]);
+  assert.equal((await renderRow(id)).attempts, 0);
+  await pdf.runRender(pool, id, { convert: fakePdf });
+  assert.equal((await renderRow(id)).status, "done");
+  const recent = await insertRender("T8-STU-1", { student: { name: "Retry soon" } }, { status: "retrying", attempts: 1, updated_at: new Date(Date.now() - 30e3) });
+  const none = [];
+  assert.equal((await pdf.renderView(own, recent, async (rid) => none.push(rid))).status, "retrying");
+  assert.deepEqual(none, []);
+});
+
+test("M2: a trainee has at most 2 unfinished renders: a third new one is refused (429), the same answers again are not", async () => {
+  await pool.query(`DELETE FROM form_renders WHERE student_id = 'T8-STU-2'`);
+  const first = { student: { name: "One" } };
+  const second = { student: { name: "Two" } };
+  const sent = [];
+  const a = await askInProcess("T8-STU-2", first, sent);
+  await askInProcess("T8-STU-2", second, sent);
+  await assert.rejects(askInProcess("T8-STU-2", { student: { name: "Three" } }, sent), (e) => e.status === 429 && e.code === "TOO_MANY");
+  // Asked again with the same answers: the render already waiting.
+  assert.equal((await askInProcess("T8-STU-2", first, sent)).render.id, a.render.id);
+  // Once one is done, a new one may wait.
+  await pdf.runRender(pool, a.render.id, { convert: fakePdf });
+  assert.equal((await askInProcess("T8-STU-2", { student: { name: "Three" } }, sent)).render.status, "queued");
+});
+
+test("M2, N3: long lists and very deep answers are refused with 400, never a server error", async () => {
+  const sent = [];
+  const long = { weeks: Array.from({ length: pdf.MAX_LIST_ITEMS + 1 }, () => ({ tasks: "x" })) };
+  await assert.rejects(askInProcess("T8-STU-1", long, sent), (e) => e.status === 400 && e.code === "BAD_ANSWERS");
+  let deep = {};
+  for (let i = 0; i < 20_000; i += 1) deep = { a: deep };
+  await assert.rejects(askInProcess("T8-STU-1", { input: deep }, sent), (e) => e.status === 400 && e.code === "BAD_ANSWERS");
+  let deepList = [];
+  for (let i = 0; i < 20_000; i += 1) deepList = [deepList];
+  await assert.rejects(askInProcess("T8-STU-1", { input: deepList }, sent), (e) => e.status === 400 && e.code === "BAD_ANSWERS");
+  assert.deepEqual(sent, []);
+});
+
+test("N5: the cache key includes the fill engine's version", () => {
+  assert.equal(typeof pdf.RENDER_ENGINE, "number");
+  const expected = require("node:crypto").createHash("sha256").update(`fill-engine:${pdf.RENDER_ENGINE}\n{"a":1}`).digest("hex");
+  assert.equal(pdf.answersSha256({ a: 1 }), expected);
+});
+
+test("N2: a done render whose PDF is gone from the store is marked failed (409, not 500), and asking again queues it afresh", async () => {
+  const data = { student: { name: "File lost" } };
+  const id = await insertRender("T8-STU-1", data, { status: "done", attempts: 1, file_key: "1700000000000-abcdefabcdef.pdf" });
+  await pool.query(`UPDATE form_renders SET data = NULL WHERE id = $1`, [id]);
+  const own = { db: pool, actor: { role: "student", id: "T8-STU-1" } };
+  await assert.rejects(pdf.renderFile(own, id), (e) => e.status === 409);
+  assert.deepEqual(await renderRow(id), { status: "failed", attempts: 1, file_key: null, kept: false });
+  // The renders these tests left unfinished go, so this one and the API tests below start under the cap.
+  await pool.query(`DELETE FROM form_renders WHERE status IN ('queued', 'rendering', 'retrying')`);
+  const sent = [];
+  const again = await askInProcess("T8-STU-1", data, sent);
+  assert.equal(again.render.status, "queued");
+  assert.deepEqual(sent, [id]);
+  await pool.query(`DELETE FROM form_renders WHERE status IN ('queued', 'rendering', 'retrying')`);
+});
+
 // ---------------------------------------------------------------- through the API
 
 test("with no converter set up the API says so (the app keeps its own PDF), and nothing is queued", async () => {
@@ -299,7 +411,7 @@ test("with no converter set up the API says so (the app keeps its own PDF), and 
 
 test(
   "a filled FM-13 converts to a one-or-more page PDF whose text contains the trainee name and \"FM-AA-INT-13\"",
-  { skip: GOTENBERG ? false : "needs a Gotenberg: set GOTENBERG_URL (docker run --rm -p 3300:3000 gotenberg/gotenberg:8)" },
+  { skip: GOTENBERG ? false : "needs a Gotenberg: set GOTENBERG_URL (docker run --rm -p 3300:3000 gotenberg/gotenberg:8.40.0)" },
   async () => {
     await startServer({ GOTENBERG_URL: GOTENBERG });
     tokens.one = await signIn("student", "t8-stu1@x.test");

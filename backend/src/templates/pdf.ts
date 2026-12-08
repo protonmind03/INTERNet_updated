@@ -47,7 +47,23 @@ export const RENDER_RATE_PER_MINUTE = 20;
 export const MAX_ANSWERS_BYTES = 64 * 1024;
 /** A render still "rendering" this long after its start lost its replica: another may take it. */
 const STALE_SECONDS = 120;
+/**
+ * A render "retrying" with no try for this long has no retry coming (the queue used up its
+ * tries before the claim, review M1): longer than the last backoff (about 80 s) and a try.
+ */
+const RETRY_STALE_SECONDS = 300;
+/** Unfinished renders a trainee may have at once (review M2): one converter serves everyone. */
+export const MAX_UNFINISHED = 2;
+/** Items in any one list of answers (the weeks of FM-19 are about 20). */
+export const MAX_LIST_ITEMS = 100;
+/** Values in the answers in all. */
+const MAX_NODES = 20_000;
 const MAX_DEPTH = 8;
+/**
+ * The fill code's version, in the cache key (review N5): bump it when forms-core's
+ * fillTemplate changes what it writes, so no PDF of the old fill is served again.
+ */
+export const RENDER_ENGINE = 1;
 const PDF = "application/pdf";
 
 export type RenderStatus = "queued" | "rendering" | "retrying" | "done" | "failed";
@@ -123,24 +139,49 @@ function canonical(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-/** The cache key's second half: the sha256 of the answers, whatever their keys' order. */
+/**
+ * The cache key's second half: the sha256 of the fill engine's version and the answers,
+ * whatever their keys' order. Only for answers checkAnswers passed (its depth is bounded).
+ */
 export function answersSha256(data: unknown): string {
-  return createHash("sha256").update(canonical(data)).digest("hex");
+  return createHash("sha256").update(`fill-engine:${RENDER_ENGINE}\n${canonical(data)}`).digest("hex");
 }
 
-function depthOf(value: unknown): number {
-  if (Array.isArray(value)) return 1 + Math.max(0, ...value.map(depthOf));
-  if (value && typeof value === "object") return 1 + Math.max(0, ...Object.values(value).map(depthOf));
-  return 0;
+/**
+ * The answers' shape, walked without recursion (review N3: deep nesting is a 400, never a
+ * stack overflow): at most MAX_DEPTH deep, MAX_LIST_ITEMS in any list, MAX_NODES in all.
+ */
+function checkShape(data: object): void {
+  const stack: Array<[unknown, number]> = [[data, 1]];
+  let nodes = 0;
+  while (stack.length) {
+    const [value, depth] = stack.pop()!;
+    if (++nodes > MAX_NODES) throw refuse(400, "BAD_ANSWERS", "The form's answers have too many parts.");
+    if (!value || typeof value !== "object") continue;
+    if (depth > MAX_DEPTH) throw refuse(400, "BAD_ANSWERS", "The form's answers are nested too deeply.");
+    const children = Array.isArray(value) ? value : Object.values(value);
+    if (Array.isArray(value) && value.length > MAX_LIST_ITEMS) throw refuse(400, "BAD_ANSWERS", `A list in the form's answers has more than ${MAX_LIST_ITEMS} items.`);
+    for (const child of children) stack.push([child, depth + 1]);
+  }
 }
 
-/** The answers as sent: a plain object of JSON values, at most MAX_ANSWERS_BYTES and MAX_DEPTH deep. */
+/** The answers as sent: a plain object of JSON values of a bounded shape, at most MAX_ANSWERS_BYTES. */
 function checkAnswers(data: unknown): FillData {
   if (!data || typeof data !== "object" || Array.isArray(data)) throw refuse(400, "BAD_ANSWERS", "Send the form's answers as an object.");
+  checkShape(data);
   if (Buffer.byteLength(canonical(data)) > MAX_ANSWERS_BYTES) throw refuse(413, "TOO_BIG", "The form's answers are too long to be made into a PDF.");
-  if (depthOf(data) > MAX_DEPTH) throw refuse(400, "BAD_ANSWERS", "The form's answers are nested too deeply.");
   return data as FillData;
 }
+
+/**
+ * A render that will not move on by itself (review M1), so a request or a poll starts it
+ * again: failed; "rendering" past STALE_SECONDS (its replica stopped, even on the last
+ * try); "retrying" with no try for RETRY_STALE_SECONDS (the queue has no retry left).
+ */
+const STUCK = (t: string) =>
+  `(${t}.status = 'failed'
+    OR (${t}.status = 'rendering' AND ${t}.started_at < NOW() - make_interval(secs => ${STALE_SECONDS}))
+    OR (${t}.status = 'retrying' AND ${t}.updated_at < NOW() - make_interval(secs => ${RETRY_STALE_SECONDS})))`;
 
 function idOf(value: unknown): number {
   const id = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
@@ -193,21 +234,40 @@ export async function requestRender(
   ).rows[0];
   if (!version) throw refuse(400, "BAD_TEMPLATE_VERSION", `That is not a version of ${body.code} that can be made into a PDF.`);
   const data = checkAnswers(body.data);
+  const sha = answersSha256(data);
+  // New work for the converter (a new render, or one started again): at most MAX_UNFINISHED
+  // per trainee waiting or being made (review M2). The app makes its own PDF on a 429.
+  const existing = (
+    await db.query<{ id: number; work: boolean }>(
+      `SELECT id, COALESCE(${STUCK("r")}, FALSE) AS work FROM form_renders r WHERE student_id = $1 AND version_id = $2 AND data_sha256 = $3`,
+      [ctx.actor.id, version.id, sha]
+    )
+  ).rows[0];
+  if (!existing || existing.work) {
+    const unfinished = (
+      await db.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM form_renders r
+         WHERE student_id = $1 AND status IN ('queued', 'rendering', 'retrying') AND NOT ${STUCK("r")} AND id IS DISTINCT FROM $2`,
+        [ctx.actor.id, existing?.id ?? null]
+      )
+    ).rows[0].n;
+    if (unfinished >= MAX_UNFINISHED) throw refuse(429, "TOO_MANY", "Your other PDFs are still being made. Try again in a minute.");
+  }
   const row = (
-    await db.query<RenderRow & { created: boolean; requeued: boolean }>(
+    await db.query<RenderRow & { created: boolean }>(
       `INSERT INTO form_renders (student_id, version_id, data_sha256, data) VALUES ($1, $2, $3, $4)
        ON CONFLICT (student_id, version_id, data_sha256) DO UPDATE SET
-         data = CASE WHEN form_renders.status = 'failed' THEN EXCLUDED.data ELSE form_renders.data END,
-         attempts = CASE WHEN form_renders.status = 'failed' THEN 0 ELSE form_renders.attempts END,
-         last_error = CASE WHEN form_renders.status = 'failed' THEN NULL ELSE form_renders.last_error END,
-         status = CASE WHEN form_renders.status = 'failed' THEN 'queued' ELSE form_renders.status END,
-         updated_at = CASE WHEN form_renders.status = 'failed' THEN NOW() ELSE form_renders.updated_at END
+         data = CASE WHEN ${STUCK("form_renders")} THEN EXCLUDED.data ELSE form_renders.data END,
+         attempts = CASE WHEN ${STUCK("form_renders")} THEN 0 ELSE form_renders.attempts END,
+         last_error = CASE WHEN ${STUCK("form_renders")} THEN NULL ELSE form_renders.last_error END,
+         updated_at = CASE WHEN ${STUCK("form_renders")} THEN NOW() ELSE form_renders.updated_at END,
+         status = CASE WHEN ${STUCK("form_renders")} THEN 'queued' ELSE form_renders.status END
        RETURNING ${RENDER_COLUMNS}, (xmax = 0) AS created`,
-      [ctx.actor.id, version.id, answersSha256(data), JSON.stringify(data)]
+      [ctx.actor.id, version.id, sha, JSON.stringify(data)]
     )
   ).rows[0];
   if (row.status === "done") return { render: view(row), cached: !row.created };
-  // Waiting for its first try (new, asked again after a failure, or its job was never queued): queue it.
+  // Waiting for its first try (new, started again after a failure or a stop, or its job was never queued): queue it.
   // One waiting job per render (the queue's singleton key), so asking twice runs it once.
   if (row.status === "queued") await send(row.id);
   return { render: view(row), cached: false };
@@ -233,18 +293,30 @@ async function ownRender(ctx: Ctx, id: unknown): Promise<RenderRow> {
 const REQUEUE_SECONDS = 10;
 
 /**
- * The state of the trainee's own render. One still waiting for its first try after
- * REQUEUE_SECONDS (its job was never queued: the queue had not started, or was down) is
- * queued again (`send`; one waiting job per render, so a job already waiting is not doubled).
+ * The state of the trainee's own render. Queued again (`send`; one waiting job per render,
+ * so a job already waiting is not doubled), at most once per window:
+ *   - one still waiting for its first try after REQUEUE_SECONDS (its job was never queued:
+ *     the queue had not started, or was down);
+ *   - one stuck "rendering" or "retrying" (review M1, STUCK; not "failed", which needs the
+ *     answers again): started again with its tries given back.
  */
 export async function renderView(ctx: Ctx, id: unknown, send?: (renderId: number) => Promise<unknown>): Promise<RenderView> {
   const row = await ownRender(ctx, id);
-  if (send && row.status === "queued") {
-    const due = await (ctx.db as unknown as Query).query(
-      `UPDATE form_renders SET updated_at = NOW() WHERE id = $1 AND status = 'queued' AND updated_at < NOW() - make_interval(secs => $2)`,
-      [row.id, REQUEUE_SECONDS]
-    );
-    if (due.rowCount) await send(row.id);
+  if (send && ["queued", "rendering", "retrying"].includes(row.status)) {
+    const due = (
+      await (ctx.db as unknown as Query).query<RenderRow>(
+        `UPDATE form_renders r SET
+           attempts = CASE WHEN r.status = 'queued' THEN r.attempts ELSE 0 END, status = 'queued', updated_at = NOW()
+         WHERE r.id = $1 AND r.data IS NOT NULL
+           AND ((r.status = 'queued' AND r.updated_at < NOW() - make_interval(secs => $2)) OR (r.status <> 'failed' AND ${STUCK("r")}))
+         RETURNING ${RENDER_COLUMNS}`,
+        [row.id, REQUEUE_SECONDS]
+      )
+    ).rows[0];
+    if (due) {
+      await send(row.id);
+      return view(due);
+    }
   }
   return view(row);
 }
@@ -254,8 +326,20 @@ export async function renderFile(ctx: Ctx, id: unknown): Promise<{ bytes: Buffer
   const row = await ownRender(ctx, id);
   if (row.status !== "done" || !row.file_key) throw refuse(409, "NOT_READY", MESSAGES[row.status]);
   const version = await versionById(ctx.db as unknown as Query, row.version_id);
-  const { buffer } = await readPrivateFile(row.file_key);
-  return { bytes: buffer, fileName: `${version.code} v${version.version}.pdf` };
+  try {
+    const { buffer } = await readPrivateFile(row.file_key);
+    return { bytes: buffer, fileName: `${version.code} v${version.version}.pdf` };
+  } catch (error) {
+    if ((error as { statusCode?: number }).statusCode !== 404) throw error;
+    // The stored PDF is gone (review N2): no longer a cache hit. The next request, which
+    // carries the answers again, makes it afresh.
+    await (ctx.db as unknown as Query).query(
+      `UPDATE form_renders SET status = 'failed', file_key = NULL, last_error = 'the stored PDF is missing', updated_at = NOW() WHERE id = $1 AND status = 'done'`,
+      [row.id]
+    );
+    logger.warn({ renderId: row.id }, "a made form PDF is missing from the store");
+    throw refuse(409, "NOT_READY", MESSAGES.failed);
+  }
 }
 
 /* ---------------------------------------------------------------- the job */
