@@ -31,10 +31,10 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      # Plan A Task 8: the PDF converter, as on Railway (gotenberg/gotenberg:8). The
+      # Plan A Task 8: the PDF converter, as on Railway (gotenberg/gotenberg:8.40.0, the same pin). The
       # test that converts a filled form needs it (test/forms-pdf.test.cjs).
       gotenberg:
-        image: gotenberg/gotenberg:8
+        image: gotenberg/gotenberg:8.40.0
         ports:
           - 3000:3000
         options: >-
@@ -184,7 +184,7 @@ jobs:
           --health-retries 20
       # Plan A Task 8: the PDF converter the API uses for the official forms.
       gotenberg:
-        image: gotenberg/gotenberg:8
+        image: gotenberg/gotenberg:8.40.0
         ports:
           - 3000:3000
         options: >-

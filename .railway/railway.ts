@@ -22,9 +22,11 @@ import { defineRailway, github, image, postgres, project, service, volume } from
 |   backup             production only: the nightly encrypted database
 |                      backup (backup.Dockerfile), 17:30 UTC = 01:30 Manila.
 |   gotenberg          Plan A Task 8: converts the filled official forms to
-|                      PDF (gotenberg/gotenberg:8, LibreOffice). On the
-|                      private network only, no public domain: the API
-|                      reaches it at http://gotenberg.railway.internal:3000,
+|                      PDF (gotenberg/gotenberg:8.40.0, LibreOffice;
+|                      pinned, so a LibreOffice upgrade never changes the
+|                      official PDFs unseen). On the private network
+|                      only, no public domain: the API reaches it at
+|                      http://gotenberg.railway.internal:3000,
 |                      which is what GOTENBERG_URL on INTERNet_updated is
 |                      set to (in the dashboard, as every variable). Until
 |                      it is set the app makes its own PDFs, as before.
@@ -84,7 +86,7 @@ export default defineRailway((ctx) => {
   // proxy, so nothing outside the project can reach it. Gotenberg listens on 3000; a
   // conversion is cut off after 30 s, as the API's own timeout (templates/pdf.ts).
   const gotenberg = service("gotenberg", {
-    source: image("gotenberg/gotenberg:8"),
+    source: image("gotenberg/gotenberg:8.40.0"),
     replicas: { sfo: 1 },
     networking: { privateNetworkEndpoint: "gotenberg" },
     deploy: {

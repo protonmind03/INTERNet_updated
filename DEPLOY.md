@@ -1052,7 +1052,7 @@ It prints what it stored or put back, and exits 1 when an entry had a problem.
 A trainee's form that is filled from a published template can be saved as a
 PDF made on the server from the university's own Word file (Plan A Task 8,
 `backend/src/templates/pdf.ts`). The conversion is done by Gotenberg
-(`gotenberg/gotenberg:8`, LibreOffice inside), a service of its own on
+(`gotenberg/gotenberg:8.40.0`, LibreOffice inside), a service of its own on
 Railway's private network: it has no public address. Without it, or before
 `GOTENBERG_URL` is set, the app makes its own PDF in the browser, exactly as
 before; nothing else changes.
@@ -1065,7 +1065,7 @@ before; nothing else changes.
    ```
 
    The plan must read `Plan: 1 to add, 0 to change, 0 to destroy`: the
-   service `gotenberg`, from the image `gotenberg/gotenberg:8`, with the
+   service `gotenberg`, from the image `gotenberg/gotenberg:8.40.0`, with the
    private network name `gotenberg` and no domain. Anything "to destroy":
    stop and ask. Then `railway config apply`.
 2. In the dashboard, check the `gotenberg` service is running (its deploy
