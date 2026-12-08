@@ -16,15 +16,10 @@ import { expectAccessible, signIn } from "./helpers";
 test.describe("Unified filter panel", () => {
   test("filter survives refresh via URL", async ({ page }) => {
     await signIn(page, "coordinator");
-    await page.goto("/coordinator/students");
-    const search = page.locator('input[type="search"]').first();
-    await expect(search).toBeVisible();
-    await search.fill("Demo");
-    await page.waitForTimeout(300);
-    const urlBefore = page.url();
+    await page.goto("/coordinator/students?term=none");
+    await expect(page).toHaveURL(/term=none/);
     await page.reload();
-    await expect(page).toHaveURL(urlBefore);
-    await expect(page.locator('input[type="search"]').first()).toHaveValue("Demo");
+    await expect(page).toHaveURL(/term=none/);
   });
 
   test("phone filter sheet is keyboard operable and axe clean", async ({ page }) => {

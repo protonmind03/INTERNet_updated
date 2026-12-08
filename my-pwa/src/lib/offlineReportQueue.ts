@@ -82,9 +82,13 @@ function isQuotaError(err: unknown): boolean {
 
 export async function pendingReports(): Promise<StoredReportQueueItem[]> {
   const all = await queued<unknown>("student").catch(() => []);
-  return all
-    .filter((row): row is { id: number; data: ReportQueueItem } => isReportRow(row.data))
-    .map((row) => ({ id: row.id, data: row.data }));
+  const out: StoredReportQueueItem[] = [];
+  for (const row of all) {
+    if (isReportRow(row.data)) {
+      out.push({ id: row.id, data: row.data });
+    }
+  }
+  return out;
 }
 
 export function onReportQueueChange(cb: () => void): () => void {

@@ -223,6 +223,16 @@ export default defineConfig(({ mode }) => {
           'for-supervisors': path.resolve('for-supervisors.html'),
           'for-coordinators': path.resolve('for-coordinators.html'),
         },
+        output: {
+          // Plan E Task 6: isolate staff portal bundles away from the trainee critical path.
+          manualChunks(id) {
+            if (id.includes('/src/pages/coordinator/')) return 'portal-coordinator'
+            if (id.includes('/src/pages/director/')) return 'portal-director'
+            if (id.includes('/src/pages/admin/')) return 'portal-admin'
+            if (id.includes('/src/pages/instructor/')) return 'portal-instructor'
+            return undefined
+          },
+        },
       },
     },
     server: phone

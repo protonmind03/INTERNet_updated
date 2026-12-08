@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-448 routes in 40 files; 78 services in use.
+454 routes in 42 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -25,6 +25,7 @@ flowchart LR
     routes_academics["routes/academics.ts<br/>11 routes: /api/coordinator"]
     routes_accountDetails["routes/accountDetails.ts<br/>7 routes: /api/coordinator, /api/me"]
     routes_admin["routes/admin.ts<br/>15 routes: /api/admin, /api/system-notice"]
+    routes_announcements["routes/announcements.ts<br/>4 routes: /api/announcements"]
     routes_appeals["routes/appeals.ts<br/>4 routes: /api/appeals, /api/coordinator"]
     routes_attachments["routes/attachments.ts<br/>5 routes: /api/attachments"]
     routes_clearance["routes/clearance.ts<br/>8 routes: /api/coordinator, /api/students"]
@@ -46,6 +47,7 @@ flowchart LR
     routes_instructorAccounts["routes/instructorAccounts.ts<br/>6 routes: /api/coordinator, /api/director"]
     routes_messages["routes/messages.ts<br/>5 routes: /api/messages"]
     routes_monitoringPlan["routes/monitoringPlan.ts<br/>4 routes: /api/coordinator"]
+    routes_offlineReports["routes/offlineReports.ts<br/>2 routes: /api/offline"]
     routes_offlineTimeIn["routes/offlineTimeIn.ts<br/>4 routes: /api/attendance, /api/offline"]
     routes_opsCenter["routes/opsCenter.ts<br/>11 routes: /api/admin, /api/feedback, /api/whats-new"]
     routes_overtime["routes/overtime.ts<br/>7 routes: /api/students, /api/overtime, /api/supervisor"]
@@ -453,6 +455,7 @@ flowchart LR
   routes_academics -.-> ext_postgres
   routes_accountDetails -.-> ext_postgres
   routes_admin -.-> ext_postgres
+  routes_announcements -.-> ext_postgres
   routes_appeals -.-> ext_postgres
   routes_attachments -.-> ext_postgres
   routes_clearance -.-> ext_postgres
@@ -474,6 +477,7 @@ flowchart LR
   routes_instructorAccounts -.-> ext_postgres
   routes_messages -.-> ext_postgres
   routes_monitoringPlan -.-> ext_postgres
+  routes_offlineReports -.-> ext_postgres
   routes_offlineTimeIn -.-> ext_postgres
   routes_opsCenter -.-> ext_postgres
   routes_overtime -.-> ext_postgres
@@ -550,6 +554,7 @@ flowchart LR
 | `routes/academics.ts` | 11 | `/api/coordinator` |
 | `routes/accountDetails.ts` | 7 | `/api/coordinator`, `/api/me` |
 | `routes/admin.ts` | 15 | `/api/admin`, `/api/system-notice` |
+| `routes/announcements.ts` | 4 | `/api/announcements` |
 | `routes/appeals.ts` | 4 | `/api/appeals`, `/api/coordinator` |
 | `routes/attachments.ts` | 5 | `/api/attachments` |
 | `routes/clearance.ts` | 8 | `/api/coordinator`, `/api/students` |
@@ -571,6 +576,7 @@ flowchart LR
 | `routes/instructorAccounts.ts` | 6 | `/api/coordinator`, `/api/director` |
 | `routes/messages.ts` | 5 | `/api/messages` |
 | `routes/monitoringPlan.ts` | 4 | `/api/coordinator` |
+| `routes/offlineReports.ts` | 2 | `/api/offline` |
 | `routes/offlineTimeIn.ts` | 4 | `/api/attendance`, `/api/offline` |
 | `routes/opsCenter.ts` | 11 | `/api/admin`, `/api/feedback`, `/api/whats-new` |
 | `routes/overtime.ts` | 7 | `/api/students`, `/api/overtime`, `/api/supervisor` |

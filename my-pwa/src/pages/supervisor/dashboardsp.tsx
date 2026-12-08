@@ -484,8 +484,11 @@ export default function SupervisorDashboard() {
     </Card>
   );
 
+  // Plan E Task 6 (F-33): reserve vertical space during skeleton load to keep CLS <= 0.1.
   const list = loading ? (
-    <SkeletonRows rows={4} />
+    <div className="min-h-[320px]">
+      <SkeletonRows rows={4} />
+    </div>
   ) : visible.length === 0 ? (
     empty
   ) : chosen ? (

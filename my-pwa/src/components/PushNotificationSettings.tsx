@@ -150,7 +150,7 @@ export default function PushNotificationSettings() {
 
   // iPhone and iPad only allow notifications for an app on the Home Screen.
   // In the browser there is nothing to turn on, so say what to do instead.
-  if (identity && !dismissed && available && needsIosSteps && !("PushManager" in window)) {
+  if (identity && eligible && available && needsIosSteps && !("PushManager" in window)) {
     return (
       <aside
         aria-label="Notifications on iPhone and iPad"

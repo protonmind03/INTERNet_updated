@@ -39,7 +39,7 @@ export default function WhatsNewBanner() {
   return (
     <aside
       aria-label="What's new"
-      className="fixed bottom-4 right-4 z-40 max-w-md rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-slate-800 shadow-lg print:hidden"
+      className="fixed bottom-20 right-4 z-40 max-w-md rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-slate-800 shadow-lg sm:bottom-4 print:hidden"
     >
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
         <p className="truncate">
