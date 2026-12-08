@@ -51,6 +51,11 @@ let before: { version: string; psu_revision: string | null };
 let uploaded = "";
 let revision = "";
 
+/** Manila's calendar date `days` from now, as a date input holds it. */
+const manilaDate = (days = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(Date.now() + days * 86_400_000));
+/** The start the administrator proposes at submit (fix round 1, M1): the Director's fields start from it. */
+const proposed = { date: manilaDate(30), time: "09:30" };
+
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(() => {
@@ -134,6 +139,10 @@ test("admin uploads FM-19 v1.1, sees the diff and preview, submits", async ({ pa
   await expect(preview.getByText(/made-up trainee/i)).toBeVisible();
   await expectAccessible(page, "upload wizard, checked");
 
+  // M1: propose a start date; the Director's review must start from it, not from tomorrow.
+  await page.getByRole("radio", { name: "From a date I suggest" }).check();
+  await page.locator("#submit-date").fill(proposed.date);
+  await page.locator("#submit-time").fill(proposed.time);
   await page.getByRole("button", { name: "Send for approval" }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/templates/${CODE}$`));
   const row = page.getByRole("listitem").filter({ hasText: `v${uploaded}` }).first();
@@ -172,6 +181,23 @@ test("director approves with typed text and it publishes", async ({ page }) => {
   expect(order[1]).toBeLessThan(order[2]);
   await expectAccessible(page, "Director's review at 390 px");
 
+  // M1: the administrator's proposed start is shown, and the date fields start from it.
+  await expect(publish.getByText(/^The administrator proposed: /)).toBeVisible();
+  await expect(publish.locator("#publish-date")).toHaveValue(proposed.date);
+  await expect(publish.locator("#publish-time")).toHaveValue(proposed.time);
+  const schedule = publish.getByRole("button", { name: "Schedule", exact: true });
+  await publish.getByLabel(/Type PUBLISH/).fill(`PUBLISH ${CODE} v${uploaded}`);
+  await publish.getByLabel("Reason").fill("Checked against the PSU original.");
+  await expect(schedule).toBeEnabled();
+  // N3: a time already past cannot be "scheduled" (it would go into force at once).
+  await publish.locator("#publish-date").fill(manilaDate(0));
+  await publish.locator("#publish-time").fill("00:00");
+  await expect(schedule).toBeDisabled();
+  await expect(publish.getByText("Choose a time later than now.")).toBeVisible();
+  await publish.getByRole("radio", { name: "Now", exact: true }).check();
+  await expect(publish.getByText("Choose a time later than now.")).toHaveCount(0);
+  await publish.getByLabel(/Type PUBLISH/).fill("");
+
   const button = publish.getByRole("button", { name: "Publish now" });
   await expect(button).toBeDisabled();
   await publish.getByLabel(/Type PUBLISH/).fill(`PUBLISH ${CODE} v${uploaded}x`);
@@ -186,6 +212,37 @@ test("director approves with typed text and it publishes", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: CODE })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("listitem").filter({ hasText: `v${uploaded}` }).first()).toContainText("In force");
   await expectAccessible(page, "timeline after the publish at 390 px");
+
+  // M2: a rollback the version in force's fields in use would block asks for a mapping of each, and
+  // sends it. The change report and the rollback answer are stood in for, so nothing changes here; the
+  // server side (the report naming what the rollback refuses over) is in templates-lifecycle.test.cjs.
+  const target = `**/api/templates/${CODE}/versions/${before.version}`;
+  const sent: Record<string, unknown>[] = [];
+  await page.route(`${target}/diff`, (route) =>
+    route.fulfill({
+      json: { against: { id: 0, version: uploaded }, lines: [], report: null, publishBlock: { blocked: true, fields: ["weeks.1.remarks"], openRows: { journals: 1 }, automations: [] } },
+    })
+  );
+  await page.route(`${target}/rollback`, async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ json: { version: {} } });
+  });
+  await page.getByRole("button", { name: `Roll back to v${before.version}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: `Put ${CODE} v${before.version} back in force?` });
+  const carry = dialog.getByLabel("{{weeks.1.remarks}} becomes");
+  await expect(carry).toBeVisible();
+  const rollBack = dialog.getByRole("button", { name: "Roll back", exact: true });
+  await dialog.getByLabel(/Type ROLLBACK/).fill(`ROLLBACK ${CODE} v${before.version}`);
+  await dialog.getByLabel("Reason").fill("End-to-end run: checking the field mapping.");
+  await expect(rollBack).toBeDisabled();
+  await expectAccessible(page, "rollback with a field to carry over at 390 px");
+  await carry.selectOption({ label: "Nothing (leave it out)" });
+  await expect(rollBack).toBeEnabled();
+  await rollBack.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ confirm_text: `ROLLBACK ${CODE} v${before.version}`, mappings: [{ from: "weeks.1.remarks", to: null }] });
+  await expect(dialog).toHaveCount(0);
+  await page.unrouteAll();
 
   // An active Director takes the office's powers from the coordinators: gone again at once.
   run("src/scripts/create-director.ts", "--email", director.email, "--deactivate");

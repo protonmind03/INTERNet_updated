@@ -21,6 +21,9 @@ import { plainError, templatesCall, type LibraryRow, type Reviewer } from "./api
 
 type Filter = "all" | "waiting" | "none";
 
+/** "Read by n of m": the server counts only those told (T9 N4); the clamp keeps n within m and the meter within 1 regardless. */
+const readOf = (row: LibraryRow) => Math.min(row.acknowledged, row.told);
+
 /** The list itself, for the admin's page and the Director's. `base` is where a form's timeline lives. */
 export function LibraryList({ role, base }: { role: Reviewer; base: string }) {
   const [rows, setRows] = useState<LibraryRow[] | null>(null);
@@ -109,13 +112,13 @@ export function LibraryList({ role, base }: { role: Reviewer; base: string }) {
                     {row.published && row.told > 0 ? (
                       <>
                         <span>
-                          Read by {row.acknowledged} of {row.told}
+                          Read by {readOf(row)} of {row.told}
                         </span>
                         <Meter
                           className="mt-1.5"
-                          value={row.acknowledged / row.told}
-                          tone={row.acknowledged === row.told ? "success" : "brand"}
-                          label={`${row.code}: read by ${row.acknowledged} of ${row.told} faculty`}
+                          value={readOf(row) / row.told}
+                          tone={readOf(row) === row.told ? "success" : "brand"}
+                          label={`${row.code}: read by ${readOf(row)} of ${row.told} faculty`}
                         />
                       </>
                     ) : (

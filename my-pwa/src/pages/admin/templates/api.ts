@@ -251,6 +251,45 @@ export function suggestedStart(now = new Date()): { date: string; time: string }
 /** A Manila date and time ("2026-12-09", "08:00") as an ISO instant (Manila is UTC+8 all year). */
 export const manilaInstant = (date: string, time: string) => `${date}T${time}:00+08:00`;
 
+/** An instant as the Manila date and time the inputs want ("2027-01-06", "08:00"), whatever the device's clock zone. */
+export function manilaParts(value: string | Date): { date: string; time: string } {
+  const at = new Date(value);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(at);
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
+  return { date, time };
+}
+
+/**
+ * Where a date field starts (T9 M1): the date already proposed or set for the version, in Manila
+ * time, while it is still ahead; otherwise tomorrow 08:00 (suggestedStart).
+ */
+export function startFields(effectiveAt: string | null | undefined, now = new Date()): { date: string; time: string } {
+  if (effectiveAt) {
+    const at = new Date(effectiveAt);
+    if (!Number.isNaN(at.getTime()) && at.getTime() > now.getTime()) return manilaParts(at);
+  }
+  return suggestedStart(now);
+}
+
+/** Whether a Manila date and time is already past (T9 N3: a "schedule" for then would go into force at once). Empty counts as not chosen, not past. */
+export function manilaPast(date: string, time: string, now = new Date()): boolean {
+  if (!date || !time) return false;
+  const at = new Date(manilaInstant(date, time)).getTime();
+  return !Number.isNaN(at) && at <= now.getTime();
+}
+
+/** Today's date in Manila, for a date input's `min`. */
+export const manilaToday = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(now);
+
 /** What a version's records and outputs stay on (T7 M8), in one line. */
 export const PINNING_NOTE =
   "Forms already started stay on the version they started on. Uploaded scans are kept with the version in force when they were uploaded, not the paper they show.";
+
+/** What each blocked field becomes (T9 M2, shared by Send for approval and Roll back): "" for nothing, or a field of the version going into force. Not chosen: absent. */
+export type MappingChoice = Record<string, string>;
+
+/** Whether every blocked field has a choice. */
+export const allMapped = (blocked: string[], choices: MappingChoice) => blocked.every((field) => choices[field] !== undefined);
+
+/** The request's mappings: one {from, to} per blocked field ("" is nothing). */
+export const mappingsOf = (blocked: string[], choices: MappingChoice) => blocked.map((from) => ({ from, to: choices[from] || null }));

@@ -17,11 +17,16 @@ import {
   statusWords,
   templatesCall,
   versionPath,
+  allMapped,
+  mappingsOf,
   type Acknowledgements,
+  type ChangeReport,
   type History,
+  type MappingChoice,
   type Reviewer,
   type Version,
 } from "./api";
+import { MappingFields } from "./DiffView";
 
 /*
 |--------------------------------------------------------------------------
@@ -62,7 +67,7 @@ function Readers({ role, code, version }: { role: Reviewer; code: string; versio
   return (
     <div className="space-y-2 text-sm">
       <p className="text-slate-800">
-        Read by {data.acknowledged} of {data.told}.
+        Read by {Math.min(data.acknowledged, data.told)} of {data.told}.
       </p>
       {data.waiting.length > 0 && (
         <div>
@@ -81,23 +86,54 @@ function Readers({ role, code, version }: { role: Reviewer; code: string; versio
   );
 }
 
-/** Puts an archived version back in force, with the typed words and a reason. */
+/**
+ * Puts an archived version back in force, with the typed words and a reason. When the version in
+ * force has fields that forms being filled use and the target lacks, each needs a mapping first
+ * (T9 M2): the target's change report against the version in force names them, the same check the
+ * rollback makes.
+ */
 function RollbackDialog({ role, code, row, onClose, onDone }: { role: Reviewer; code: string; row: Version; onClose: () => void; onDone: () => void }) {
   const words = rollbackWords(code, row.version);
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const valid = typed === words && reason.trim().length >= 10;
+  const [blocked, setBlocked] = useState<string[] | null>(null);
+  const [checkError, setCheckError] = useState("");
+  const [recheck, setRecheck] = useState(0);
+  const [choices, setChoices] = useState<MappingChoice>({});
+  const names = (row.field_schema ?? []).map((f) => f.name);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    templatesCall<ChangeReport>(role, `${versionPath(code, row.version)}/diff`, { signal: controller.signal })
+      .then((report) => {
+        setBlocked(report.publishBlock.blocked ? report.publishBlock.fields : []);
+        setCheckError("");
+      })
+      .catch((loadError) => {
+        if (!controller.signal.aborted) setCheckError(plainError(loadError, "Whether any field needs carrying over could not be checked."));
+      });
+    return () => controller.abort();
+  }, [role, code, row.version, recheck]);
+
+  const fields = blocked ?? [];
+  const valid = blocked !== null && typed === words && reason.trim().length >= 10 && allMapped(fields, choices);
 
   const send = async () => {
     setBusy(true);
     setError("");
     try {
-      await templatesCall(role, `${versionPath(code, row.version)}/rollback`, { method: "POST", body: { confirm_text: typed, reason: reason.trim() } });
+      await templatesCall(role, `${versionPath(code, row.version)}/rollback`, {
+        method: "POST",
+        body: { confirm_text: typed, reason: reason.trim(), ...(fields.length ? { mappings: mappingsOf(fields, choices) } : {}) },
+      });
       toast.success(`${code} v${row.version} is in force again.`);
       onDone();
     } catch (sendError) {
+      const failure = sendError as { code?: string };
+      // Someone opened a row on a dropped field meanwhile: ask again for what the server now needs.
+      if (failure?.code === "FIELDS_IN_USE") setRecheck((n) => n + 1);
       setError(plainError(sendError));
     } finally {
       setBusy(false);
@@ -123,6 +159,20 @@ function RollbackDialog({ role, code, row, onClose, onDone }: { role: Reviewer; 
       }
     >
       <div className="space-y-3">
+        {checkError ? (
+          <p className="text-sm text-red-700">{checkError}</p>
+        ) : blocked === null ? (
+          <SkeletonRows rows={1} />
+        ) : (
+          fields.length > 0 && (
+            <>
+              <p className="text-sm text-slate-700">
+                Forms being filled now use {fields.map((f) => `{{${f}}}`).join(", ")}, which v{row.version} does not have. Choose what each becomes.
+              </p>
+              <MappingFields blocked={fields} names={names} choices={choices} onChange={setChoices} idPrefix="rollback-map" legend="Carry over the fields in use" />
+            </>
+          )
+        )}
         <FormField label={`Type ${words} to confirm`} htmlFor="rollback-words">
           <input id="rollback-words" className="field font-mono" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
         </FormField>

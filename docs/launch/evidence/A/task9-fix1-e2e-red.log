@@ -1,0 +1,45 @@
+# Task 9 fix round 1 E2E RED: templates.spec with the M1/N3/M2 assertions, site built from 6e6a57b's my-pwa (before the screen fixes), VITE_API_URL=http://127.0.0.1:5055, fresh UTC DB
+api up
+built
+site up
+Running 4 tests using 1 worker
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 1 [journeys] › tests\templates.spec.ts:103:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits (6.1s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  x  2 [journeys] › tests\templates.spec.ts:156:5 › director approves with typed text and it publishes (15.4s)
+  -  3 [journeys] › tests\templates.spec.ts:251:5 › coordinator acknowledges
+  -  4 [journeys] › tests\templates.spec.ts:269:5 › admin restores an archived version from backup
+  1) [journeys] › tests\templates.spec.ts:156:5 › director approves with typed text and it publishes 
+    Error: expect(locator).toBeVisible() failed
+    Locator: getByRole('region', { name: 'Publish' }).getByText(/^The administrator proposed: /)
+    Expected: visible
+    Timeout: 10000ms
+    Error: element(s) not found
+    Call log:
+      - Expect "toBeVisible" getByRole('region', { name: 'Publish' }).getByText(/^The administrator proposed: /) with timeout 10000ms
+      - waiting for getByRole('region', { name: 'Publish' }).getByText(/^The administrator proposed: /)
+      183 |
+      184 |   // M1: the administrator's proposed start is shown, and the date fields start from it.
+    > 185 |   await expect(publish.getByText(/^The administrator proposed: /)).toBeVisible();
+          |                                                                    ^
+      186 |   await expect(publish.locator("#publish-date")).toHaveValue(proposed.date);
+      187 |   await expect(publish.locator("#publish-time")).toHaveValue(proposed.time);
+      188 |   const schedule = publish.getByRole("button", { name: "Schedule", exact: true });
+        at C:\Users\M S I\Downloads\INTERNet_CC106_updated\INTERNet-updated\INTERNet\e2e\tests\templates.spec.ts:185:68
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\templates-director-approves-with-typed-text-and-it-publishes-journeys\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+    Error Context: test-results\templates-director-approves-with-typed-text-and-it-publishes-journeys\error-context.md
+    Error Context: test-results\templates-director-approves-with-typed-text-and-it-publishes-journeys\error-context.md
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\templates-director-approves-with-typed-text-and-it-publishes-journeys\trace.zip
+    Usage:
+        npx playwright show-trace test-results\templates-director-approves-with-typed-text-and-it-publishes-journeys\trace.zip
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+  1 failed
+    [journeys] › tests\templates.spec.ts:156:5 › director approves with typed text and it publishes 
+  2 did not run
+  1 passed (28.6s)

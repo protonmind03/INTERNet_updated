@@ -7,19 +7,24 @@ import { formatDate } from "../../../lib/format";
 import { useAccount } from "../../../lib/session";
 import { toast } from "../../../lib/toast";
 import {
+  allMapped,
   approvalRight,
   downloadVersion,
   manilaDateTime,
   manilaInstant,
+  manilaPast,
+  manilaToday,
+  mappingsOf,
   plainError,
   publishWords,
+  startFields,
   STATUS_TONE,
   statusWords,
-  suggestedStart,
   templatesCall,
   versionPath,
   type ChangeReport,
   type History,
+  type MappingChoice,
   type Reviewer,
   type Version,
 } from "./api";
@@ -185,19 +190,76 @@ img{max-width:100%;height:auto}p{margin:0 0 6px}</style></head><body>${html}</bo
   );
 }
 
+/**
+ * One select per field still in use that a publish would drop: a field of the version going into
+ * force, or nothing. Shared by Send for approval and Roll back (T9 M2), which the server checks alike.
+ */
+export function MappingFields({
+  blocked,
+  names,
+  choices,
+  onChange,
+  idPrefix,
+  legend = "Carry over the dropped fields",
+}: {
+  blocked: string[];
+  names: string[];
+  choices: MappingChoice;
+  onChange: (next: MappingChoice) => void;
+  idPrefix: string;
+  legend?: string;
+}) {
+  if (blocked.length === 0) return null;
+  return (
+    <fieldset className="space-y-3">
+      <legend className="mb-1 text-sm font-medium text-slate-700">{legend}</legend>
+      {blocked.map((field) => (
+        <FormField key={field} label={`{{${field}}} becomes`} htmlFor={`${idPrefix}-${field}`}>
+          <select
+            id={`${idPrefix}-${field}`}
+            className="field"
+            value={choices[field] ?? "?"}
+            onChange={(e) => {
+              const value = e.target.value;
+              const next = { ...choices };
+              if (value === "?") delete next[field];
+              else next[field] = value;
+              onChange(next);
+            }}
+          >
+            <option value="?">Choose…</option>
+            <option value="">Nothing (leave it out)</option>
+            {names.map((name) => (
+              <option key={name} value={name}>{`{{${name}}}`}</option>
+            ))}
+          </select>
+        </FormField>
+      ))}
+    </fieldset>
+  );
+}
+
+/** "Choose a time later than now", under date fields whose time has passed (T9 N3). */
+function PastTime({ past }: { past: boolean }) {
+  if (!past) return null;
+  return <p className="pl-6 text-sm font-medium text-red-700">Choose a time later than now.</p>;
+}
+
 /** Draft -> waiting for approval: an optional start date, and a mapping for each field in use that this version drops. */
 export function SubmitSection({ code, row, report, onDone }: { code: string; row: Version; report: ChangeReport | null; onDone: () => void }) {
   const [when, setWhen] = useState<"approval" | "date">("approval");
-  const start = suggestedStart();
+  const start = startFields(null);
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
-  const [mappings, setMappings] = useState<Record<string, string>>({});
+  const [mappings, setMappings] = useState<MappingChoice>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const blocked = report?.publishBlock.blocked ? report.publishBlock.fields : [];
   const names = (row.field_schema ?? []).map((f) => f.name);
   const problems = (row.field_schema ?? []).filter((f) => f.unknownSource || f.unsupportedTag);
-  const mapped = blocked.every((field) => mappings[field] !== undefined);
+  const mapped = allMapped(blocked, mappings);
+  const past = when === "date" && manilaPast(date, time);
+  const dateReady = when === "approval" || (Boolean(date && time) && !past);
 
   const send = async () => {
     setError("");
@@ -207,7 +269,7 @@ export function SubmitSection({ code, row, report, onDone }: { code: string; row
         method: "POST",
         body: {
           effective_at: when === "date" ? manilaInstant(date, time) : null,
-          mappings: blocked.map((from) => ({ from, to: mappings[from] || null })),
+          mappings: mappingsOf(blocked, mappings),
         },
       });
       toast.success(`${code} v${row.version} is sent for approval.`);
@@ -242,45 +304,18 @@ export function SubmitSection({ code, row, report, onDone }: { code: string; row
           {when === "date" && (
             <div className="flex flex-wrap gap-3 pl-6">
               <FormField label="Date" htmlFor="submit-date">
-                <input id="submit-date" type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} />
+                <input id="submit-date" type="date" className="field" min={manilaToday()} value={date} onChange={(e) => setDate(e.target.value)} />
               </FormField>
               <FormField label="Time (Manila)" htmlFor="submit-time" hint="Daytime, so notices do not go out at night.">
                 <input id="submit-time" type="time" className="field" value={time} onChange={(e) => setTime(e.target.value)} />
               </FormField>
             </div>
           )}
+          <PastTime past={past} />
         </fieldset>
-        {blocked.length > 0 && (
-          <fieldset className="space-y-3">
-            <legend className="mb-1 text-sm font-medium text-slate-700">Carry over the dropped fields</legend>
-            {blocked.map((field) => (
-              <FormField key={field} label={`{{${field}}} becomes`} htmlFor={`map-${field}`}>
-                <select
-                  id={`map-${field}`}
-                  className="field"
-                  value={mappings[field] ?? "?"}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setMappings((now) => {
-                      const next = { ...now };
-                      if (value === "?") delete next[field];
-                      else next[field] = value;
-                      return next;
-                    });
-                  }}
-                >
-                  <option value="?">Choose…</option>
-                  <option value="">Nothing (leave it out)</option>
-                  {names.map((name) => (
-                    <option key={name} value={name}>{`{{${name}}}`}</option>
-                  ))}
-                </select>
-              </FormField>
-            ))}
-          </fieldset>
-        )}
+        <MappingFields blocked={blocked} names={names} choices={mappings} onChange={setMappings} idPrefix="map" />
         <FormError message={error} />
-        <Button icon="check" busy={busy} busyLabel="Sending" disabled={problems.length > 0 || !mapped} onClick={() => void send()}>
+        <Button icon="check" busy={busy} busyLabel="Sending" disabled={problems.length > 0 || !mapped || !dateReady} onClick={() => void send()}>
           Send for approval
         </Button>
       </div>
@@ -291,7 +326,8 @@ export function SubmitSection({ code, row, report, onDone }: { code: string; row
 /** The decision on a version waiting for approval: publish (now or on a date), or send back to draft. */
 export function DecisionSection({ role, code, row, fallback, onDone }: { role: Reviewer; code: string; row: Version; fallback: boolean; onDone: () => void }) {
   const words = publishWords(code, row.version);
-  const start = suggestedStart();
+  // T9 M1: the date proposed at submit (or set at approval) is where the fields start, never tomorrow over it.
+  const start = startFields(row.effective_at);
   const [when, setWhen] = useState<"now" | "date">(row.effective_at && new Date(row.effective_at) > new Date() ? "date" : "now");
   const [date, setDate] = useState(start.date);
   const [time, setTime] = useState(start.time);
@@ -300,8 +336,11 @@ export function DecisionSection({ role, code, row, fallback, onDone }: { role: R
   const [back, setBack] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"publish" | "reject" | null>(null);
-  const valid = typed === words && reason.trim().length >= 10 && (when === "now" || Boolean(date && time));
   const approved = row.approved_at !== null;
+  const dated = approved || when === "date";
+  // T9 N3: a time already past would put it in force at once under a button that says Schedule.
+  const past = dated && manilaPast(date, time);
+  const valid = typed === words && reason.trim().length >= 10 && (!dated || (Boolean(date && time) && !past));
 
   const publish = async () => {
     setError("");
@@ -350,6 +389,7 @@ export function DecisionSection({ role, code, row, fallback, onDone }: { role: R
             Approved {manilaDateTime(row.approved_at)}; it goes into force on {manilaDateTime(row.effective_at)}. Give a new date below, or send it back to draft.
           </p>
         )}
+        {!approved && row.effective_at && <p className="text-sm text-slate-700">The administrator proposed: {manilaDateTime(row.effective_at)}.</p>}
         <fieldset className="space-y-2">
           <legend className="mb-1 text-sm font-medium text-slate-700">When it goes into force</legend>
           {!approved && (
@@ -365,13 +405,14 @@ export function DecisionSection({ role, code, row, fallback, onDone }: { role: R
           {(when === "date" || approved) && (
             <div className="flex flex-wrap gap-3 pl-6">
               <FormField label="Date" htmlFor="publish-date">
-                <input id="publish-date" type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} />
+                <input id="publish-date" type="date" className="field" min={manilaToday()} value={date} onChange={(e) => setDate(e.target.value)} />
               </FormField>
               <FormField label="Time (Manila)" htmlFor="publish-time" hint="Daytime, so notices do not go out at night.">
                 <input id="publish-time" type="time" className="field" value={time} onChange={(e) => setTime(e.target.value)} />
               </FormField>
             </div>
           )}
+          <PastTime past={past} />
         </fieldset>
         <FormField label={`Type ${words} to confirm`} htmlFor="publish-words">
           <input

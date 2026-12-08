@@ -1,0 +1,56 @@
+# Task 9 fix round 1 E2E GREEN: templates.spec run twice on one database (fresh UTC DB, site built with VITE_API_URL=http://127.0.0.1:5055), then the admin and Director portal sweeps on the same database (N5 menu)
+== pass 1 (fresh database, site built with the fixes)
+api up
+built
+site up
+Running 4 tests using 1 worker
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 1 [journeys] › tests\templates.spec.ts:103:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits (7.1s)
+◇ injected env (0) from .env
+  ok 2 [journeys] › tests\templates.spec.ts:156:5 › director approves with typed text and it publishes (10.2s)
+  ok 3 [journeys] › tests\templates.spec.ts:251:5 › coordinator acknowledges (4.3s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 4 [journeys] › tests\templates.spec.ts:269:5 › admin restores an archived version from backup (5.8s)
+  4 passed (34.7s)
+rc=0
+== pass 2 (same database)
+api up
+site up
+Running 4 tests using 1 worker
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 1 [journeys] › tests\templates.spec.ts:103:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits (9.5s)
+◇ injected env (0) from .env
+  ok 2 [journeys] › tests\templates.spec.ts:156:5 › director approves with typed text and it publishes (8.5s)
+  ok 3 [journeys] › tests\templates.spec.ts:251:5 › coordinator acknowledges (4.1s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 4 [journeys] › tests\templates.spec.ts:269:5 › admin restores an archived version from backup (5.8s)
+  4 passed (37.1s)
+rc=0
+== portal sweeps (same database)
+api up
+site up
+Running 13 tests using 1 worker
+◇ injected env (0) from .env
+  ok  1 [journeys] › tests\admin-portal.spec.ts:71:7 › at 1280 px: every page opens, fits the screen and is axe clean (17.1s)
+  ok  2 [journeys] › tests\admin-portal.spec.ts:71:7 › at 390 px: every page opens, fits the screen and is axe clean (13.8s)
+  ok  3 [journeys] › tests\admin-portal.spec.ts:98:5 › Accounts: a search finds the coordinator, and ending their sessions asks first, naming them and the effect (3.7s)
+  ok  4 [journeys] › tests\admin-portal.spec.ts:121:5 › System status lists the server's checks with a state each, and Backups never shows a key (3.5s)
+  ok  5 [journeys] › tests\admin-portal.spec.ts:135:5 › the maintenance notice shows in a portal once set, and goes when taken down (4.7s)
+◇ injected env (0) from .env
+  ok  6 [journeys] › tests\admin-portal.spec.ts:153:5 › a new IT administrator's first sign-in opens Set your own password, and the new one leads to the portal (4.6s)
+◇ injected env (0) from .env
+  ok  7 [journeys] › tests\director-portal.spec.ts:71:7 › at 1280 px: every page opens, fits the screen and is axe clean (20.1s)
+  ok  8 [journeys] › tests\director-portal.spec.ts:71:7 › at 390 px: every page opens, fits the screen and is axe clean (17.2s)
+  ok  9 [journeys] › tests\director-portal.spec.ts:97:5 › the college marks scope the overview, and the choice is in the address (3.0s)
+  ok 10 [journeys] › tests\director-portal.spec.ts:114:5 › a coordinator's colleges are chosen with the value now and after shown before saving (4.5s)
+  ok 11 [journeys] › tests\director-portal.spec.ts:137:5 › Approvals: an agency's change and a section's release say the value now and after; each part is axe clean (7.8s)
+  ok 12 [journeys] › tests\director-portal.spec.ts:182:5 › a new coordinator's ID is given by the system: the year, the campus chosen and its next number (4.5s)
+◇ injected env (0) from .env
+  ok 13 [journeys] › tests\director-portal.spec.ts:203:5 › a new Director's first sign-in opens Set your own password, and the new one leads to the portal (4.7s)
+  13 passed (1.9m)
