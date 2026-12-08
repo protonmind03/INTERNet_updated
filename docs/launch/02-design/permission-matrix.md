@@ -247,3 +247,9 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/filter-views/:id/apply` | trainee.read |  |
 | `PUT /api/filter-views/:id` | trainee.read |  |
 | `DELETE /api/filter-views/:id` | trainee.read |  |
+| `GET /api/announcements/presets` | announcement.read |  |
+| `POST /api/announcements/preview` | announcement.create |  |
+| `POST /api/announcements` | announcement.create |  |
+| `GET /api/announcements/:id/unread` | announcement.read |  |
+| `POST /api/offline/daily-report` | journal.create |  |
+| `POST /api/offline/weekly-report` | journal.create |  |

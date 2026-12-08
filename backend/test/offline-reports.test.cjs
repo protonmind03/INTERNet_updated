@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
 
-const API_URL = process.env.API_TEST_URL || process.env.API_URL || "http://127.0.0.1:5055";
+const API_URL = process.env.API_TEST_URL || process.env.API_BASE_URL || process.env.API_URL || "http://127.0.0.1:5000";
 const DATABASE_URL = process.env.DATABASE_PUBLIC_URL || process.env.DATABASE_URL;
 
 async function jsonRequest(urlPath, opts = {}) {

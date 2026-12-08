@@ -5,7 +5,7 @@ const bcrypt = require("bcryptjs");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 
-const API_URL = process.env.API_TEST_URL || process.env.API_URL || "http://127.0.0.1:5055";
+const API_URL = process.env.API_TEST_URL || process.env.API_BASE_URL || process.env.API_URL || "http://127.0.0.1:5000";
 const DATABASE_URL = process.env.DATABASE_PUBLIC_URL || process.env.DATABASE_URL;
 
 async function jsonRequest(urlPath, opts = {}) {
@@ -46,27 +46,21 @@ describe("Plan C Task 7: Announcement audience builder (C5) & F-02 drift fix", (
     pool = new Pool({ connectionString: DATABASE_URL });
     const pwHash = await bcrypt.hash("TestPass1234!", 4);
 
-    // Ensure 2 campuses (LN, AL)
-    const lnC = await pool.query(
-      `INSERT INTO campuses (code, name) VALUES ($1, $2) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
-      ["LC", "Lingayen C7 Campus"]
-    );
+    // Use seeded LN and AC campuses so we never add a 10th campus to the shared DB
+    const lnC = await pool.query(`SELECT id FROM campuses WHERE code = 'LN'`);
     lnCampusId = lnC.rows[0].id;
-    const alC = await pool.query(
-      `INSERT INTO campuses (code, name) VALUES ($1, $2) ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
-      ["AC", "Alaminos C7 Campus"]
-    );
+    const alC = await pool.query(`SELECT id FROM campuses WHERE code = 'AC'`);
     alCampusId = alC.rows[0].id;
 
     const col = await pool.query(
       `INSERT INTO colleges (campus_id, name, short_name) VALUES ($1, $2, $3) RETURNING id`,
-      [lnCampusId, `College ${suffix}`, "CCS"]
+      [lnCampusId, `College ${suffix}`, `C7${suffix.slice(-3).toUpperCase()}`]
     );
     lnCollegeId = col.rows[0].id;
 
     const prog = await pool.query(
-      `INSERT INTO programs (college_id, name, short_code) VALUES ($1, $2, $3) RETURNING id`,
-      [lnCollegeId, `BSIT ${suffix}`, "BSIT"]
+      `INSERT INTO programs (college_id, name, short_code, required_hours) VALUES ($1, $2, $3, 400) RETURNING id`,
+      [lnCollegeId, `Program ${suffix}`, `C7P${suffix.slice(-3).toUpperCase()}`]
     );
     lnProgramId = prog.rows[0].id;
 
