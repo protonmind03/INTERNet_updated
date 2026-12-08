@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type express from "express";
 import type { Pool } from "pg";
+import { verifyAuditChain } from "../services/audit";
 import {
   ACCOUNT_ACTIONS,
   AccountActionError,
@@ -240,6 +241,27 @@ export function registerAdminRoutes(app: express.Express, deps: Dependencies): v
     } catch (error) {
       console.error("ADMIN NOTICE ERROR:", error);
       return res.status(500).json({ message: "Failed to save the notice." });
+    }
+  });
+
+  // Plan D Task 1 (F-12): verify the append-only audit_log hash chain (admin only).
+  app.get("/api/admin/audit/verify", requireAdmin, async (req, res) => {
+    try {
+      const parseId = (raw: unknown): number | undefined | null => {
+        if (raw === undefined || raw === "") return undefined;
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 1) return null;
+        return n;
+      };
+      const from = parseId(req.query.from);
+      const to = parseId(req.query.to);
+      if (from === null || to === null || (from !== undefined && to !== undefined && from > to)) {
+        return res.status(400).json({ message: "from and to must be positive integers with from <= to." });
+      }
+      return res.json(await verifyAuditChain(pool, { from, to }));
+    } catch (error) {
+      console.error("AUDIT VERIFY ERROR:", error);
+      return res.status(500).json({ message: "Failed to verify the audit log." });
     }
   });
 

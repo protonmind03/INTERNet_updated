@@ -1447,3 +1447,104 @@ export function auditMiddleware(pool: Pool, secret: string) {
     next();
   };
 }
+
+/* ---------------------------------------------------------------- hash chain verification (Plan D Task 1; F-12) */
+
+const GENESIS_HASH = "0".repeat(64);
+
+export type AuditChainResult = {
+  ok: boolean;
+  checked: number;
+  brokenAt?: number;
+  firstId: number | null;
+  lastId: number | null;
+};
+
+/**
+ * Walks audit_log in id order (optionally bounded by [from, to]) and verifies both
+ * each row's prev_hash link and its sha256 row_hash against the stored columns.
+ */
+export async function verifyAuditChain(
+  pool: Pool,
+  options: { from?: number; to?: number; batchSize?: number } = {}
+): Promise<AuditChainResult> {
+  const from = options.from !== undefined ? Math.max(1, Math.floor(options.from)) : undefined;
+  const to = options.to !== undefined ? Math.max(1, Math.floor(options.to)) : undefined;
+  const batchSize = Math.max(1, Math.min(5000, Math.floor(options.batchSize ?? 1000)));
+
+  let expectedPrev = GENESIS_HASH;
+  if (from !== undefined) {
+    const prior = await pool.query<{ row_hash: string }>(
+      `SELECT row_hash FROM audit_log WHERE id < $1 ORDER BY id DESC LIMIT 1`,
+      [from]
+    );
+    if (prior.rows[0]) expectedPrev = prior.rows[0].row_hash;
+  }
+
+  let cursor = from !== undefined ? from - 1 : 0;
+  let checked = 0;
+  let firstId: number | null = null;
+  let lastId: number | null = null;
+
+  for (;;) {
+    const rows = (
+      await pool.query<{
+        id: string;
+        actor_role: string;
+        actor_id: string | null;
+        action: string;
+        entity_type: string | null;
+        entity_id: string | null;
+        details_text: string | null;
+        ip_hash: string | null;
+        created_utc: string;
+        prev_hash: string;
+        row_hash: string;
+      }>(
+        `SELECT id, actor_role, actor_id, action, entity_type, entity_id,
+                details::text AS details_text, ip_hash,
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_utc,
+                prev_hash, row_hash
+         FROM audit_log
+         WHERE id > $1 AND ($2::bigint IS NULL OR id <= $2)
+         ORDER BY id ASC
+         LIMIT $3`,
+        [cursor, to ?? null, batchSize]
+      )
+    ).rows;
+    if (rows.length === 0) break;
+
+    for (const row of rows) {
+      const id = Number(row.id);
+      if (firstId === null) firstId = id;
+      lastId = id;
+      checked += 1;
+
+      if (row.prev_hash !== expectedPrev) {
+        return { ok: false, checked, brokenAt: id, firstId, lastId };
+      }
+      const payload = [
+        row.prev_hash,
+        row.id,
+        row.actor_role,
+        row.actor_id ?? "",
+        row.action,
+        row.entity_type ?? "",
+        row.entity_id ?? "",
+        row.details_text ?? "",
+        row.ip_hash ?? "",
+        row.created_utc,
+      ].join("|");
+      const computed = createHash("sha256").update(payload, "utf8").digest("hex");
+      if (computed !== row.row_hash) {
+        return { ok: false, checked, brokenAt: id, firstId, lastId };
+      }
+      expectedPrev = row.row_hash;
+      cursor = id;
+    }
+
+    if (rows.length < batchSize) break;
+  }
+
+  return { ok: true, checked, firstId, lastId };
+}

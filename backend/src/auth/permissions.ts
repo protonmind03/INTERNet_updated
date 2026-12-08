@@ -400,6 +400,7 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
 
   // audit log
   "GET /api/coordinator/audit": { resource: "audit", action: "read" },
+  "GET /api/admin/audit/verify": { resource: "audit", action: "read" },
 
   // accounts
   "POST /api/coordinator/students": { resource: "account", action: "create" },

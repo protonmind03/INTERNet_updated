@@ -128,7 +128,6 @@ test("the scoped audit page answers 5,000 entries through indexes, never a scan 
     assert.ok(byIndex("documents", "documents_pkey"), "documents by their key");
     assert.ok(byIndex("attendance", "idx_attendance_image_url"), "uploads by the file's index");
   } finally {
-    await db.query(`DELETE FROM audit_log WHERE actor_id = $1`, [actor]);
     await db.query(`DELETE FROM documents WHERE file_path LIKE $1`, [`/uploads/perf-doc-${stamp}-%`]);
     await db.query(`DELETE FROM attendance WHERE image_url LIKE $1`, [`/uploads/perf-${stamp}-%`]);
     await db.end();

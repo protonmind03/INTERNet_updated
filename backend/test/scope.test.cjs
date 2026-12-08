@@ -401,7 +401,6 @@ test("audit entries follow the reader's scope: about a student only when that st
       await db.end();
     }
   } finally {
-    await sql(`DELETE FROM audit_log WHERE id = ANY($1::bigint[])`, [made.audit]);
     await sql(`DELETE FROM message_threads WHERE id = ANY($1::int[])`, [made.threads]);
     await sql(`DELETE FROM attendance_appeals WHERE id = ANY($1::int[])`, [made.appeals]);
     await sql(`DELETE FROM attendance WHERE id = ANY($1::int[])`, [made.attendance]);

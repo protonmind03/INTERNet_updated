@@ -5649,40 +5649,59 @@ test("a coordinator's reads are written once per ten minutes, and a student's ex
   }
   const pool = localTestPool();
   const sid = student.student_id;
-  const rows = async (action, actorId) =>
+  const stamp = `${Date.now().toString(36)}_${process.pid}`;
+  const sidA = `AUD-A-${stamp}`.toUpperCase();
+  const sidB = `AUD-B-${stamp}`.toUpperCase();
+  const rowsFor = async (action, actorId, entityId, sinceId = 0) =>
     (await pool.query(
-      `SELECT COUNT(*)::int AS n FROM audit_log WHERE action = $1 AND actor_id = $2 AND entity_id = $3 AND created_at > NOW() - INTERVAL '10 minutes'`,
-      [action, actorId, sid]
+      `SELECT COUNT(*)::int AS n FROM audit_log WHERE id > $4 AND action = $1 AND actor_id = $2 AND entity_id = $3 AND created_at > NOW() - INTERVAL '10 minutes'`,
+      [action, actorId, entityId, sinceId]
     )).rows[0].n;
   // The row is written after the answer is sent, so it is looked for a moment later.
   const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
   try {
-    await pool.query(`DELETE FROM audit_log WHERE action IN ('student.view', 'privacy.export') AND entity_id = $1`, [sid]);
-    const overview = `/api/coordinator/students/${encodeURIComponent(sid)}/overview`;
-    assert.equal((await jsonRequest(overview, { headers: authHeaders(coordinatorToken) })).response.status, 200);
+    const campus = (await pool.query(`SELECT campus_id FROM students WHERE student_id = $1`, [sid])).rows[0].campus_id;
+    const bcrypt = require("bcryptjs");
+    const tempPass = "AuditRead123!";
+    const hash = await bcrypt.hash(tempPass, 4);
+    const emailA = `${sidA.toLowerCase()}@audit.test`;
+    await pool.query(
+      `INSERT INTO students (student_id, email, password, name, campus_id, must_change_password) VALUES
+         ($1, $2, $6, 'Audit Read One', $5, FALSE),
+         ($3, $4, $6, 'Audit Read Two', $5, FALSE)`,
+      [sidA, emailA, sidB, `${sidB.toLowerCase()}@audit.test`, campus, hash]
+    );
+    const overviewA = `/api/coordinator/students/${encodeURIComponent(sidA)}/overview`;
+    assert.equal((await jsonRequest(overviewA, { headers: authHeaders(coordinatorToken) })).response.status, 200);
     await settle();
-    assert.equal(await rows("student.view", coordinator.coordinator_id), 1, "opening a record is logged");
-    assert.equal((await jsonRequest(overview, { headers: authHeaders(coordinatorToken) })).response.status, 200);
-    assert.equal((await jsonRequest(overview, { headers: authHeaders(coordinatorToken) })).response.status, 200);
+    assert.equal(await rowsFor("student.view", coordinator.coordinator_id, sidA), 1, "opening a record is logged");
+    assert.equal((await jsonRequest(overviewA, { headers: authHeaders(coordinatorToken) })).response.status, 200);
+    assert.equal((await jsonRequest(overviewA, { headers: authHeaders(coordinatorToken) })).response.status, 200);
     await settle();
-    assert.equal(await rows("student.view", coordinator.coordinator_id), 1, "opening it again straight away is the same entry");
-    // An earlier look, more than ten minutes ago, does not hide a new one.
-    await pool.query(`UPDATE audit_log SET created_at = NOW() - INTERVAL '11 minutes' WHERE action = 'student.view' AND entity_id = $1`, [sid]);
-    assert.equal((await jsonRequest(overview, { headers: authHeaders(coordinatorToken) })).response.status, 200);
+    assert.equal(await rowsFor("student.view", coordinator.coordinator_id, sidA), 1, "opening it again straight away is the same entry");
+    // An earlier look, more than ten minutes ago, does not hide a new one (append-only: pre-insert an 11-minute-old row on sidB).
+    await pool.query(
+      `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details, created_at)
+       VALUES ('coordinator', $1, 'student.view', 'student', $2, '{}'::jsonb, NOW() - INTERVAL '11 minutes')`,
+      [coordinator.coordinator_id, sidB]
+    );
+    const overviewB = `/api/coordinator/students/${encodeURIComponent(sidB)}/overview`;
+    assert.equal((await jsonRequest(overviewB, { headers: authHeaders(coordinatorToken) })).response.status, 200);
     await settle();
-    assert.equal(await rows("student.view", coordinator.coordinator_id), 1);
-    assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'student.view' AND entity_id = $1`, [sid])).rows[0].n, 2);
+    assert.equal(await rowsFor("student.view", coordinator.coordinator_id, sidB), 1);
+    assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'student.view' AND entity_id = $1`, [sidB])).rows[0].n, 2);
     // A record that is not there is not logged as opened.
     await jsonRequest(`/api/coordinator/students/NO-SUCH-STUDENT/overview`, { headers: authHeaders(coordinatorToken) });
 
-    // The student's own copy of their data.
-    const exported = await jsonRequest(`/api/students/${encodeURIComponent(sid)}/data-export`, { headers: authHeaders(studentToken) });
+    // The student's own copy of their data (on sidA so quietMinutes is never tripped by an earlier test).
+    const tokenA = (await login("student", emailA, tempPass)).token;
+    const exported = await jsonRequest(`/api/students/${encodeURIComponent(sidA)}/data-export`, { headers: authHeaders(tokenA) });
     assert.equal(exported.response.status, 200);
     await settle();
-    assert.equal(await rows("privacy.export", sid), 1);
+    assert.equal(await rowsFor("privacy.export", sidA, sidA), 1);
     assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'student.view' AND entity_id = 'NO-SUCH-STUDENT'`)).rows[0].n, 0);
   } finally {
-    await pool.query(`DELETE FROM audit_log WHERE action IN ('student.view', 'privacy.export') AND entity_id = $1`, [sid]);
+    await pool.query(`DELETE FROM students WHERE student_id = ANY($1)`, [[sidA, sidB]]);
     await pool.end();
   }
 });
@@ -5707,17 +5726,18 @@ test("audit filters: a day is the day in the Philippines, a person is found by n
     return;
   }
   const pool = localTestPool();
+  const letters = `${Date.now()}${process.pid}`.replace(/\d/g, (d) => "abcdefghij"[Number(d)]);
+  const kind = `manila_test_${letters}`;
   try {
-    await pool.query(`DELETE FROM audit_log WHERE entity_type = 'manila_test' OR action = 'audit.export'`);
     // Half an hour either side of midnight in Manila. In UTC both fall on 10 March.
     await pool.query(
       `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details, created_at) VALUES
-         ('student', $1, 'manila_test.late', 'manila_test', 'before-midnight', '{"reason":"=SUM(A1)"}', '2026-03-10 23:30:00+08'),
-         ('student', $1, 'manila_test.early', 'manila_test', 'after-midnight', '{}', '2026-03-11 00:30:00+08')`,
-      [student.student_id]
+         ('student', $1, $2 || '.late', $2, 'before-midnight', '{"reason":"=SUM(A1)"}', '2026-03-10 23:30:00+08'),
+         ('student', $1, $2 || '.early', $2, 'after-midnight', '{}', '2026-03-11 00:30:00+08')`,
+      [student.student_id, kind]
     );
     const ids = async (query) => {
-      const result = await list(`entity_type=manila_test&${query}`);
+      const result = await list(`entity_type=${kind}&${query}`);
       assert.equal(result.response.status, 200, query);
       assert.equal(result.body.total, result.body.entries.length, query);
       return result.body.entries.map((entry) => entry.entity_id).sort();
@@ -5729,8 +5749,8 @@ test("audit filters: a day is the day in the Philippines, a person is found by n
     assert.deepEqual(await ids("from=2026-03-09&to=2026-03-09"), []);
     // The record, the kind of action, and the person by name or by id.
     assert.deepEqual(await ids("entity_id=after-midnight"), ["after-midnight"]);
-    assert.deepEqual(await ids("action=manila_test"), ["after-midnight", "before-midnight"]);
-    assert.deepEqual(await ids("action=manila_test.late"), ["before-midnight"]);
+    assert.deepEqual(await ids(`action=${kind}`), ["after-midnight", "before-midnight"]);
+    assert.deepEqual(await ids(`action=${kind}.late`), ["before-midnight"]);
     const namePart = student.name.split(" ")[0].toLowerCase();
     assert.deepEqual(await ids(`person=${encodeURIComponent(namePart)}`), ["after-midnight", "before-midnight"], "found by part of the name");
     assert.deepEqual(await ids(`person=${encodeURIComponent(student.student_id)}`), ["after-midnight", "before-midnight"]);
@@ -5741,7 +5761,8 @@ test("audit filters: a day is the day in the Philippines, a person is found by n
     assert.deepEqual(await ids("actor_role=supervisor"), []);
 
     // The export: the same rows as a file, in Philippine time.
-    const response = await fetch(new URL("/api/coordinator/audit/export?entity_type=manila_test&from=2026-03-10&to=2026-03-10", apiBaseUrl), { headers });
+    const beforeExport = Number((await pool.query(`SELECT COALESCE(MAX(id), 0) AS id FROM audit_log`)).rows[0].id);
+    const response = await fetch(new URL(`/api/coordinator/audit/export?entity_type=${kind}&from=2026-03-10&to=2026-03-10`, apiBaseUrl), { headers });
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /^text\/csv/);
     assert.match(response.headers.get("content-disposition"), /attachment; filename="internet-audit-log-\d{4}-\d{2}-\d{2}\.csv"/);
@@ -5750,21 +5771,20 @@ test("audit filters: a day is the day in the Philippines, a person is found by n
     assert.equal(lines.length, 2, "a heading and the one entry");
     assert.match(lines[0], /^When \(Philippine time\),Account kind,Account ID,Name,Action,Record kind,Record ID,Details$/);
     assert.ok(lines[1].startsWith(`2026-03-10 23:30:00,student,${student.student_id},`), lines[1]);
-    assert.ok(lines[1].includes("manila_test.late,manila_test,before-midnight,"), lines[1]);
+    assert.ok(lines[1].includes(`${kind}.late,${kind},before-midnight,`), lines[1]);
     assert.ok(!csv.includes("after-midnight"));
     // Taking it out is in the log, with the filters used and the number of rows.
     await new Promise((resolve) => setTimeout(resolve, 400));
-    const logged = await pool.query(`SELECT actor_id, details FROM audit_log WHERE action = 'audit.export' ORDER BY id DESC LIMIT 1`);
+    const logged = await pool.query(`SELECT actor_id, details FROM audit_log WHERE id > $1 AND action = 'audit.export' ORDER BY id DESC LIMIT 1`, [beforeExport]);
     assert.equal(logged.rows.length, 1);
     assert.equal(logged.rows[0].actor_id, coordinator.coordinator_id);
     assert.equal(logged.rows[0].details.rows, 1);
-    assert.deepEqual(logged.rows[0].details.filters.sort(), ["entity_type=manila_test", "from=2026-03-10", "to=2026-03-10"]);
+    assert.deepEqual(logged.rows[0].details.filters.sort(), [`entity_type=${kind}`, "from=2026-03-10", "to=2026-03-10"]);
     // Reading the list is not an export, and is not logged.
     await list("limit=5");
     await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'audit.export'`)).rows[0].n, 1);
+    assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE id > $1 AND action = 'audit.export' AND actor_id = $2`, [beforeExport, coordinator.coordinator_id])).rows[0].n, 1);
   } finally {
-    await pool.query(`DELETE FROM audit_log WHERE entity_type = 'manila_test' OR action = 'audit.export'`);
     await pool.end();
   }
 });
@@ -6157,7 +6177,6 @@ test("programs and blocks are made and changed, students are placed in them, and
     await pool.query(`DELETE FROM programs WHERE id = ANY($1::int[])`, [programs]);
     await pool.query(`DELETE FROM colleges WHERE id = ANY($1::int[])`, [[made.college, made.other].filter(Boolean)]);
     if (made.term) await pool.query(`DELETE FROM terms WHERE id = $1`, [made.term]);
-    await pool.query(`DELETE FROM audit_log WHERE entity_id LIKE $1 OR details->>'name' LIKE $2`, [`P2-${stamp}-%`, `%${stamp}%`]);
     await pool.end();
   }
 });
@@ -8382,7 +8401,6 @@ test("a time-in recorded with no connection: checked like the other offline step
   } finally {
     await pool.query(`DELETE FROM notifications WHERE student_id = $1 OR message LIKE 'Offline Timein%'`, [sid]);
     await pool.query(`DELETE FROM attendance WHERE student_id = $1`, [sid]);
-    await pool.query(`DELETE FROM audit_log WHERE entity_id = $1`, [sid]);
     await pool.query(`DELETE FROM students WHERE student_id = $1`, [sid]);
     await pool.end();
   }
@@ -8527,7 +8545,6 @@ test("pictures on an entry: added by whoever wrote it, seen by whoever may see i
     assert.equal(JSON.stringify(download.body.pictures).includes("/uploads/"), false);
   } finally {
     await pool.query(`DELETE FROM attachments WHERE student_id = $1`, [sid]);
-    await pool.query(`DELETE FROM audit_log WHERE entity_id = $1`, [sid]);
     await pool.query(`DELETE FROM complaints WHERE student_id = $1`, [sid]);
     await pool.query(`DELETE FROM journals WHERE student_id = $1`, [sid]);
     await pool.query(`DELETE FROM attendance WHERE student_id = $1`, [sid]);
@@ -10403,7 +10420,6 @@ test("companies keep industry, website and HR contact; a company's page and a su
     await jsonRequest(`${path}/${id}`, jsonBody(coordinatorToken, "PUT", { name, industry: "" }));
     assert.equal((await jsonRequest(`${path}/${id}/page`, { headers: authHeaders(coordinatorToken) })).body.company.industry, null);
   } finally {
-    await pool.query(`DELETE FROM audit_log WHERE entity_type = 'company' AND entity_id = $1`, [String(id)]);
     await pool.query(`DELETE FROM companies WHERE id = $1`, [id]);
     await pool.end();
   }
@@ -13417,7 +13433,6 @@ test("required hours by program: seeded for BPA, BSIT and BSBA; a new or importe
     await pool.query(`DELETE FROM students WHERE student_id LIKE $1`, [`RH-${stamp}-%`]);
     if (made.program) await pool.query(`DELETE FROM programs WHERE id = $1`, [made.program]);
     if (made.college) await pool.query(`DELETE FROM colleges WHERE id = $1`, [made.college]);
-    await pool.query(`DELETE FROM audit_log WHERE entity_id LIKE $1 OR details->>'name' LIKE $2`, [`RH-${stamp}-%`, `%${stamp}%`]);
     await pool.end();
   }
 });

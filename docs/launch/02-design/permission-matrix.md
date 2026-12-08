@@ -192,6 +192,7 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/templates/notices` | template.acknowledge |  |
 | `GET /api/templates/:code/versions/:v/acknowledgements` | template.read |  |
 | `GET /api/coordinator/audit` | audit.read |  |
+| `GET /api/admin/audit/verify` | audit.read |  |
 | `POST /api/coordinator/students` | account.create |  |
 | `POST /api/coordinator/supervisors` | account.create |  |
 | `POST /api/coordinator/:kind/:id/reset-password` | account.create |  |
