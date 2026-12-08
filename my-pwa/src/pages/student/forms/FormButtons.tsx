@@ -56,9 +56,14 @@ const PDF_WAIT_MS = 20_000;
 /** How long a PDF left to follow is still waited for. */
 const PDF_FOLLOW_MS = 180_000;
 
-/** A PDF left to follow: downloaded when it is ready, with one calm message either way. */
+/**
+ * A PDF left to follow: downloaded when it is ready, with one calm message either way. It
+ * outlives the page (the PDF follows), but stops without a word when the trainee signs
+ * out or someone else signs in (review N1).
+ */
 async function followPdf(render: ServerRender, name: string): Promise<void> {
-  const last = await waitForServerPdf(render, PDF_FOLLOW_MS, 5000);
+  const { render: last, stopped } = await waitForServerPdf(render, PDF_FOLLOW_MS, { every: 5000 });
+  if (stopped) return;
   if (last.ready) {
     try {
       (await import("./formOutput")).downloadBlob(await serverPdfFile(last.id), name);
@@ -101,6 +106,13 @@ export default function FormButtons({
   const own = useRef<HTMLElement>(null);
   const [saving, setSaving] = useState(false);
   const [making, setMaking] = useState(false);
+  // Aborted when this form's buttons leave the page (review N1).
+  const leaving = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    leaving.current = controller;
+    return () => controller.abort();
+  }, []);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -147,20 +159,34 @@ export default function FormButtons({
     if (!render) return false;
     setMaking(true);
     const { downloadBlob } = await import("./formOutput");
-    const now = await waitForServerPdf(render, PDF_WAIT_MS);
-    if (now.ready) {
-      downloadBlob(await serverPdfFile(now.id), `${fileName}.pdf`);
-      toast.success("Saved as a PDF in your downloads.");
+    const { render: now, stopped } = await waitForServerPdf(render, PDF_WAIT_MS, { signal: leaving.current?.signal });
+    if (stopped) {
+      // The page went: no Word file saved on whatever page is open now. The PDF still
+      // follows while the same trainee is signed in; signed out, nothing more happens.
+      if (!now.ready && now.status !== "failed") void followPdf(now, `${fileName}.pdf`);
       return true;
     }
-    // Not ready yet: the Word file of the same official file now, and the PDF follows.
+    let downloaded = false;
+    if (now.ready) {
+      try {
+        downloadBlob(await serverPdfFile(now.id), `${fileName}.pdf`);
+        downloaded = true;
+      } catch {
+        // Made but not downloadable (review N2): the Word file instead, below.
+      }
+      if (downloaded) {
+        toast.success("Saved as a PDF in your downloads.");
+        return true;
+      }
+    }
+    // Not ready yet, failed, or not downloadable: the Word file of the same official file now.
     try {
       downloadBlob(await fillFromLibrary(found, answers, "student", pinned === undefined), `${fileName}.docx`);
       void logOutput(found, "docx");
     } catch {
       return false;
     }
-    if (now.status === "failed") {
+    if (now.status === "failed" || now.ready) {
       toast.info("The PDF could not be made just now. Your Word file is saved in your downloads.");
     } else {
       toast.info("The PDF will follow. Your Word file is saved in your downloads now.");

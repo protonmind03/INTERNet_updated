@@ -357,16 +357,28 @@ async function renderNow(id: number): Promise<ServerRender | null> {
 
 /**
  * Waits for a render to be done or failed, asking every `every` ms, for at most `within` ms.
- * Gives the last state seen (still waiting when time ran out).
+ * Gives the last state seen (still waiting when time ran out), and `stopped` when it gave
+ * up early: `signal` aborted (the page went), or the trainee who asked signed out or
+ * someone else signed in (review N1: nothing of theirs reaches the next person).
  */
-export async function waitForServerPdf(render: ServerRender, within: number, every = 1500): Promise<ServerRender> {
+export async function waitForServerPdf(
+  render: ServerRender,
+  within: number,
+  { every = 1500, signal }: { every?: number; signal?: AbortSignal } = {}
+): Promise<{ render: ServerRender; stopped: boolean }> {
+  const owner = currentOwner("student");
+  const gone = () => Boolean(signal?.aborted) || currentOwner("student") !== owner;
   let last = render;
   const until = Date.now() + within;
   while (!last.ready && last.status !== "failed" && Date.now() < until) {
-    await new Promise((resolve) => window.setTimeout(resolve, every));
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(resolve, every);
+      signal?.addEventListener("abort", () => (window.clearTimeout(timer), resolve()), { once: true });
+    });
+    if (gone()) return { render: last, stopped: true };
     last = (await renderNow(render.id)) ?? last;
   }
-  return last;
+  return { render: last, stopped: gone() };
 }
 
 /** The PDF of a render that is done. */
