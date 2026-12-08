@@ -3,7 +3,7 @@ import type { Express } from "express";
 import type { Pool, PoolClient } from "pg";
 import { fillTemplate, type FillData } from "../forms-core/fill";
 import { logger } from "../services/logger";
-import { newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
+import { deletePrivateFile, newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
 import { sees, visibleCampuses } from "./audience";
 import { findTemplate, refuse, storedBytes, versionById, type Ctx } from "./lifecycle";
 
@@ -47,6 +47,16 @@ export const RENDER_RATE_PER_MINUTE = 20;
 export const MAX_ANSWERS_BYTES = 64 * 1024;
 /** A render still "rendering" this long after its start lost its replica: another may take it. */
 const STALE_SECONDS = 120;
+/** Default days a finished/failed form PDF render stays in private storage (T8 N4). */
+export const DEFAULT_RENDER_RETENTION_DAYS = 7;
+
+/** Days to keep finished/failed form PDF renders before nightly deletion (FORMS_PDF_RETENTION_DAYS, 1–365, default 7). */
+export function renderRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
+  const days = Number(env.FORMS_PDF_RETENTION_DAYS);
+  if (!Number.isFinite(days) || days < 1) return DEFAULT_RENDER_RETENTION_DAYS;
+  return Math.min(365, Math.floor(days));
+}
+
 /** The first wait before a failed conversion is tried again (FORMS_PDF_RETRY_DELAY_SECONDS, 10 by default). */
 export function retryDelaySeconds(env: NodeJS.ProcessEnv = process.env): number {
   const seconds = Number(env.FORMS_PDF_RETRY_DELAY_SECONDS);
@@ -448,4 +458,73 @@ export async function runRender(pool: Pool, id: number, deps: { convert?: (docx:
     // Thrown, so the queue tries again (or, after the last try, keeps it with the failed jobs).
     throw error;
   }
+}
+
+/* ---------------------------------------------------------------- retention (T8 N4) */
+
+/**
+ * Deletes expired finished or failed form PDF renders and their private store files.
+ * Permanent audit rows in form_outputs are untouched; a trainee who requests the same
+ * answers after expiry simply gets a fresh render. If deleting a file fails for a reason
+ * other than "already gone", its row is kept so the next nightly run retries it.
+ */
+export async function purgeOldRenders(
+  pool: Pool,
+  options: { retentionDays?: number; batchSize?: number; removeFile?: (key: string) => Promise<void> } = {}
+): Promise<{ deleted: number; filesRemoved: number; failed: number }> {
+  const days = options.retentionDays ?? renderRetentionDays();
+  const limit = Math.max(1, Math.min(500, Math.floor(options.batchSize ?? 200)));
+  const removeFile = options.removeFile ?? deletePrivateFile;
+
+  let deleted = 0;
+  let filesRemoved = 0;
+  let failed = 0;
+
+  // Bounded loop so a large backlog clears cleanly without running forever on repeated errors.
+  for (let pass = 0; pass < 25; pass += 1) {
+    const expired = (
+      await pool.query<{ id: number; file_key: string | null }>(
+        `SELECT id, file_key FROM form_renders
+          WHERE status IN ('done', 'failed')
+            AND updated_at < NOW() - make_interval(days => $1)
+          ORDER BY updated_at ASC, id ASC
+          LIMIT $2`,
+        [days, limit]
+      )
+    ).rows;
+    if (expired.length === 0) break;
+
+    let progressed = false;
+    for (const row of expired) {
+      if (row.file_key) {
+        try {
+          await removeFile(row.file_key);
+          filesRemoved += 1;
+        } catch (error) {
+          const code = (error as { code?: string; statusCode?: number }).code;
+          const status = (error as { statusCode?: number }).statusCode;
+          if (code !== "ENOENT" && status !== 404) {
+            failed += 1;
+            logger.warn({ renderId: row.id, fileKey: row.file_key, err: error }, "expired form PDF could not be deleted; will retry");
+            continue;
+          }
+        }
+      }
+      // Guarded delete: never remove a row that was re-queued concurrently after a failure.
+      const removed = await pool.query(
+        `DELETE FROM form_renders
+          WHERE id = $1
+            AND status IN ('done', 'failed')
+            AND updated_at < NOW() - make_interval(days => $2)`,
+        [row.id, days]
+      );
+      if (removed.rowCount) {
+        deleted += 1;
+        progressed = true;
+      }
+    }
+    if (!progressed || expired.length < limit) break;
+  }
+
+  return { deleted, filesRemoved, failed };
 }

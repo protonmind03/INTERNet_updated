@@ -9,6 +9,7 @@ import {
   diffVersion,
   editVersion,
   findVersion,
+  listPendingVersions,
   listTemplates,
   listVersions,
   previewVersion,
@@ -138,7 +139,12 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
 
   app.get("/api/templates", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res, next) => {
     try {
-      return res.json({ templates: await listTemplates(contextOf(pool, req)) });
+      const ctx = contextOf(pool, req);
+      const templates = await listTemplates(ctx);
+      if (req.query.include === "pending") {
+        return res.json({ templates, pending_versions: await listPendingVersions(ctx) });
+      }
+      return res.json({ templates });
     } catch (error) {
       return answerError(res, next, error);
     }

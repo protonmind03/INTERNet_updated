@@ -6,7 +6,7 @@ import { useAccount } from "../../lib/session";
 import { VersionReview } from "../admin/templates/DiffView";
 import { LibraryList } from "../admin/templates/Library";
 import { TemplateTimeline } from "../admin/templates/VersionTimeline";
-import { manilaDateTime, plainError, statusWords, templatesCall, type History, type LibraryRow, type Version } from "../admin/templates/api";
+import { manilaDateTime, plainError, statusWords, templatesCall, type LibraryRow, type Version } from "../admin/templates/api";
 
 /*
 |--------------------------------------------------------------------------
@@ -26,32 +26,8 @@ import { manilaDateTime, plainError, statusWords, templatesCall, type History, t
 
 const BASE = "/director/templates";
 
-function Waiting() {
-  const [rows, setRows] = useState<Version[] | null>(null);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    (async () => {
-      const library = await templatesCall<{ templates: LibraryRow[] }>("director", "/api/templates", { signal: controller.signal });
-      const withPending = library.templates.filter((t) => t.pending > 0);
-      const histories = await Promise.all(
-        withPending.map((t) => templatesCall<History>("director", `/api/templates/${encodeURIComponent(t.code)}/versions`, { signal: controller.signal }))
-      );
-      return histories.flatMap((h) => h.versions.filter((v) => v.status === "pending_approval"));
-    })()
-      .then((found) => {
-        setRows(found.sort((a, b) => (a.submitted_at ?? "").localeCompare(b.submitted_at ?? "")));
-        setError("");
-      })
-      .catch((loadError) => {
-        if (!controller.signal.aborted) setError(plainError(loadError, "What waits for you could not be loaded."));
-      });
-    return () => controller.abort();
-  }, [reload]);
-
-  if (error) return <ErrorNotice message={error} onRetry={() => setReload((n) => n + 1)} />;
+function Waiting({ rows, error, onRetry }: { rows: Version[] | null; error: string; onRetry: () => void }) {
+  if (error) return <ErrorNotice message={error} onRetry={onRetry} />;
   return (
     <Card className="overflow-hidden">
       <h2 className="border-b border-slate-100 px-4 py-3 text-[16px] font-bold text-slate-900">Waiting for you</h2>
@@ -93,6 +69,46 @@ function Waiting() {
   );
 }
 
+function DirectorTemplatesHome() {
+  const [templates, setTemplates] = useState<LibraryRow[] | null>(null);
+  const [pending, setPending] = useState<Version[] | null>(null);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    templatesCall<{ templates: LibraryRow[]; pending_versions?: Version[] }>("director", "/api/templates?include=pending", {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        setTemplates(data.templates);
+        setPending(data.pending_versions ?? []);
+        setError("");
+      })
+      .catch((loadError) => {
+        if (!controller.signal.aborted) setError(plainError(loadError, "What waits for you could not be loaded."));
+      });
+    return () => controller.abort();
+  }, [reload]);
+
+  const retry = () => setReload((n) => n + 1);
+
+  return (
+    <div className="max-w-5xl space-y-5">
+      <p className="max-w-[65ch] text-sm text-slate-600">
+        A new version of an official form is used only after you approve it. Read what changed and the sample first; nobody approves a version they made.
+      </p>
+      <Waiting rows={pending} error={error} onRetry={retry} />
+      <section aria-labelledby="every-form" className="space-y-3">
+        <h2 id="every-form" className="text-[16px] font-bold text-slate-900">
+          Every form
+        </h2>
+        <LibraryList role="director" base={BASE} prefetched={{ rows: templates, error, onRetry: retry }} />
+      </section>
+    </div>
+  );
+}
+
 export default function DirectorTemplateApprovals() {
   const { code, version } = useParams();
   const director = useAccount("director");
@@ -114,18 +130,7 @@ export default function DirectorTemplateApprovals() {
   }
   return (
     <DirectorLayout title="Form approvals">
-      <div className="max-w-5xl space-y-5">
-        <p className="max-w-[65ch] text-sm text-slate-600">
-          A new version of an official form is used only after you approve it. Read what changed and the sample first; nobody approves a version they made.
-        </p>
-        <Waiting />
-        <section aria-labelledby="every-form" className="space-y-3">
-          <h2 id="every-form" className="text-[16px] font-bold text-slate-900">
-            Every form
-          </h2>
-          <LibraryList role="director" base={BASE} />
-        </section>
-      </div>
+      <DirectorTemplatesHome />
     </DirectorLayout>
   );
 }

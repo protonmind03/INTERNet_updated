@@ -69,7 +69,8 @@ function isAppAddress(url: string): boolean {
   const pathname = url.split(/[?#]/)[0]
   if (pathname === '/' || pathname === '/index.html') return false
   if (/^\/(@|src\/|node_modules\/|api\/)/.test(pathname)) return false
-  return !/\.[a-z0-9]+$/i.test(pathname)
+  // Real asset extensions start with a letter (.js, .css, .woff2); numeric suffixes like /v/1.1 are app routes.
+  return !/\.[a-z][a-z0-9]*$/i.test(pathname)
 }
 
 const appPages: Connect.NextHandleFunction = (req, res, next) => {

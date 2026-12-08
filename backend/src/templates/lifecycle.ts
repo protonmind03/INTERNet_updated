@@ -1277,6 +1277,38 @@ export async function listTemplates(ctx: Ctx) {
   return rows.map(({ drafts, pending, told, acknowledged, ...row }) => (staff ? { ...row, drafts, pending, told, acknowledged } : row));
 }
 
+/**
+ * Every version waiting for approval that the actor can see (admin and Director only).
+ * Used by GET /api/templates?include=pending so the Director's approvals screen loads in
+ * one request instead of one request per pending form.
+ */
+export async function listPendingVersions(ctx: Ctx) {
+  if (!isAdmin(ctx.actor) && !isDirector(ctx.actor)) return [];
+  const db = ctx.db as unknown as Tx;
+  const campuses = await visibleCampuses(db, ctx.actor, ctx.scope);
+  const rows = (
+    await db.query<VersionRow>(
+      `SELECT ${VERSION_COLUMNS} FROM form_template_versions v JOIN form_templates t ON t.id = v.template_id
+       WHERE v.status = 'pending_approval'
+         AND (t.campus_id IS NULL OR $1::boolean OR t.campus_id = ANY($2::int[]))
+       ORDER BY v.submitted_at ASC NULLS LAST, v.id ASC`,
+      [campuses === "all", campuses === "all" ? [] : campuses]
+    )
+  ).rows;
+  if (rows.length === 0) return [];
+  const lastFailure = new Map(
+    (
+      await db.query<{ entity_id: string; at: string; reason: string | null; code: string | null }>(
+        `SELECT DISTINCT ON (entity_id) entity_id, created_at AS at, details->>'reason' AS reason, details->>'code' AS code
+         FROM audit_log WHERE entity_type = 'form_template_version' AND action = 'template.schedule_failed' AND entity_id = ANY($1::text[])
+         ORDER BY entity_id, created_at DESC, id DESC`,
+        [rows.map((r) => String(r.id))]
+      )
+    ).rows.map((r) => [Number(r.entity_id), r])
+  );
+  return rows.map((row) => ({ ...versionView(row), schedule: scheduleState(row, lastFailure.get(row.id) ?? null) }));
+}
+
 /** A template's versions: everything for the admin and the Director; what has been in force for a coordinator. */
 export async function listVersions(ctx: Ctx, code: string) {
   const db = ctx.db as unknown as Tx;

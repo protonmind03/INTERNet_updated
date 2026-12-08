@@ -19,10 +19,30 @@
 |   forms.render_pdf        a trainee's filled form converted to PDF by Gotenberg
 |                           (Plan A Task 8, templates/pdf.ts runRender); 3 retries
 |                           with a growing delay, one waiting job per render
+|   forms.purge_renders     daily 02:45 Manila: expired form PDF renders lose
+|                           their private store file and cache row (T8 N4,
+|                           templates/pdf.ts purgeOldRenders)
 */
-export type JobName = "test.echo" | "test.echo_standard" | "templates.publish_due" | "templates.purge" | "templates.backup_verify" | "templates.notify" | "forms.render_pdf";
+export type JobName =
+  | "test.echo"
+  | "test.echo_standard"
+  | "templates.publish_due"
+  | "templates.purge"
+  | "templates.backup_verify"
+  | "templates.notify"
+  | "forms.render_pdf"
+  | "forms.purge_renders";
 
-export const JOB_NAMES: readonly JobName[] = ["test.echo", "test.echo_standard", "templates.publish_due", "templates.purge", "templates.backup_verify", "templates.notify", "forms.render_pdf"];
+export const JOB_NAMES: readonly JobName[] = [
+  "test.echo",
+  "test.echo_standard",
+  "templates.publish_due",
+  "templates.purge",
+  "templates.backup_verify",
+  "templates.notify",
+  "forms.render_pdf",
+  "forms.purge_renders",
+];
 
 /** The dead-letter queue of a job: where it lands once every retry has failed. */
 export function deadLetterName(name: JobName): string {

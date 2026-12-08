@@ -964,6 +964,18 @@ test("history, diff and file: coordinators see what has been in force, for their
   const staffList = await call(DIRECTOR, "GET", `/api/templates`);
   assert.ok(staffList.body.templates.map((t) => t.code).includes(other));
   assert.equal(staffList.body.templates.find((t) => t.code === everywhere).pending, 1);
+  assert.equal(staffList.body.pending_versions, undefined, "omitted unless include=pending");
+
+  // Single-request pending list for Director/admin (avoids N+1 on Form approvals); empty for coordinators.
+  const withPending = await call(DIRECTOR, "GET", `/api/templates?include=pending`);
+  assert.equal(withPending.status, 200);
+  const foundPending = withPending.body.pending_versions.find((v) => v.code === everywhere && v.version === "1.1");
+  assert.ok(foundPending, "Director receives pending_versions inline");
+  assert.equal(foundPending.status, "pending_approval");
+  assert.ok("schedule" in foundPending);
+  const coordPending = await call(COORDINATOR, "GET", `/api/templates?include=pending`);
+  assert.equal(coordPending.status, 200);
+  assert.deepEqual(coordPending.body.pending_versions, [], "coordinators never see pending versions");
 
   const file = await call(COORDINATOR, "GET", `/api/templates/${ac}/versions/1.0/file`);
   assert.equal(file.status, 200);

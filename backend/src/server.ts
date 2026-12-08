@@ -159,7 +159,7 @@ import { publishDue, type Tell } from "./templates/lifecycle";
 import { backupAlerts, purgeDue, verifyBackups } from "./templates/retention";
 import { NOTICE_TYPE, sendTemplateNotices, type Emailer } from "./templates/notify";
 import { registerTemplateRoutes } from "./routes/templates";
-import { RENDER_ATTEMPTS, retryDelaySeconds, runRender } from "./templates/pdf";
+import { purgeOldRenders, RENDER_ATTEMPTS, retryDelaySeconds, runRender } from "./templates/pdf";
 import {
   correctedTime,
   judgeLunch,
@@ -10995,6 +10995,15 @@ registerWorker<{ id: number }>("forms.render_pdf", async ({ id }) => runRender(p
   retryBackoff: true,
   pollingIntervalSeconds: 1,
 });
+// Expired form PDFs (done/failed past FORMS_PDF_RETENTION_DAYS, default 7): 02:45 Manila (18:45 UTC).
+registerWorker(
+  "forms.purge_renders",
+  async () => {
+    const result = await purgeOldRenders(pool);
+    if (result.deleted || result.filesRemoved || result.failed) logger.info(result, "form PDF render purge");
+  },
+  { policy: "short", cron: "45 18 * * *", retryLimit: 0 }
+);
 
 registerExtensionRoutes(app, {
   pool,

@@ -520,6 +520,74 @@ test("N2: a done render whose PDF is gone from the store is marked failed (409, 
   await pool.query(`DELETE FROM form_renders WHERE status IN ('queued', 'rendering', 'retrying')`);
 });
 
+test("T8 N4: purgeOldRenders removes expired done/failed PDFs and rows, keeps recent/active ones, and retries on storage errors", async () => {
+  assert.equal(pdf.renderRetentionDays({}), 7);
+  assert.equal(pdf.renderRetentionDays({ FORMS_PDF_RETENTION_DAYS: "14" }), 14);
+  assert.equal(pdf.renderRetentionDays({ FORMS_PDF_RETENTION_DAYS: "0" }), 7);
+  assert.equal(pdf.renderRetentionDays({ FORMS_PDF_RETENTION_DAYS: "999" }), 365);
+
+  const { JOB_NAMES } = require("../src/jobs/registry.ts");
+  assert.ok(JOB_NAMES.includes("forms.purge_renders"), "forms.purge_renders is a registered job");
+
+  const { newStoredFileName, readPrivateFile, savePrivateFile } = require("../src/services/privateFileStore.ts");
+  const fakePdf = Buffer.from("%PDF-1.4\n%%EOF\n");
+  const expiredKey = newStoredFileName("form.pdf");
+  const freshKey = newStoredFileName("form.pdf");
+  const retryKey = newStoredFileName("form.pdf");
+  await savePrivateFile({ buffer: fakePdf, mimetype: "application/pdf", originalname: expiredKey, size: fakePdf.length }, expiredKey);
+  await savePrivateFile({ buffer: fakePdf, mimetype: "application/pdf", originalname: freshKey, size: fakePdf.length }, freshKey);
+  await savePrivateFile({ buffer: fakePdf, mimetype: "application/pdf", originalname: retryKey, size: fakePdf.length }, retryKey);
+
+  const ins = async (sha, status, fileKey, ageDays) =>
+    (
+      await pool.query(
+        `INSERT INTO form_renders (student_id, version_id, data_sha256, status, file_key, updated_at)
+         VALUES ('T8-STU-1', $1, $2, $3, $4, NOW() - make_interval(days => $5)) RETURNING id`,
+        [v1.id, sha, status, fileKey, ageDays]
+      )
+    ).rows[0].id;
+
+  const expiredDone = await ins(pdf.answersSha256({ n4: "exp-done" }), "done", expiredKey, 10);
+  const expiredFailed = await ins(pdf.answersSha256({ n4: "exp-fail" }), "failed", null, 10);
+  const freshDone = await ins(pdf.answersSha256({ n4: "fresh-done" }), "done", freshKey, 2);
+  const oldQueued = await ins(pdf.answersSha256({ n4: "old-queued" }), "queued", null, 10);
+  const failDeleteId = await ins(pdf.answersSha256({ n4: "fail-del" }), "done", retryKey, 10);
+
+  // Simulate a transient storage error on retryKey: that row stays so the next run retries; others are purged.
+  const { deletePrivateFile } = require("../src/services/privateFileStore.ts");
+  const first = await pdf.purgeOldRenders(pool, {
+    retentionDays: 7,
+    removeFile: async (key) => {
+      if (key === retryKey) throw new Error("temporary storage outage");
+      return deletePrivateFile(key);
+    },
+  });
+  assert.equal(first.deleted, 2);
+  assert.equal(first.filesRemoved, 1);
+  assert.equal(first.failed, 1);
+
+  const left = (
+    await pool.query(`SELECT id FROM form_renders WHERE id = ANY($1::bigint[]) ORDER BY id`, [
+      [expiredDone, expiredFailed, freshDone, oldQueued, failDeleteId],
+    ])
+  ).rows.map((r) => r.id);
+  assert.deepEqual(left, [freshDone, oldQueued, failDeleteId]);
+
+  await assert.rejects(() => readPrivateFile(expiredKey), (err) => err && (err.statusCode === 404 || err.code === "ENOENT"));
+  assert.ok((await readPrivateFile(freshKey)).buffer.length > 0, "fresh PDF file is kept");
+
+  // Second run succeeds and cleans up the previously failed row + its file.
+  const second = await pdf.purgeOldRenders(pool, { retentionDays: 7 });
+  assert.equal(second.deleted, 1);
+  assert.equal(second.filesRemoved, 1);
+  assert.equal(second.failed, 0);
+  await assert.rejects(() => readPrivateFile(retryKey), (err) => err && (err.statusCode === 404 || err.code === "ENOENT"));
+
+  // Clean up test rows/file.
+  await deletePrivateFile(freshKey).catch(() => undefined);
+  await pool.query(`DELETE FROM form_renders WHERE id = ANY($1::bigint[])`, [[freshDone, oldQueued]]);
+});
+
 // ---------------------------------------------------------------- through the API
 
 test("with no converter set up the API says so (the app keeps its own PDF), and nothing is queued", async () => {

@@ -25,24 +25,38 @@ type Filter = "all" | "waiting" | "none";
 const readOf = (row: LibraryRow) => Math.min(row.acknowledged, row.told);
 
 /** The list itself, for the admin's page and the Director's. `base` is where a form's timeline lives. */
-export function LibraryList({ role, base }: { role: Reviewer; base: string }) {
-  const [rows, setRows] = useState<LibraryRow[] | null>(null);
-  const [error, setError] = useState("");
+export function LibraryList({
+  role,
+  base,
+  prefetched,
+}: {
+  role: Reviewer;
+  base: string;
+  prefetched?: { rows: LibraryRow[] | null; error: string; onRetry: () => void };
+}) {
+  const [fetchedRows, setFetchedRows] = useState<LibraryRow[] | null>(null);
+  const [fetchedError, setFetchedError] = useState("");
   const [reload, setReload] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
 
+  const isPrefetched = Boolean(prefetched);
   useEffect(() => {
+    if (isPrefetched) return;
     const controller = new AbortController();
     templatesCall<{ templates: LibraryRow[] }>(role, "/api/templates", { signal: controller.signal })
       .then((data) => {
-        setRows(data.templates);
-        setError("");
+        setFetchedRows(data.templates);
+        setFetchedError("");
       })
       .catch((loadError) => {
-        if (!controller.signal.aborted) setError(plainError(loadError, "The forms could not be loaded."));
+        if (!controller.signal.aborted) setFetchedError(plainError(loadError, "The forms could not be loaded."));
       });
     return () => controller.abort();
-  }, [role, reload]);
+  }, [role, reload, isPrefetched]);
+
+  const rows = prefetched ? prefetched.rows : fetchedRows;
+  const error = prefetched ? prefetched.error : fetchedError;
+  const retry = prefetched ? prefetched.onRetry : () => setReload((n) => n + 1);
 
   const shown = useMemo(
     () =>
@@ -52,7 +66,7 @@ export function LibraryList({ role, base }: { role: Reviewer; base: string }) {
     [rows, filter]
   );
 
-  if (error) return <ErrorNotice message={error} onRetry={() => setReload((n) => n + 1)} />;
+  if (error) return <ErrorNotice message={error} onRetry={retry} />;
   if (!rows) {
     return (
       <Card className="p-4">
