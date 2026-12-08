@@ -137,3 +137,131 @@ test("Plan C Task 1: EXPLAIN on 3-filter query uses trainee_facts indexes at sca
     .join("\n");
   assert.ok(!plan.includes("Seq Scan on trainee_facts"), `Expected index scan, got:\n${plan}`);
 });
+
+// ---------------------------------------------------------------- Plan C Task 2: Registry, parser, SQL builder & property tests
+
+test("Plan C Task 2 (Review Focus 1): unknown keys, injection strings, literal % and _, and 5,000-char value", async () => {
+  const { traineesRegistry } = require("../src/filters/registries/index.ts");
+  const { parseFilter, BadFilter, encodeFilterSpec } = require("../src/filters/parse.ts");
+  const { buildQuery } = require("../src/filters/build.ts");
+
+  // Unknown dimension -> BadFilter (400)
+  assert.throws(() => parseFilter(traineesRegistry, { all: [{ dim: "no_such_col", op: "eq", values: ["x"] }], any: [], not: [] }), BadFilter);
+  // Unknown op -> BadFilter (400)
+  assert.throws(() => parseFilter(traineesRegistry, { all: [{ dim: "hours_band", op: "regex", values: ["x"] }], any: [], not: [] }), BadFilter);
+  // 5,000-char value -> BadFilter (400)
+  assert.throws(
+    () => parseFilter(traineesRegistry, { all: [{ dim: "q", op: "text", values: ["a".repeat(5000)] }], any: [], not: [] }),
+    BadFilter
+  );
+  // > 50 clauses -> BadFilter (400)
+  const fiftyOne = Array.from({ length: 51 }, () => ({ dim: "hours_band", op: "eq", values: ["100"] }));
+  assert.throws(() => parseFilter(traineesRegistry, { all: fiftyOne, any: [], not: [] }), BadFilter);
+  // Page size > 100 -> BadFilter (400)
+  assert.throws(
+    () => buildQuery(traineesRegistry, { all: [], any: [], not: [] }, { kind: "none" }, { page: 1, size: 101 }),
+    BadFilter
+  );
+
+  // Literal %, _, and SQL injection quote in data
+  const lnCampus = (await pool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  await pool.query(
+    `INSERT INTO students (student_id, name, email, password, campus_id, required_hours, must_change_password) VALUES
+       ('C2-PCT', '100% O''Connor_Test', 'c2-pct@filters.test', 'x', $1, 180, FALSE),
+       ('C2-PLAIN', 'Plain Name', 'c2-plain@filters.test', 'x', $1, 180, FALSE)
+     ON CONFLICT (student_id) DO NOTHING`,
+    [lnCampus]
+  );
+  await refreshFacts(pool);
+
+  const sysScope = { kind: "grants", role: "director", campuses: [], colleges: [], programs: [], sections: [], system: true };
+
+  // Search for literal "%" matches ONLY '100% O'Connor_Test', NOT 'Plain Name'
+  const specPct = parseFilter(traineesRegistry, encodeFilterSpec({ all: [{ dim: "q", op: "text", values: ["100%"] }], any: [], not: [] }));
+  const qPct = buildQuery(traineesRegistry, specPct, sysScope, { page: 1, size: 25 });
+  const rPct = (await pool.query(qPct.sql, qPct.values)).rows;
+  assert.deepEqual(rPct.map((r) => r.student_id), ["C2-PCT"]);
+
+  // Search for literal "_" matches ONLY '100% O'Connor_Test'
+  const specUnd = parseFilter(traineesRegistry, { all: [{ dim: "q", op: "text", values: ["_Test"] }], any: [], not: [] });
+  const qUnd = buildQuery(traineesRegistry, specUnd, sysScope, { page: 1, size: 25 });
+  const rUnd = (await pool.query(qUnd.sql, qUnd.values)).rows;
+  assert.deepEqual(rUnd.map((r) => r.student_id), ["C2-PCT"]);
+
+  // Search with SQL injection string matches literally (0 rows, no SQL error)
+  const specInj = parseFilter(traineesRegistry, { all: [{ dim: "q", op: "text", values: ["' OR 1=1 --"] }], any: [], not: [] });
+  const qInj = buildQuery(traineesRegistry, specInj, sysScope, { page: 1, size: 25 });
+  const rInj = (await pool.query(qInj.sql, qInj.values)).rows;
+  assert.equal(rInj.length, 0);
+});
+
+test("Plan C Task 2 property checks: result subset of scope, adding all-clause never grows set, count matches paged rows, LN never sees AC", async () => {
+  const { traineesRegistry } = require("../src/filters/registries/index.ts");
+  const { parseFilter } = require("../src/filters/parse.ts");
+  const { buildQuery } = require("../src/filters/build.ts");
+
+  const lnCampus = (await pool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  const acCampus = (await pool.query(`SELECT id FROM campuses WHERE code = 'AC'`)).rows[0].id;
+
+  // Seed a small clean set of AC trainees alongside LN trainees.
+  for (let i = 1; i <= 5; i++) {
+    await pool.query(
+      `INSERT INTO students (student_id, name, email, password, campus_id, required_hours, must_change_password)
+       VALUES ($1, $2, $3, 'x', $4, 180, FALSE)
+       ON CONFLICT (student_id) DO NOTHING`,
+      [`C2-AC-${i}`, `AC Trainee ${i}`, `c2-ac-${i}@filters.test`, acCampus]
+    );
+  }
+  await refreshFacts(pool);
+
+  const lnScope = { kind: "grants", role: "coordinator", campuses: [lnCampus], colleges: [], programs: [], sections: [], system: false };
+  const adminNone = { kind: "none" };
+
+  // Admin scope (none) always returns 0 rows.
+  const qNone = buildQuery(traineesRegistry, { all: [], any: [], not: [] }, adminNone, { page: 1, size: 10 });
+  assert.equal((await pool.query(qNone.countSql, qNone.countValues)).rows[0].total, 0);
+
+  // Pool of valid clauses to combine across 25 randomized specs.
+  const clausePool = [
+    { dim: "hours_band", op: "in", values: ["0-25", "25-50"] },
+    { dim: "hours_band", op: "notIn", values: ["100"] },
+    { dim: "deployment_status", op: "eq", values: ["seeking"] },
+    { dim: "needs_support", op: "eq", values: [false] },
+    { dim: "hours_rendered", op: "between", from: 0, to: 100 },
+    { dim: "campus_id", op: "eq", values: [acCampus] }, // trying to ask for AC while LN-scoped!
+    { dim: "q", op: "text", values: ["Trainee"] },
+  ];
+
+  // Deterministic pseudo-random generator
+  let seed = 42;
+  const nextInt = (max) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed % max;
+  };
+
+  for (let trial = 0; trial < 25; trial++) {
+    const allCount = nextInt(3);
+    const all = Array.from({ length: allCount }, () => clausePool[nextInt(clausePool.length)]);
+    const not = nextInt(2) === 1 ? [clausePool[nextInt(clausePool.length)]] : [];
+    const spec = parseFilter(traineesRegistry, { all, any: [], not });
+
+    const q = buildQuery(traineesRegistry, spec, lnScope, { page: 1, size: 100 });
+    const count = (await pool.query(q.countSql, q.countValues)).rows[0].total;
+    const rows = (await pool.query(q.sql, q.values)).rows;
+
+    // 1. LN coordinator NEVER sees any AC trainee.
+    for (const r of rows) {
+      assert.equal(Number(r.campus_id), Number(lnCampus), `trial ${trial}: leaked non-LN student ${r.student_id}`);
+    }
+    // 2. When count <= 100, rows.length === count.
+    if (count <= 100) {
+      assert.equal(rows.length, count, `trial ${trial}: count mismatch`);
+    }
+    // 3. Adding an extra `all` clause never grows the count.
+    const extra = clausePool[nextInt(clausePool.length)];
+    const narrower = parseFilter(traineesRegistry, { all: [...all, extra], any: [], not });
+    const qNarrow = buildQuery(traineesRegistry, narrower, lnScope, { page: 1, size: 10 });
+    const narrowCount = (await pool.query(qNarrow.countSql, qNarrow.countValues)).rows[0].total;
+    assert.ok(narrowCount <= count, `trial ${trial}: narrower count ${narrowCount} > ${count}`);
+  }
+});
