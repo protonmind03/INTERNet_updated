@@ -1,4 +1,4 @@
-import { defineRailway, github, postgres, project, service, volume } from "railway/iac";
+import { defineRailway, github, image, postgres, project, service, volume } from "railway/iac";
 
 /*
 |--------------------------------------------------------------------------
@@ -21,6 +21,13 @@ import { defineRailway, github, postgres, project, service, volume } from "railw
 |                      main, staging ui-redesign.
 |   backup             production only: the nightly encrypted database
 |                      backup (backup.Dockerfile), 17:30 UTC = 01:30 Manila.
+|   gotenberg          Plan A Task 8: converts the filled official forms to
+|                      PDF (gotenberg/gotenberg:8, LibreOffice). On the
+|                      private network only, no public domain: the API
+|                      reaches it at http://gotenberg.railway.internal:3000,
+|                      which is what GOTENBERG_URL on INTERNet_updated is
+|                      set to (in the dashboard, as every variable). Until
+|                      it is set the app makes its own PDFs, as before.
 |   Postgres, volumes  as they are.
 |
 | Variables are not managed here (variables.managed false): every secret
@@ -73,8 +80,24 @@ export default defineRailway((ctx) => {
     },
   });
 
+  // Plan A Task 8: the PDF converter. Private network only: no serviceDomains, no TCP
+  // proxy, so nothing outside the project can reach it. Gotenberg listens on 3000; a
+  // conversion is cut off after 30 s, as the API's own timeout (templates/pdf.ts).
+  const gotenberg = service("gotenberg", {
+    source: image("gotenberg/gotenberg:8"),
+    replicas: { sfo: 1 },
+    networking: { privateNetworkEndpoint: "gotenberg" },
+    deploy: {
+      startCommand: "gotenberg --api-port=3000 --api-timeout=30s",
+      // No Railway health check: it would probe the PORT Railway assigns, not 3000.
+      // The API tells a converter that is down from one that answers (templates/pdf.ts).
+      restartPolicyType: "ON_FAILURE",
+      restartPolicyMaxRetries: 5,
+    },
+  });
+
   return project("balanced-flexibility", {
     variables: { managed: false },
-    resources: [api, Postgres, uploadsVolume, postgresVolume, ...(production ? [backup] : [])],
+    resources: [api, Postgres, uploadsVolume, postgresVolume, gotenberg, ...(production ? [backup] : [])],
   });
 });

@@ -31,6 +31,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # Plan A Task 8: the PDF converter, as on Railway (gotenberg/gotenberg:8). The
+      # test that converts a filled form needs it (test/forms-pdf.test.cjs).
+      gotenberg:
+        image: gotenberg/gotenberg:8
+        ports:
+          - 3000:3000
+        options: >-
+          --health-cmd "curl --silent --fail http://localhost:3000/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     defaults:
       run:
@@ -48,6 +59,8 @@ jobs:
       # Lets the one test that writes a real attendance log run; this
       # database is thrown away after the job.
       ALLOW_TEST_WRITES: "true"
+      # The gotenberg service above (Plan A Task 8).
+      GOTENBERG_URL: http://localhost:3000
 
     steps:
       - uses: actions/checkout@v4
@@ -169,6 +182,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # Plan A Task 8: the PDF converter the API uses for the official forms.
+      gotenberg:
+        image: gotenberg/gotenberg:8
+        ports:
+          - 3000:3000
+        options: >-
+          --health-cmd "curl --silent --fail http://localhost:3000/health"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     # None of these are secrets. A real browser drives the built site
     # against an API and database that live only for this run.
@@ -181,6 +204,7 @@ jobs:
       VITE_API_URL: http://127.0.0.1:5000
       E2E_API_URL: http://127.0.0.1:5000
       E2E_BASE_URL: http://localhost:4173
+      GOTENBERG_URL: http://localhost:3000
 
     steps:
       - uses: actions/checkout@v4

@@ -34,6 +34,10 @@ links to its full steps below.
 4. **Set up the scheduled backups** (Iteration 15): the key pair, the
    Cloudflare bucket and token, the Railway backup service. (Section
    "Scheduled backups".)
+5. **Make the PDF converter** (Plan A Task 8), staging first: plan and
+   apply `.railway/railway.ts` (it adds the private `gotenberg` service),
+   then set `GOTENBERG_URL` on the API. Until then the app makes its own
+   PDFs, as before. (Section "Exact PDFs of the official forms".)
 
 ## 0. Put the project on GitHub
 
@@ -1042,6 +1046,45 @@ npm run templates:seed
 ```
 
 It prints what it stored or put back, and exits 1 when an entry had a problem.
+
+## Exact PDFs of the official forms (run by you, once per environment)
+
+A trainee's form that is filled from a published template can be saved as a
+PDF made on the server from the university's own Word file (Plan A Task 8,
+`backend/src/templates/pdf.ts`). The conversion is done by Gotenberg
+(`gotenberg/gotenberg:8`, LibreOffice inside), a service of its own on
+Railway's private network: it has no public address. Without it, or before
+`GOTENBERG_URL` is set, the app makes its own PDF in the browser, exactly as
+before; nothing else changes.
+
+1. Staging first. From the repository root, as in "Railway settings as code":
+
+   ```powershell
+   railway link --project 2dc65d25-6681-46ea-b663-521af3c53316 --environment staging --service INTERNet_updated
+   railway config plan
+   ```
+
+   The plan must read `Plan: 1 to add, 0 to change, 0 to destroy`: the
+   service `gotenberg`, from the image `gotenberg/gotenberg:8`, with the
+   private network name `gotenberg` and no domain. Anything "to destroy":
+   stop and ask. Then `railway config apply`.
+2. In the dashboard, check the `gotenberg` service is running (its deploy
+   log ends with Gotenberg's "server started" line) and that it has **no**
+   public domain under Settings > Networking.
+3. On the **INTERNet_updated** service, add the variable
+   `GOTENBERG_URL` = `http://gotenberg.railway.internal:3000` and redeploy.
+   (Variables are not in `.railway/railway.ts`; this one is not a secret.)
+4. Check: sign in as a trainee, open a form whose template is published
+   (Fill and print), choose Save, then PDF. "The PDF is being made" shows,
+   and a PDF with the university's header is saved within a few seconds.
+   If the converter is down, the Word file is saved instead and the app
+   says the PDF will follow.
+5. Then the same for production (`railway environment production`, plan,
+   apply, the variable).
+
+Optional settings on the API: `FORMS_PDF_RETRY_DELAY_SECONDS` (default 10),
+the first wait before a failed conversion is tried again; each retry waits
+longer, 3 retries in all. A conversion is given 30 seconds.
 
 ## Seeing that something is going wrong
 
