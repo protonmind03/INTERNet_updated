@@ -137,6 +137,7 @@ export default function AdminSettings() {
           ) : (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <NumberSetting
+                key={`photo_retention_days:${String(settings.photo_retention_days ?? 90)}`}
                 label="Time-in photo retention (days, 7-365)"
                 value={Number(settings.photo_retention_days ?? 90)}
                 min={7}
@@ -145,6 +146,7 @@ export default function AdminSettings() {
                 onSave={(v) => void saveSetting("photo_retention_days", v)}
               />
               <NumberSetting
+                key={`at_risk_absence_days:${String(settings.at_risk_absence_days ?? 5)}`}
                 label="At-risk consecutive absence days (1-30)"
                 value={Number(settings.at_risk_absence_days ?? 5)}
                 min={1}
@@ -153,6 +155,7 @@ export default function AdminSettings() {
                 onSave={(v) => void saveSetting("at_risk_absence_days", v)}
               />
               <NumberSetting
+                key={`notify_per_minute:${String(settings.notify_per_minute ?? 60)}`}
                 label="Notification send rate per minute (1-600)"
                 value={Number(settings.notify_per_minute ?? 60)}
                 min={1}
@@ -161,12 +164,14 @@ export default function AdminSettings() {
                 onSave={(v) => void saveSetting("notify_per_minute", v)}
               />
               <TextSetting
+                key={`academic_year:${String(settings.academic_year ?? "2025-2026")}`}
                 label="Academic year (YYYY-YYYY)"
                 value={String(settings.academic_year ?? "2025-2026")}
                 busy={busyKey === "academic_year"}
                 onSave={(v) => void saveSetting("academic_year", v)}
               />
               <TextSetting
+                key={`notification_footer:${String(settings.notification_footer ?? "")}`}
                 label="Notification footer text"
                 value={String(settings.notification_footer ?? "")}
                 busy={busyKey === "notification_footer"}
@@ -282,7 +287,6 @@ function NumberSetting({
   onSave: (val: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
   return (
     <div className="rounded-lg border border-slate-200 p-3">
       <label className="block text-xs font-medium text-slate-700">{label}</label>
@@ -320,7 +324,6 @@ function TextSetting({
   onSave: (val: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
   return (
     <div className="rounded-lg border border-slate-200 p-3">
       <label className="block text-xs font-medium text-slate-700">{label}</label>
