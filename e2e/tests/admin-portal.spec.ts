@@ -58,6 +58,10 @@ const PAGES: [string, string][] = [
   ["/admin/warnings", "Warnings"],
   ["/admin/notice", "Notice"],
   ["/admin/audit", "Audit log"],
+  // Plan A Task 9: the official forms' templates, backups and retention.
+  ["/admin/templates", "Form templates"],
+  ["/admin/form-backups", "Form backups"],
+  ["/admin/form-retention", "Form retention"],
   ["/admin/notifications", "Notifications"],
   ["/admin/profile", "Profile"],
   ["/admin/help", "Help"],

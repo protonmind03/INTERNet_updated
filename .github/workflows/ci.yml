@@ -201,6 +201,10 @@ jobs:
       PORT: "5000"
       FRONTEND_URL: http://localhost:4173
       PRIVATE_UPLOAD_DIR: /tmp/internet-e2e-uploads
+      # Plan A Task 9: the form backups journey restores from a template backup copy.
+      # A local folder and a key made for CI only (never used anywhere else).
+      TEMPLATE_BACKUP_DIR: /tmp/internet-e2e-template-backups
+      TEMPLATE_BACKUP_KEYS: ci:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
       VITE_API_URL: http://127.0.0.1:5000
       E2E_API_URL: http://127.0.0.1:5000
       E2E_BASE_URL: http://localhost:4173

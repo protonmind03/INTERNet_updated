@@ -55,6 +55,7 @@ const PAGES: [string, string][] = [
   ["/director/overview", "Overview"],
   ["/director/students", "Students"],
   ["/director/approvals", "Approvals"],
+  ["/director/templates", "Form approvals"],
   ["/director/programs", "Programs"],
   ["/director/coordinators", "Coordinators"],
   ["/director/rules", "Rules"],

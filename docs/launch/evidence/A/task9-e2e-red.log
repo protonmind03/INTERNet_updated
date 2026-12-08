@@ -1,0 +1,53 @@
+# Task 9 RED E2E: templates.spec before the screens exist (fresh DB 5434, API 5055 with a local template backup store, site built with VITE_API_URL=http://127.0.0.1:5055)
+api up
+site up
+
+Running 4 tests using 1 worker
+
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  x  1 [journeys] › tests\templates.spec.ts:98:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits (3.0m)
+  -  2 [journeys] › tests\templates.spec.ts:147:5 › director approves with typed text and it publishes
+  -  3 [journeys] › tests\templates.spec.ts:194:5 › coordinator acknowledges
+  -  4 [journeys] › tests\templates.spec.ts:212:5 › admin restores an archived version from backup
+
+
+  1) [journeys] › tests\templates.spec.ts:98:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits 
+
+    Test timeout of 180000ms exceeded.
+
+    Error: locator.click: Test timeout of 180000ms exceeded.
+    Call log:
+      - waiting for locator('aside.role-side').getByRole('link', { name: 'Form templates', exact: true })
+
+
+      100 |   await page.setViewportSize({ width: 1280, height: 900 });
+      101 |   await signInAs(page, "admin", admin, /\/admin\/accounts$/);
+    > 102 |   await page.locator("aside.role-side").getByRole("link", { name: "Form templates", exact: true }).click();
+          |                                                                                                    ^
+      103 |   await expect(page).toHaveURL(/\/admin\/templates$/);
+      104 |   await expect(page.getByRole("heading", { level: 1, name: "Form templates" })).toBeVisible();
+      105 |   await settled(page);
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\templates-admin-uploads-FM-c894c-he-diff-and-preview-submits-journeys\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\templates-admin-uploads-FM-c894c-he-diff-and-preview-submits-journeys\error-context.md
+
+    Error Context: test-results\templates-admin-uploads-FM-c894c-he-diff-and-preview-submits-journeys\error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\templates-admin-uploads-FM-c894c-he-diff-and-preview-submits-journeys\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\templates-admin-uploads-FM-c894c-he-diff-and-preview-submits-journeys\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    [journeys] › tests\templates.spec.ts:98:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits 
+  3 did not run

@@ -16,6 +16,9 @@
 //                             approved instead of making another
 //   --reset-feedback=<id>     remove that trainee's feedback form first, so the next
 //                             one is started on the version then in force
+//   --back-up                 (Task 9) then run the backup check job once, so every
+//                             version has its encrypted copy (needs TEMPLATE_BACKUP_DIR
+//                             and TEMPLATE_BACKUP_KEYS, as the API has them)
 //
 // Needs DATABASE_PUBLIC_URL (on localhost only: anything else is refused) and
 // PRIVATE_UPLOAD_DIR as the API has them. Prints
@@ -70,6 +73,7 @@ const args = process.argv.slice(2);
 const code = args.find((arg) => !arg.startsWith("--")) || "FM-AA-INT-17";
 const inForce = args.includes("--in-force");
 const putNext = args.includes("--next");
+const backUp = args.includes("--back-up");
 const resetFeedback = (args.find((arg) => arg.startsWith("--reset-feedback=")) || "").slice("--reset-feedback=".length);
 const REVISION = "Rev. 9";
 const DIRECTOR = "E2E-T7-DIR";
@@ -124,6 +128,11 @@ async function main() {
         )
       ).rows[0];
     if (inForce) {
+      if (backUp) {
+        const { verifyBackups } = require(path.join(backend, "src", "templates", "retention.ts"));
+        const report = await verifyBackups(pool);
+        if (!report.configured) throw new Error("--back-up: no template backup store is configured (TEMPLATE_BACKUP_DIR, TEMPLATE_BACKUP_KEYS).");
+      }
       print(await current());
       return;
     }
