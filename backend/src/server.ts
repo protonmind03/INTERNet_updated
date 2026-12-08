@@ -56,6 +56,7 @@ import { registerInstructorAccountRoutes } from "./routes/instructorAccounts";
 import { registerDirectorRoutes } from "./routes/director";
 import { readOnlyMiddleware } from "./middleware/readOnly";
 import { initFlagsPool } from "./ops/flags";
+import { concurrency, limit, readHits, recordHit } from "./ops/limits";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
 import { applyPlacement, inTransaction, PlacementError, typedCompanyProblem } from "./services/placementService";
@@ -491,6 +492,50 @@ app.use(auditMiddleware(pool, JWT_SECRET));
 // Plan D Task 2: read-only maintenance mode & per-module kill switches (cached 10 s).
 initFlagsPool(pool);
 app.use(readOnlyMiddleware(pool));
+
+// Plan D Task 3: shared Postgres rate limits across replicas + peak-day concurrency guards.
+const API_RATE_LIMIT_PER_MIN = Math.max(1, Number(process.env.API_RATE_LIMIT_PER_MIN) || 600);
+const UPLOAD_RATE_LIMIT_PER_HOUR = Math.max(1, Number(process.env.UPLOAD_RATE_LIMIT_PER_HOUR) || 60);
+const bearerBucket = (prefix: string) => (req: express.Request): string | null => {
+  if (!req.path.startsWith("/api/")) return null;
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith("Bearer ")) return null;
+  const hash = createHash("sha256").update(header.slice(7)).digest("hex").slice(0, 24);
+  return `${prefix}:${hash}`;
+};
+const apiRateLimiter = limit({
+  pool,
+  bucket: bearerBucket("api"),
+  windowSec: 60,
+  max: API_RATE_LIMIT_PER_MIN,
+  message: "Too many requests. Please slow down and try again in a moment.",
+});
+const uploadRateLimiter = limit({
+  pool,
+  bucket: (req) => {
+    if (req.method !== "POST") return null;
+    const p = req.path;
+    if (p === "/api/documents" || p === "/api/attachments" || p === "/api/attendance" || p === "/api/attendance/offline-time-in") {
+      return bearerBucket("upload")(req);
+    }
+    return null;
+  },
+  windowSec: 3600,
+  max: UPLOAD_RATE_LIMIT_PER_HOUR,
+  message: "Too many uploads in the last hour. Please try again later.",
+});
+app.use((req, res, next) => apiRateLimiter(req, res, next));
+app.use((req, res, next) => uploadRateLimiter(req, res, next));
+const timeOutGuard = concurrency("time-out");
+const journalsGuard = concurrency("journals");
+const reportsGuard = concurrency("reports");
+app.use("/api", (req, res, next) => {
+  const p = req.path;
+  if (req.method === "PUT" && /^\/attendance\/[^/]+\/(?:late-)?time-out\/?$/.test(p)) return timeOutGuard(req, res, next);
+  if (req.method === "PUT" && p.startsWith("/journals/")) return journalsGuard(req, res, next);
+  if (req.method === "GET" && (p === "/coordinator/report" || p.startsWith("/director/reports"))) return reportsGuard(req, res, next);
+  return next();
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -992,39 +1037,34 @@ function loginAttemptKey(role: string, identifier: unknown): string {
     .digest("hex");
 }
 
-// Failed logins per client address, across all accounts. This stops one
-// address from trying a few passwords on many different accounts. The
-// default is generous because a whole campus can share one address.
+// Failed logins per client address, across all accounts (Plan D Task 3: shared via
+// Postgres `rate_counters` so multiple API replicas enforce the same allowance).
 const LOGIN_IP_MAX_FAILURES = Math.max(
   1,
   Number(process.env.LOGIN_IP_MAX_FAILURES) || 100
 );
-const loginFailuresByIp = new Map<string, { count: number; resetAt: number }>();
 
 function loginGuard(role: keyof typeof accountTables): express.RequestHandler {
   return async (req, res, next) => {
     const ip = req.ip || "unknown";
-    const now = Date.now();
-    const ipState = loginFailuresByIp.get(ip);
-    if (ipState && ipState.resetAt <= now) {
-      loginFailuresByIp.delete(ip);
-    } else if (ipState && ipState.count >= LOGIN_IP_MAX_FAILURES) {
-      return res.status(429).json({
-        message: "Too many failed login attempts from this network. Try again later.",
-      });
+    const ipBucket = `login:ip:${ip}`;
+    const ipWindowSec = LOGIN_WINDOW_MINUTES * 60;
+    try {
+      const ipState = await readHits(pool, ipBucket, ipWindowSec);
+      if (ipState.hits >= LOGIN_IP_MAX_FAILURES) {
+        res.setHeader("Retry-After", String(ipState.retryAfter));
+        return res.status(429).json({
+          message: "Too many failed login attempts from this network. Try again later.",
+          code: "TOO_MANY",
+          retryAfter: ipState.retryAfter,
+        });
+      }
+    } catch {
+      // Fail open if rate_counters is temporarily unavailable during boot/migration.
     }
     res.on("finish", () => {
       if (res.statusCode !== 401) return;
-      const current = loginFailuresByIp.get(ip);
-      if (current && current.resetAt > Date.now()) {
-        current.count += 1;
-      } else {
-        if (loginFailuresByIp.size > 10_000) loginFailuresByIp.clear();
-        loginFailuresByIp.set(ip, {
-          count: 1,
-          resetAt: Date.now() + LOGIN_WINDOW_MINUTES * 60_000,
-        });
-      }
+      recordHit(pool, ipBucket, ipWindowSec).catch(() => undefined);
     });
 
     const identifier = req.body?.email;

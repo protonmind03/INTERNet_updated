@@ -1,7 +1,9 @@
 // Plan D (System Administrator operations) tests.
 // Task 1: immutable, hash-chained audit log (migration 103, audit F-12).
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
+const http = require("node:http");
+const net = require("node:net");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
 const bcrypt = require("bcryptjs");
@@ -9,6 +11,7 @@ const { Client, Pool } = require("pg");
 
 require("tsx/cjs");
 const { verifyAuditChain } = require("../src/services/audit.ts");
+const { concurrency, consumeLimit, inFlightCount } = require("../src/ops/limits.ts");
 
 const backendDir = path.join(__dirname, "..");
 const apiBaseUrl = process.env.API_BASE_URL || "http://127.0.0.1:5055";
@@ -284,5 +287,175 @@ test("Task 2: kill.timein pauses only time-in/attendance writes with 503 + retry
     assert.notEqual(ann.status, 503, "kill.timein must not pause announcements");
   } finally {
     await apiWrite("PUT", "/api/admin/flags/kill.timein", { enabled: false, reason: "Test cleanup" }, adminToken).catch(() => undefined);
+  }
+});
+
+// ---------------------------------------------------------------- Task 3: shared rate limits & peak-day concurrency guard
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().once("error", reject).listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function spawnApi(env) {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backendDir, "src", "server.ts")], {
+    cwd: backendDir,
+    env: {
+      ...process.env,
+      ...env,
+      DATABASE_PUBLIC_URL: ownUrl.toString(),
+      PORT: String(port),
+      API_BASE_URL: base,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const out = [];
+  const keep = (c) => {
+    out.push(String(c));
+    if (out.length > 100) out.splice(0, out.length - 100);
+  };
+  child.stdout.on("data", keep);
+  child.stderr.on("data", keep);
+  child.exited = new Promise((resolve) => child.once("exit", resolve));
+  for (let i = 0; i < 60; i += 1) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`spawned API exited early (${child.exitCode}): ${out.join("").slice(-600)}`);
+    }
+    const ok = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false);
+    if (ok) {
+      return {
+        base,
+        stop: async () => {
+          if (child.exitCode === null && child.signalCode === null) {
+            child.kill();
+            const done = await Promise.race([child.exited.then(() => true), new Promise((r) => setTimeout(() => r(false), 5000).unref())]);
+            if (!done) {
+              child.kill("SIGKILL");
+              await Promise.race([child.exited, new Promise((r) => setTimeout(r, 2000).unref())]);
+            }
+          }
+        },
+      };
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  child.kill("SIGKILL");
+  throw new Error(`spawned API did not start: ${out.join("").slice(-600)}`);
+}
+
+test("Task 3: shared rate limit resets cleanly after the window", async () => {
+  const bucket = `d3:reset:${process.pid}:${Date.now()}`;
+  const r1 = await consumeLimit(pool, bucket, 1, 2);
+  const r2 = await consumeLimit(pool, bucket, 1, 2);
+  const r3 = await consumeLimit(pool, bucket, 1, 2);
+  assert.equal(r1.allowed, true);
+  assert.equal(r2.allowed, true);
+  assert.equal(r3.allowed, false);
+  assert.ok(r3.retryAfter >= 1);
+
+  await new Promise((r) => setTimeout(r, 1150));
+  const afterReset = await consumeLimit(pool, bucket, 1, 2);
+  assert.equal(afterReset.allowed, true, "limit resets in the next window");
+});
+
+test("Task 3: concurrency guard sheds excess load with 503 + Retry-After: 5 and releases cleanly", async () => {
+  const guard = concurrency("d3-shed-test", 2);
+  const server = http.createServer((req, res) => {
+    const wrapped = Object.assign(res, {
+      status(code) {
+        res.statusCode = code;
+        return wrapped;
+      },
+      json(body) {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(body));
+        return wrapped;
+      },
+    });
+    guard(req, wrapped, () => {
+      setTimeout(() => {
+        res.statusCode = 200;
+        res.end(JSON.stringify({ ok: true }));
+      }, 150);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${server.address().port}/work`;
+  try {
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        fetch(url).then(async (r) => ({ status: r.status, retryAfter: r.headers.get("retry-after"), body: await r.json() }))
+      )
+    );
+    const ok = results.filter((r) => r.status === 200);
+    const shed = results.filter((r) => r.status === 503);
+    assert.equal(ok.length, 2, "exactly 2 concurrent requests admitted");
+    assert.equal(shed.length, 3, "3 excess requests shed");
+    for (const r of shed) {
+      assert.equal(r.retryAfter, "5");
+      assert.equal(r.body.code, "SERVER_BUSY");
+      assert.equal(r.body.retryAfter, 5);
+    }
+    assert.equal(inFlightCount("d3-shed-test"), 0, "all in-flight slots released");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Task 3 (Review Focus 3): two API processes behind one database share login and endpoint rate limits", async () => {
+  const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
+  const email = `d3-shared-${process.pid}@ops.test`;
+  await pool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
+     VALUES ('D3-ADM', $1, $2, 'D3 Shared Admin', TRUE, FALSE)
+     ON CONFLICT (admin_id) DO UPDATE SET email = EXCLUDED.email, password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [email, hash]
+  );
+
+  const env = { LOGIN_IP_MAX_FAILURES: "4", API_RATE_LIMIT_PER_MIN: "3" };
+  const [procA, procB] = await Promise.all([spawnApi(env), spawnApi(env)]);
+  try {
+    // Sign in once on Process A to get a bearer token for the per-user API limit test.
+    const loginRes = await fetch(`${procA.base}/api/login/admin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: THROWAWAY_PASS }),
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = await loginRes.json();
+
+    // 1) Per-user API limit (max 3/min) shared across Process A and Process B.
+    const hitApi = (base) => fetch(`${base}/api/admin/flags`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal((await hitApi(procA.base)).status, 200);
+    assert.equal((await hitApi(procB.base)).status, 200);
+    assert.equal((await hitApi(procA.base)).status, 200);
+    const fourth = await hitApi(procB.base);
+    assert.equal(fourth.status, 429, "4th call across two processes hits shared 3/min limit");
+    assert.equal((await fourth.json()).code, "TOO_MANY");
+
+    // 2) Per-IP failed login limit (max 4) shared across Process A and Process B.
+    const badLogin = (base, i) =>
+      fetch(`${base}/api/login/admin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `nonexistent-${i}@ops.test`, password: "WrongPassword123!" }),
+      });
+    assert.equal((await badLogin(procA.base, 1)).status, 401);
+    assert.equal((await badLogin(procB.base, 2)).status, 401);
+    assert.equal((await badLogin(procA.base, 3)).status, 401);
+    assert.equal((await badLogin(procB.base, 4)).status, 401);
+    // Allow finish handler's async recordHit on the 4th 401 to commit.
+    await new Promise((r) => setTimeout(r, 150));
+    const fifth = await badLogin(procA.base, 5);
+    assert.equal(fifth.status, 429, "5th failed login on Process A blocked by shared IP counter");
+    assert.equal((await fifth.json()).code, "TOO_MANY");
+  } finally {
+    await Promise.all([procA.stop(), procB.stop()]);
   }
 });
