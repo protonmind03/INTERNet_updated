@@ -20,6 +20,7 @@ import { MAX_PICTURES, uploadPictures, type PictureDraft } from "../../lib/attac
 import { formatDate, formatDateTime } from "../../lib/format";
 import { clearDraft, readDraft, saveDraft, savedFetch } from "../../lib/offlineStore";
 import { enqueueReport, onReportQueueChange } from "../../lib/offlineReportQueue";
+import { recordPushEngagement } from "../../lib/pushDevice";
 import QueueStatus from "../../components/QueueStatus";
 import { holdTemplate, libraryVersion, releaseTemplate, type LibraryVersion } from "../../lib/formLibrary";
 import { useAccount } from "../../lib/session";
@@ -399,7 +400,8 @@ function JournalDialog({
         if (failure) {
           // The report is saved; say so, and what happened to the pictures.
           toast.error(`Weekly report saved. ${sent} of ${pictures.length} pictures were attached: ${failure}`);
-          onSaved();
+          recordPushEngagement();
+      onSaved();
           return;
         }
       }
@@ -410,6 +412,7 @@ function JournalDialog({
             ? "Weekly report updated."
             : "Weekly report sent to your supervisor."
       );
+      recordPushEngagement();
       onSaved();
     } catch (saveError) {
       // Plan E Task 2: if offline or network dropped, queue the weekly report instead of failing.
@@ -426,7 +429,8 @@ function JournalDialog({
           clearChallenges();
           clearSolutions();
           toast.info("You're offline. Your weekly report is waiting to send automatically once you reconnect.");
-          onSaved();
+          recordPushEngagement();
+      onSaved();
           return;
         } catch {
           /* fall through to normal error message */

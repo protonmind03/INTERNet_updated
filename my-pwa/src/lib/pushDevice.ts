@@ -199,3 +199,54 @@ export async function sendTestPush(role: PushRole): Promise<string> {
   if (!response.ok) throw new Error(message || "The test notification could not be sent.");
   return message || "A test notification was sent.";
 }
+
+/*
+|--------------------------------------------------------------------------
+| PUSH PERMISSION TIMING (Plan E Task 5)
+|--------------------------------------------------------------------------
+|
+| Never prompt on first load. Ask only after a meaningful action (first
+| time-in or first submission); a dismissal waits 14 days (push_prompt_after);
+| OS-denied state never re-prompts and explains how to re-enable.
+|
+*/
+
+export const PUSH_PROMPT_AFTER_KEY = "push_prompt_after";
+export const PUSH_ENGAGED_KEY = "push_prompt_engaged";
+const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+
+export function recordPushEngagement(): void {
+  try {
+    if (localStorage.getItem(PUSH_ENGAGED_KEY) === "1") return;
+    localStorage.setItem(PUSH_ENGAGED_KEY, "1");
+    changed();
+  } catch {
+    /* private mode */
+  }
+}
+
+export function dismissPushPrompt(): void {
+  try {
+    localStorage.setItem(PUSH_PROMPT_AFTER_KEY, String(Date.now() + COOLDOWN_MS));
+    changed();
+  } catch {
+    /* private mode */
+  }
+}
+
+export function shouldOfferPushPrompt(): boolean {
+  if (!pushSupported()) return false;
+  if (Notification.permission !== "default") return false;
+  try {
+    if (localStorage.getItem(PUSH_ENGAGED_KEY) !== "1") return false;
+    const after = Number(localStorage.getItem(PUSH_PROMPT_AFTER_KEY) || "0");
+    if (Number.isFinite(after) && Date.now() < after) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function pushDeniedInstructions(): string {
+  return "Notifications are blocked in your browser or phone settings. Open Site settings → Notifications for INTERNet and switch to Allow, then reload.";
+}

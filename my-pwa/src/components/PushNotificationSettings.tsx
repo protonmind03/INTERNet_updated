@@ -5,10 +5,12 @@ import {
   type PushRole,
   deviceSubscription,
   disablePush,
+  dismissPushPrompt,
   enablePush,
   pushSupported,
   refreshPush,
   serverPushKey,
+  shouldOfferPushPrompt,
 } from "../lib/pushDevice";
 import { BrandLoader } from "../brand";
 import { useReportedHeight } from "../lib/layers";
@@ -51,19 +53,13 @@ function currentRole(path: string): { role: Role; token: string } | null {
   return null;
 }
 
-const DISMISSED_KEY = "push_prompt_dismissed";
-
 export default function PushNotificationSettings() {
   const location = useLocation();
   const [identity, setIdentity] = useState<ReturnType<typeof currentRole>>(null);
-  // Dismissing the prompt is remembered on this device, so it does not
-  // come back on every page.
   // Toasts rest above this card while it shows (8 px between them).
   const card = useReportedHeight<HTMLElement>("--inb-push-card", 8);
   const { needsIosSteps } = useInstallPrompt();
-  const [dismissed, setDismissed] = useState(
-    () => localStorage.getItem(DISMISSED_KEY) === "1"
-  );
+  const [eligible, setEligible] = useState(() => shouldOfferPushPrompt());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [enabled, setEnabled] = useState(false);
@@ -75,14 +71,19 @@ export default function PushNotificationSettings() {
     void serverPushKey().then((key) => {
       if (active) setAvailable(key !== null);
     });
+    const recheck = () => {
+      if (active) setEligible(shouldOfferPushPrompt());
+    };
+    window.addEventListener(PUSH_CHANGED, recheck);
     return () => {
       active = false;
+      window.removeEventListener(PUSH_CHANGED, recheck);
     };
   }, []);
 
   const dismiss = () => {
-    localStorage.setItem(DISMISSED_KEY, "1");
-    setDismissed(true);
+    dismissPushPrompt();
+    setEligible(false);
   };
 
   useEffect(() => {
@@ -182,7 +183,7 @@ export default function PushNotificationSettings() {
   // be turned on and this device has not answered yet.
   if (
     !identity ||
-    dismissed ||
+    !eligible ||
     !available ||
     (enabled && !error) ||
     !pushSupported()
