@@ -1,0 +1,6 @@
+# Task 8 my-pwa: tsc -b and eslint (FormButtons.tsx, formLibrary.ts) clean; npm run build (VITE_API_URL=http://127.0.0.1:5055) exit 0
+  - plugin vite:css transform (8 calls)
+  - plugin vite:build-html transform (5 calls)
+  - plugin @tailwindcss/vite:generate:build transform (8 calls)
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m

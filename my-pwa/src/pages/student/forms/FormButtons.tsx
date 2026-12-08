@@ -2,7 +2,16 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import Icon from "../../../components/Icon";
 import { Button } from "../../../components/ui";
 import { toast } from "../../../lib/toast";
-import { fillFromLibrary, logOutput, useLibraryVersion } from "../../../lib/formLibrary";
+import {
+  fillFromLibrary,
+  logOutput,
+  requestServerPdf,
+  serverPdfFile,
+  useLibraryVersion,
+  waitForServerPdf,
+  type LibraryVersion,
+  type ServerRender,
+} from "../../../lib/formLibrary";
 import type { FillData } from "../../../lib/formsCore";
 import FormSheet from "./FormSheet";
 import type { Block, DocMeta } from "./formModel";
@@ -31,7 +40,36 @@ import { libraryMeta } from "./libraryData";
 | connection, a bad download), the Word file is made with the app's own
 | layout instead, and nothing is logged (review M2).
 |
+| EXACT PDFs (Plan A, Task 8). With a version to fill from, PDF asks the
+| server to make it from that same official file (Gotenberg), shows "The PDF
+| is being made" and downloads it when done. If it is not done within 20 s,
+| or could not be made, the Word file is saved at once and the PDF follows
+| when it is ready (this page asks for it for up to 3 minutes). When the
+| server makes no PDFs (no converter yet, ruling Q1), the phone is offline,
+| or the form has no version (or a NULL pin), PDF is the app's own, as
+| before (formPdf.ts), with no message.
+|
 */
+
+/** Asked for this long before the Word file is saved and the PDF left to follow. */
+const PDF_WAIT_MS = 20_000;
+/** How long a PDF left to follow is still waited for. */
+const PDF_FOLLOW_MS = 180_000;
+
+/** A PDF left to follow: downloaded when it is ready, with one calm message either way. */
+async function followPdf(render: ServerRender, name: string): Promise<void> {
+  const last = await waitForServerPdf(render, PDF_FOLLOW_MS, 5000);
+  if (last.ready) {
+    try {
+      (await import("./formOutput")).downloadBlob(await serverPdfFile(last.id), name);
+      toast.success("Your PDF is ready. It is saved in your downloads.");
+      return;
+    } catch {
+      // As if it were not made: the Word file is already saved.
+    }
+  }
+  toast.info(last.status === "failed" || last.ready ? "The PDF could not be made just now. Your Word file is already saved." : "The PDF is not ready yet. Choose Save, then PDF, again later.");
+}
 
 export default function FormButtons({
   meta,
@@ -62,6 +100,7 @@ export default function FormButtons({
   const shown = libraryMeta(meta, version);
   const own = useRef<HTMLElement>(null);
   const [saving, setSaving] = useState(false);
+  const [making, setMaking] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -99,11 +138,43 @@ export default function FormButtons({
     if (!sheet) setLaidOut(false);
   };
 
+  /**
+   * The PDF made on the server from the official file. true: handled (the PDF saved, or
+   * the Word file saved and the PDF to follow); false: the app makes its own PDF.
+   */
+  const saveServerPdf = async (found: LibraryVersion, answers: FillData): Promise<boolean> => {
+    const render = await requestServerPdf(found, answers);
+    if (!render) return false;
+    setMaking(true);
+    const { downloadBlob } = await import("./formOutput");
+    const now = await waitForServerPdf(render, PDF_WAIT_MS);
+    if (now.ready) {
+      downloadBlob(await serverPdfFile(now.id), `${fileName}.pdf`);
+      toast.success("Saved as a PDF in your downloads.");
+      return true;
+    }
+    // Not ready yet: the Word file of the same official file now, and the PDF follows.
+    try {
+      downloadBlob(await fillFromLibrary(found, answers, "student", pinned === undefined), `${fileName}.docx`);
+      void logOutput(found, "docx");
+    } catch {
+      return false;
+    }
+    if (now.status === "failed") {
+      toast.info("The PDF could not be made just now. Your Word file is saved in your downloads.");
+    } else {
+      toast.info("The PDF will follow. Your Word file is saved in your downloads now.");
+      void followPdf(now, `${fileName}.pdf`);
+    }
+    return true;
+  };
+
   const save = async (kind: "pdf" | "docx") => {
     setMenu(false);
     setSaving(true);
     try {
       let ownLayout = false;
+      if (kind === "pdf" && library && version && (await saveServerPdf(version, library))) return;
       if (kind === "docx" && library && version) {
         try {
           // The university's own file, filled here (it works offline from the kept copy).
@@ -128,6 +199,7 @@ export default function FormButtons({
       toast.error(error instanceof Error ? error.message : "The file could not be made.");
     } finally {
       setSaving(false);
+      setMaking(false);
       if (!sheet) setLaidOut(false);
     }
   };
@@ -138,7 +210,7 @@ export default function FormButtons({
         {printLabel}
       </Button>
       <div ref={menuRef} className="relative">
-        <Button size={size} variant="secondary" icon="download" busy={saving} busyLabel="Saving" onClick={() => setMenu((open) => !open)} disabled={disabled} aria-haspopup="menu" aria-expanded={menu}>
+        <Button size={size} variant="secondary" icon="download" busy={saving} busyLabel={making ? "Making the PDF" : "Saving"} onClick={() => setMenu((open) => !open)} disabled={disabled} aria-haspopup="menu" aria-expanded={menu}>
           Save
           <Icon name="chevron-down" size={15} />
         </Button>
@@ -161,6 +233,10 @@ export default function FormButtons({
           </div>
         )}
       </div>
+      {/* Said once, plainly, while the server makes the PDF (no blinking, no countdown). */}
+      <p role="status" className={making ? "basis-full text-[13px] text-slate-600" : "sr-only"}>
+        {making ? "The PDF is being made. This takes a few seconds." : ""}
+      </p>
       {!sheet && laidOut && (
         // The form, laid out at A4 out of sight, for Print and Save to use.
         <div aria-hidden="true" className="pointer-events-none fixed top-0 -left-[10000px] w-[210mm] print:hidden" inert>

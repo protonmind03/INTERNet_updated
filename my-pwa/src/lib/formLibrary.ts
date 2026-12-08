@@ -30,6 +30,11 @@ import { TEMPLATE_CACHE } from "./formTemplateCache";
 |   useOutputLogSender()      sends what was kept offline, at start and when
 |                             the connection is back (StudentLayout)
 |   holdTemplate / release    a form started offline keeps its version's file
+|   requestServerPdf(...)     Task 8: the filled form as an exact PDF, made on
+|   waitForServerPdf(...)     the server (Gotenberg): asked, waited for, and
+|   serverPdfFile(id)         downloaded. null from requestServerPdf (no
+|                             converter on the server, offline, refused): the
+|                             app makes its own PDF, as before (ruling Q1).
 |
 | THE COPY ON THIS DEVICE. Template files are the same for everyone, so they
 | sit in the Cache Storage the service worker keeps across app updates
@@ -298,4 +303,75 @@ export function useOutputLogSender(): void {
     window.addEventListener("online", send);
     return () => window.removeEventListener("online", send);
   }, []);
+}
+
+/* ---------- the exact PDF, made on the server (Task 8) ---------- */
+
+export type ServerRender = {
+  id: number;
+  version_id: number;
+  status: "queued" | "rendering" | "retrying" | "done" | "failed";
+  attempts: number;
+  ready: boolean;
+  message: string;
+};
+
+/** Set once the server says it makes no PDFs (no converter yet): not asked again until reload. */
+let serverPdfOff = false;
+
+/**
+ * Asks the server for the filled form as a PDF of the version's own file. null when the
+ * app should make its own PDF instead: the server has no converter, the phone is offline,
+ * or the request was refused. Never throws.
+ */
+export async function requestServerPdf(version: LibraryVersion, data: FillData): Promise<ServerRender | null> {
+  if (serverPdfOff) return null;
+  try {
+    const response = await fetch(
+      `${API_URL}/api/forms/render`,
+      withRoleAuth("student", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: version.code, version_id: version.id, data }) })
+    );
+    if (response.status === 503) {
+      const body = (await response.json().catch(() => ({}))) as { code?: string };
+      if (body.code === "PDF_OFF") serverPdfOff = true;
+      return null;
+    }
+    if (!response.ok) return null;
+    const body = (await response.json()) as { render?: ServerRender };
+    return body.render && typeof body.render.id === "number" ? body.render : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The render's state now; null when it cannot be asked (offline, signed out). */
+async function renderNow(id: number): Promise<ServerRender | null> {
+  try {
+    const response = await fetch(`${API_URL}/api/forms/render/${id}`, withRoleAuth("student"));
+    if (!response.ok) return null;
+    return ((await response.json()) as { render: ServerRender }).render;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Waits for a render to be done or failed, asking every `every` ms, for at most `within` ms.
+ * Gives the last state seen (still waiting when time ran out).
+ */
+export async function waitForServerPdf(render: ServerRender, within: number, every = 1500): Promise<ServerRender> {
+  let last = render;
+  const until = Date.now() + within;
+  while (!last.ready && last.status !== "failed" && Date.now() < until) {
+    await new Promise((resolve) => window.setTimeout(resolve, every));
+    last = (await renderNow(render.id)) ?? last;
+  }
+  return last;
+}
+
+/** The PDF of a render that is done. */
+export async function serverPdfFile(id: number): Promise<Blob> {
+  const response = await fetch(`${API_URL}/api/forms/render/${id}/file`, withRoleAuth("student"));
+  if (!response.ok) throw new Error("The PDF could not be downloaded. Try again.");
+  return new Blob([await response.arrayBuffer()], { type: "application/pdf" });
 }

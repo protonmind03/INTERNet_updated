@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test, type Download, type Page } from "@playwright/test";
 import { api, apiSession, signIn } from "./helpers";
 
@@ -19,6 +20,9 @@ import { api, apiSession, signIn } from "./helpers";
 | Then a feedback form (FM-AA-INT-20) started on the version in force is
 | printed after the next one goes into force: still the first one's file, and
 | logged as it (Task 7 review I1). It works on a used database too (T7 N1).
+|
+| Task 8: Save, then PDF, gives the PDF the server made of the same official
+| file (Gotenberg); skipped when GOTENBERG_URL is not set for the run.
 |
 | Needs DATABASE_PUBLIC_URL and PRIVATE_UPLOAD_DIR, as the API has them.
 |
@@ -64,6 +68,19 @@ async function wordText(download: Download): Promise<{ body: string; headers: st
   };
 }
 
+/** A PDF's text, every page (pdfjs-dist, the backend's dev dependency). */
+async function pdfText(bytes: Uint8Array): Promise<string> {
+  const pdfjs = await import(pathToFileURL(fromBackend.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href);
+  const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise;
+  let text = "";
+  for (let n = 1; n <= doc.numPages; n += 1) {
+    const content = await (await doc.getPage(n)).getTextContent();
+    text += `${content.items.map((item: { str?: string }) => item.str ?? "").join(" ")}
+`;
+  }
+  return text;
+}
+
 async function openTimeFrame(page: Page) {
   await signIn(page, "student");
   await page.goto("/documents/forms?form=timeframe");
@@ -90,6 +107,28 @@ test("trainee prints FM-17 from the library with the published revision in the h
   expect(body).not.toContain("{{");
   expect(body).toContain("Demo Student");
   await expect(page.getByText("Saved as a Word file in your downloads.")).toBeVisible();
+});
+
+test("trainee saves FM-17 as an exact PDF made on the server from the published file (Task 8)", async ({ page }) => {
+  test.skip(!process.env.GOTENBERG_URL, "needs the API to have a Gotenberg (GOTENBERG_URL), as CI has");
+  await openTimeFrame(page);
+  const preview = page.getByRole("region", { name: "Preview of the form" });
+  await expect(preview.locator(".pf-code")).toContainText("Rev. 9");
+  const asked = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/forms/render"));
+  const download = page.waitForEvent("download", { timeout: 45_000 });
+  await page.getByRole("button", { name: "Save" }).first().click();
+  await page.getByRole("menuitem", { name: /PDF/ }).click();
+  expect((await asked).postDataJSON()).toMatchObject({ code: "FM-AA-INT-17", version_id: published.id });
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/\.pdf$/);
+  const bytes = new Uint8Array(fs.readFileSync(await file.path()));
+  expect(Buffer.from(bytes.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
+  // The official file, converted: its header with the published revision, and the trainee's name.
+  const text = await pdfText(bytes);
+  expect(text.replace(/\s+/g, "")).toContain("FM-AA-INT-17");
+  expect(text.replace(/\s+/g, "")).toContain("Rev.9");
+  expect(text).toContain("Demo Student");
+  await expect(page.getByText("Saved as a PDF in your downloads.")).toBeVisible();
 });
 
 // Offline printing from the kept copy. A form started on v1 still printing v1 after v2 (Acceptance 4) is the feedback journey below.
