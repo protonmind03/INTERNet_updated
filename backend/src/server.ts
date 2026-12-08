@@ -60,7 +60,9 @@ import { concurrency, limit, readHits, recordHit } from "./ops/limits";
 import { confirmMfa, enrolMfa, hasMfaEnabled, isAdminIpAllowed, mfaStatus, verifyMfaChallenge, type MfaRole } from "./ops/mfa";
 import { activeImpersonation, auditImpersonationRequest, endImpersonation, startImpersonation, type ViewAsTargetKind } from "./ops/impersonation";
 import { clearOtpIssued, isOtpForced } from "./ops/otp";
+import { commitImportBatch } from "./ops/imports";
 import { checkReadiness, recordServerError } from "./ops/problems";
+import { registerImportRoutes } from "./routes/imports";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -11160,6 +11162,7 @@ registerConsoleRoutes(app, {
   pushConfigured: isWebPushConfigured,
   createRateLimiter,
 });
+registerImportRoutes(app, { pool, requireRole });
 registerAcademicRoutes(app, { pool, requireCoordinator, requireStaff, requireOffice });
 registerInstitutionRoutes(app, { pool, requireCoordinator });
 registerPasskeyRoutes(app, { pool, requireRole });
@@ -11357,6 +11360,15 @@ registerWorker<{ to: string; name: string; role: string; password: string }>(
     });
   },
   { policy: "short", retryLimit: 3, retryDelay: 30, retryBackoff: true }
+);
+
+// Plan D Task 8: commit a validated bulk import batch atomically.
+registerWorker<{ batchId: string }>(
+  "imports.commit",
+  async ({ batchId }) => {
+    await commitImportBatch(pool, String(batchId));
+  },
+  { policy: "short", retryLimit: 1, retryDelay: 10, retryBackoff: false, pollingIntervalSeconds: 1 }
 );
 
 registerExtensionRoutes(app, {

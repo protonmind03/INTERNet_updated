@@ -433,6 +433,11 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/view-as/end": { resource: "trainee", action: "read" },
   "GET /api/admin/errors": { resource: "audit", action: "read" },
   "POST /api/problem-reports": { resource: "audit", action: "read" },
+  "GET /api/imports": { resource: "account", action: "create" },
+  "GET /api/imports/:id": { resource: "account", action: "create" },
+  "POST /api/imports": { resource: "account", action: "create" },
+  "POST /api/imports/:id/commit": { resource: "account", action: "create" },
+  "POST /api/imports/:id/undo": { resource: "account", action: "create" },
 };
 
 /** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */

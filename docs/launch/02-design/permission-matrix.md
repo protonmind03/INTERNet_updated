@@ -220,3 +220,8 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/view-as/end` | trainee.read |  |
 | `GET /api/admin/errors` | audit.read |  |
 | `POST /api/problem-reports` | audit.read |  |
+| `GET /api/imports` | account.create |  |
+| `GET /api/imports/:id` | account.create |  |
+| `POST /api/imports` | account.create |  |
+| `POST /api/imports/:id/commit` | account.create |  |
+| `POST /api/imports/:id/undo` | account.create |  |

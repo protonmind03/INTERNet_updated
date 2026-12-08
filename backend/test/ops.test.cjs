@@ -882,3 +882,216 @@ test("Task 7: report a problem stores no email or name", async () => {
 
   await sharedPool.query(`DELETE FROM user_problem_reports WHERE id = $1`, [res.body.id]).catch(() => undefined);
 });
+
+// ---------------------------------------------------------------- Task 8: bulk import with dry run, idempotency, and undo (migration 108)
+
+function buildMinimalXlsx(rows) {
+  const PizZip = require("pizzip");
+  const zip = new PizZip();
+  const xmlEsc = (s) =>
+    String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const colLetter = (idx) => {
+    let n = idx + 1;
+    let out = "";
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      out = String.fromCharCode(65 + rem) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out;
+  };
+  const sheetRows = rows
+    .map((cells, rIdx) => {
+      const cellXml = cells
+        .map(
+          (val, cIdx) =>
+            `<c r="${colLetter(cIdx)}${rIdx + 1}" t="inlineStr"><is><t>${xmlEsc(val)}</t></is></c>`
+        )
+        .join("");
+      return `<row r="${rIdx + 1}">${cellXml}</row>`;
+    })
+    .join("");
+  zip.file(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+  );
+  zip.file(
+    "xl/workbook.xml",
+    `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></sheets></workbook>`
+  );
+  zip.file(
+    "xl/worksheets/sheet1.xml",
+    `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`
+  );
+  return zip.generate({ type: "nodebuffer" });
+}
+
+async function uploadImport({ kind, filename, buffer, idempotencyKey, token }) {
+  const form = new FormData();
+  form.append("kind", kind);
+  form.append("idempotencyKey", idempotencyKey);
+  form.append("file", new Blob([buffer]), filename);
+  const res = await fetch(`${apiBaseUrl}/api/imports`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  const body = await res.json().catch(() => ({}));
+  return { status: res.status, body };
+}
+
+test("Task 8 (Review Focus 5): dry run writes nothing, idempotency replays, commit+undo restores, undo refuses after time-in, scope & 5001-row limit enforced", async () => {
+  const pid = process.pid;
+  const s1 = `D8-STU1-${pid}`;
+  const s2 = `D8-STU2-${pid}`;
+  const sExisting = `D8-EX-${pid}`;
+  const lnCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  const acCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'AC'`)).rows[0].id;
+  const lnCoordId = `D8-LN-CRD-${pid}`;
+  const lnCoordEmail = `${lnCoordId.toLowerCase()}@ops.test`;
+  const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
+
+  await sharedPool.query(
+    `INSERT INTO coordinators (coordinator_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'D8 LN Coord', TRUE, FALSE)
+     ON CONFLICT (coordinator_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE`,
+    [lnCoordId, lnCoordEmail, hash]
+  );
+  await sharedPool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id)
+     VALUES ('faculty', $1, 'coordinator', 'campus', $2) ON CONFLICT DO NOTHING`,
+    [lnCoordId, lnCampus]
+  );
+  await sharedPool.query(
+    `INSERT INTO students (student_id, email, password, name, campus_id, required_hours, must_change_password)
+     VALUES ($1, $2, $3, 'Original Name', $4, 180, FALSE)
+     ON CONFLICT (student_id) DO UPDATE SET name = 'Original Name', required_hours = 180`,
+    [sExisting, `${sExisting.toLowerCase()}@ops.test`, hash, lnCampus]
+  );
+
+  try {
+    // 1. 5,001 rows -> 400
+    const lines = ["student_id,name,email,campus_code"];
+    for (let i = 0; i < 5001; i++) lines.push(`BIG-${i},Name ${i},big${i}@ops.test,LN`);
+    const tooMany = await uploadImport({
+      kind: "students",
+      filename: "too-many.csv",
+      buffer: Buffer.from(lines.join("\n"), "utf8"),
+      idempotencyKey: `d8-too-many-${pid}`,
+      token: adminToken,
+    });
+    assert.equal(tooMany.status, 400, JSON.stringify(tooMany.body));
+
+    // 2. Scope check: LN-scoped coordinator importing an AC-campus student gets a row error.
+    const lnLogin = await apiWrite("POST", "/api/login/coordinator", { email: lnCoordEmail, password: THROWAWAY_PASS }, null);
+    assert.equal(lnLogin.status, 200);
+    const lnToken = lnLogin.body.token;
+    const outScopeCsv = `student_id,name,email,campus_code\nD8-AC-${pid},AC Student,d8-ac-${pid}@ops.test,AC\n`;
+    const outScopeRes = await uploadImport({
+      kind: "students",
+      filename: "out-scope.csv",
+      buffer: Buffer.from(outScopeCsv, "utf8"),
+      idempotencyKey: `d8-scope-${pid}`,
+      token: lnToken,
+    });
+    assert.equal(outScopeRes.status, 200, JSON.stringify(outScopeRes.body));
+    assert.equal(outScopeRes.body.rowsOk, 0);
+    assert.equal(outScopeRes.body.rowsFailed, 1);
+    assert.match(outScopeRes.body.errors[0].message, /scope/i);
+
+    // 3. Dry run with XLSX (1 insert + 1 update) writes nothing; same idempotency key replays the same batch.
+    const xlsxBuf = buildMinimalXlsx([
+      ["student_id", "name", "email", "campus_code", "required_hours"],
+      [s1, "Imported Student One", `${s1.toLowerCase()}@ops.test`, "LN", "240"],
+      [sExisting, "Updated Name", `${sExisting.toLowerCase()}@ops.test`, "LN", "300"],
+    ]);
+    const idemKey = `d8-batch1-${pid}`;
+    const dry1 = await uploadImport({
+      kind: "students",
+      filename: "students.xlsx",
+      buffer: xlsxBuf,
+      idempotencyKey: idemKey,
+      token: adminToken,
+    });
+    assert.equal(dry1.status, 200, JSON.stringify(dry1.body));
+    assert.equal(dry1.body.rowsOk, 2);
+    assert.equal(dry1.body.rowsFailed, 0);
+
+    // Dry run must write nothing to students.
+    assert.equal((await sharedPool.query(`SELECT 1 FROM students WHERE student_id = $1`, [s1])).rows.length, 0);
+    assert.equal((await sharedPool.query(`SELECT name FROM students WHERE student_id = $1`, [sExisting])).rows[0].name, "Original Name");
+
+    // Idempotency replay returns the exact same batchId.
+    const dry2 = await uploadImport({
+      kind: "students",
+      filename: "students.xlsx",
+      buffer: xlsxBuf,
+      idempotencyKey: idemKey,
+      token: adminToken,
+    });
+    assert.equal(dry2.status, 200);
+    assert.equal(dry2.body.batchId, dry1.body.batchId);
+    assert.equal(dry2.body.replayed, true);
+
+    // 4. Commit -> poll until committed -> verify insert + update -> undo -> verify exact restore.
+    const commitRes = await apiWrite("POST", `/api/imports/${dry1.body.batchId}/commit`, {}, adminToken);
+    assert.ok([200, 202].includes(commitRes.status), JSON.stringify(commitRes.body));
+    let batchStatus = commitRes.body.status;
+    for (let i = 0; i < 40 && batchStatus !== "committed" && batchStatus !== "failed"; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const poll = await apiJson(`/api/imports/${dry1.body.batchId}`, adminToken);
+      batchStatus = poll.body.batch?.status;
+    }
+    assert.equal(batchStatus, "committed", "batch committed");
+    assert.equal((await sharedPool.query(`SELECT 1 FROM students WHERE student_id = $1`, [s1])).rows.length, 1);
+    assert.equal((await sharedPool.query(`SELECT name FROM students WHERE student_id = $1`, [sExisting])).rows[0].name, "Updated Name");
+
+    const undo1 = await apiWrite("POST", `/api/imports/${dry1.body.batchId}/undo`, {}, adminToken);
+    assert.equal(undo1.status, 200, JSON.stringify(undo1.body));
+    assert.equal((await sharedPool.query(`SELECT 1 FROM students WHERE student_id = $1`, [s1])).rows.length, 0, "inserted student removed on undo");
+    const restored = (await sharedPool.query(`SELECT name, required_hours FROM students WHERE student_id = $1`, [sExisting])).rows[0];
+    assert.equal(restored.name, "Original Name", "updated student restored exactly on undo");
+    assert.equal(Number(restored.required_hours), 180);
+
+    // 5. Review Focus #5: commit a student, record a time-in in attendance_logs, undo MUST refuse (409) listing blocking rows.
+    const csv2 = `student_id,name,email,campus_code\n${s2},Timed In Trainee,${s2.toLowerCase()}@ops.test,LN\n`;
+    const dry3 = await uploadImport({
+      kind: "students",
+      filename: "timed-in.csv",
+      buffer: Buffer.from(csv2, "utf8"),
+      idempotencyKey: `d8-batch2-${pid}`,
+      token: adminToken,
+    });
+    assert.equal(dry3.status, 200);
+    const commit2 = await apiWrite("POST", `/api/imports/${dry3.body.batchId}/commit`, {}, adminToken);
+    assert.ok([200, 202].includes(commit2.status));
+    let st2 = commit2.body.status;
+    for (let i = 0; i < 40 && st2 !== "committed" && st2 !== "failed"; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      st2 = (await apiJson(`/api/imports/${dry3.body.batchId}`, adminToken)).body.batch?.status;
+    }
+    assert.equal(st2, "committed");
+
+    await sharedPool.query(
+      `INSERT INTO attendance (student_id, date, time_in) VALUES ($1, CURRENT_DATE, NOW())`,
+      [s2]
+    );
+    const blockedUndo = await apiWrite("POST", `/api/imports/${dry3.body.batchId}/undo`, {}, adminToken);
+    assert.equal(blockedUndo.status, 409, JSON.stringify(blockedUndo.body));
+    assert.ok(Array.isArray(blockedUndo.body.blockingRows) && blockedUndo.body.blockingRows.length === 1);
+    assert.equal(blockedUndo.body.blockingRows[0].entityId, s2);
+    // Student must still exist.
+    assert.equal((await sharedPool.query(`SELECT 1 FROM students WHERE student_id = $1`, [s2])).rows.length, 1);
+
+    // GET /api/imports lists batches for admin.
+    const listRes = await apiJson("/api/imports", adminToken);
+    assert.equal(listRes.status, 200);
+    assert.ok(Array.isArray(listRes.body.batches) && listRes.body.batches.length >= 2);
+  } finally {
+    await sharedPool.query(`DELETE FROM attendance WHERE student_id = $1`, [s2]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM students WHERE student_id = ANY($1)`, [[s1, s2, sExisting]]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM import_batches WHERE idempotency_key LIKE $1`, [`d8-%-${pid}`]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM sessions WHERE account_id = $1`, [lnCoordId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [lnCoordId]).catch(() => undefined);
+  }
+});

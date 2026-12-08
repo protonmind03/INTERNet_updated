@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-421 routes in 37 files; 78 services in use.
+426 routes in 38 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -40,6 +40,7 @@ flowchart LR
     routes_geofence["routes/geofence.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_hardCopies["routes/hardCopies.ts<br/>4 routes: /api/coordinator"]
     routes_htes["routes/htes.ts<br/>12 routes: /api/coordinator, /api/company-requests, /api/students"]
+    routes_imports["routes/imports.ts<br/>5 routes: /api/imports"]
     routes_institution["routes/institution.ts<br/>3 routes: /api/coordinator"]
     routes_instructor["routes/instructor.ts<br/>11 routes: /api/instructor"]
     routes_instructorAccounts["routes/instructorAccounts.ts<br/>6 routes: /api/coordinator, /api/director"]
@@ -462,6 +463,7 @@ flowchart LR
   routes_geofence -.-> ext_postgres
   routes_hardCopies -.-> ext_postgres
   routes_htes -.-> ext_postgres
+  routes_imports -.-> ext_postgres
   routes_institution -.-> ext_postgres
   routes_instructor -.-> ext_postgres
   routes_instructorAccounts -.-> ext_postgres
@@ -556,6 +558,7 @@ flowchart LR
 | `routes/geofence.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/hardCopies.ts` | 4 | `/api/coordinator` |
 | `routes/htes.ts` | 12 | `/api/coordinator`, `/api/company-requests`, `/api/students` |
+| `routes/imports.ts` | 5 | `/api/imports` |
 | `routes/institution.ts` | 3 | `/api/coordinator` |
 | `routes/instructor.ts` | 11 | `/api/instructor` |
 | `routes/instructorAccounts.ts` | 6 | `/api/coordinator`, `/api/director` |
