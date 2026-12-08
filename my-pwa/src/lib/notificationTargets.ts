@@ -111,8 +111,8 @@ export const ENTITY_ROUTES: Record<NotificationRole, Record<string, (id: string)
     message: (id) => `${HOME.coordinator}?thread=${encodeURIComponent(id)}`,
     // The student record's Reports tab holds the FM-AA-INT-20.
     feedback_form: (id) => `/coordinator/students/${encodeURIComponent(id)}?tab=journals`,
-    // Plan A Task 6: a new form version; the notice with "I have read this" is at the top of the portal.
-    form_template_version: () => HOME.coordinator,
+    // Plan A Tasks 6 and 9: a new form version; "I have read this" is on Form notices (and the banner).
+    form_template_version: () => "/coordinator/form-notices",
   },
 };
 
