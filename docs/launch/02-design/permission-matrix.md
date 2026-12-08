@@ -216,3 +216,5 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/me/mfa/confirm` | account.update |  |
 | `GET /api/me/sessions` | account.read |  |
 | `DELETE /api/me/sessions/:id` | account.update |  |
+| `POST /api/view-as` | trainee.read |  |
+| `POST /api/view-as/end` | trainee.read |  |

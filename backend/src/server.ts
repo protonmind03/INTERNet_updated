@@ -58,6 +58,7 @@ import { readOnlyMiddleware } from "./middleware/readOnly";
 import { initFlagsPool } from "./ops/flags";
 import { concurrency, limit, readHits, recordHit } from "./ops/limits";
 import { confirmMfa, enrolMfa, hasMfaEnabled, isAdminIpAllowed, mfaStatus, verifyMfaChallenge, type MfaRole } from "./ops/mfa";
+import { activeImpersonation, auditImpersonationRequest, endImpersonation, startImpersonation, type ViewAsTargetKind } from "./ops/impersonation";
 import { clearOtpIssued, isOtpForced } from "./ops/otp";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
@@ -1434,6 +1435,21 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
       const sid = typeof payload.sid === "string" ? payload.sid : undefined;
       if (sid && !(await checkSession(pool, sid))) {
         return res.status(401).json({ message: "This session has been revoked.", code: SESSION_INVALID });
+      }
+      // Plan D Task 6 (D-21): read-only "view as" token enforcement — active check, write refusal, and request audit.
+      const impId = typeof payload.impersonation_id === "string" ? payload.impersonation_id : undefined;
+      if (impId) {
+        const imp = await activeImpersonation(pool, impId);
+        if (!imp) {
+          return res.status(401).json({ message: "This view-as session has ended or expired.", code: SESSION_INVALID });
+        }
+        if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && req.path !== "/api/view-as/end") {
+          return res.status(403).json({
+            message: `Viewing as ${imp.target_name} is read-only.`,
+            code: "VIEW_AS_READ_ONLY",
+          });
+        }
+        await auditImpersonationRequest(pool, imp, req.method, req.path).catch(() => undefined);
       }
       if (passwordChangeBlocks(req, account.rows[0].must_change_password, tokenRole, payload.id)) {
         return res.status(403).json(PASSWORD_CHANGE_REQUIRED_RESPONSE);
@@ -6667,6 +6683,78 @@ app.delete("/api/me/sessions/:id", requireRole(["student", "supervisor", "coordi
   } catch (error) {
     console.error("REVOKE SESSION ERROR:", error);
     return res.status(500).json({ message: "Failed to sign out session." });
+  }
+});
+
+// Plan D Task 6 (D-21): read-only "view as" for coordinators and the Director (in scope only; admin -> 403).
+app.post("/api/view-as", requireRole(["coordinator", "director"]), async (req, res) => {
+  try {
+    const auth = (req as AuthedRequest).auth!;
+    const { targetKind, targetId, reason } = req.body ?? {};
+    if (targetKind !== "student" && targetKind !== "supervisor") {
+      return res.status(400).json({ message: "targetKind must be 'student' or 'supervisor'." });
+    }
+    const imp = await startImpersonation(pool, {
+      actorRole: auth.role as "coordinator" | "director",
+      actorId: auth.id,
+      targetKind: targetKind as ViewAsTargetKind,
+      targetId: typeof targetId === "string" ? targetId : "",
+      reason: typeof reason === "string" ? reason : "",
+      scope: currentScope(),
+    });
+    const token = jwt.sign(
+      {
+        role: imp.targetKind,
+        id: imp.targetId,
+        authVersion: imp.authVersion,
+        activeRole: imp.targetKind,
+        accountKind: imp.targetKind,
+        impersonation_id: imp.id,
+        readOnly: true,
+        targetName: imp.targetName,
+      },
+      JWT_SECRET,
+      { expiresIn: "15m" }
+    );
+    return res.json({
+      token,
+      impersonation: {
+        id: imp.id,
+        targetKind: imp.targetKind,
+        targetId: imp.targetId,
+        targetName: imp.targetName,
+        expiresAt: imp.expiresAt,
+      },
+    });
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 400 || status === 404) return res.status(status).json({ message: (error as Error).message });
+    console.error("VIEW-AS START ERROR:", error);
+    return res.status(500).json({ message: "Failed to start view-as session." });
+  }
+});
+
+app.post("/api/view-as/end", async (req, res) => {
+  try {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) return res.status(401).json({ message: "Missing authorization token.", code: SESSION_INVALID });
+    let payload: string | jwt.JwtPayload;
+    try {
+      payload = jwt.verify(token, JWT_SECRET);
+    } catch {
+      return res.status(401).json({ message: "Invalid or expired token.", code: SESSION_INVALID });
+    }
+    if (typeof payload === "string") return res.status(401).json({ message: "Invalid token.", code: SESSION_INVALID });
+    const impId = typeof payload.impersonation_id === "string" ? payload.impersonation_id : typeof req.body?.id === "string" ? req.body.id : "";
+    if (!impId) return res.status(400).json({ message: "impersonation id is required." });
+    const active = await activeImpersonation(pool, impId);
+    if (!active) return res.status(404).json({ message: "View-as session not found or already ended." });
+    await endImpersonation(pool, impId, active.actor_role, active.actor_id);
+    return res.json({ message: "View-as session ended." });
+  } catch (error) {
+    console.error("VIEW-AS END ERROR:", error);
+    return res.status(500).json({ message: "Failed to end view-as session." });
   }
 });
 

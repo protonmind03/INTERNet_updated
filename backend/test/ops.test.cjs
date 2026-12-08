@@ -656,3 +656,88 @@ test("Task 5 (F-25): coordinator cannot choose password (400), print-once slip i
     await sharedPool.query(`DELETE FROM students WHERE student_id = $1`, [sid]).catch(() => undefined);
   }
 });
+
+// ---------------------------------------------------------------- Task 6: read-only "view as" (migration 106, D-21)
+
+test("Task 6 (D-21): coordinator views as in-scope trainee (read-only, audited, 15-min expiry), out-of-scope -> 404, admin -> 403", async () => {
+  const lnCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  const acCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'AC'`)).rows[0].id;
+  const lnCoordId = `D6-LN-CRD-${process.pid}`;
+  const lnCoordEmail = `${lnCoordId.toLowerCase()}@ops.test`;
+  const lnStuId = `D6-LN-STU-${process.pid}`;
+  const acStuId = `D6-AC-STU-${process.pid}`;
+  const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
+
+  await sharedPool.query(
+    `INSERT INTO coordinators (coordinator_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'LN Scoped Coord', TRUE, FALSE)
+     ON CONFLICT (coordinator_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE`,
+    [lnCoordId, lnCoordEmail, hash]
+  );
+  await sharedPool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id)
+     VALUES ('faculty', $1, 'coordinator', 'campus', $2) ON CONFLICT DO NOTHING`,
+    [lnCoordId, lnCampus]
+  );
+  await sharedPool.query(
+    `INSERT INTO students (student_id, email, password, name, campus_id, must_change_password) VALUES
+       ($1, $2, $5, 'LN ViewAs Student', $3, FALSE),
+       ($4, $6, $5, 'AC ViewAs Student', $7, FALSE)
+     ON CONFLICT (student_id) DO NOTHING`,
+    [lnStuId, `${lnStuId.toLowerCase()}@ops.test`, lnCampus, acStuId, hash, `${acStuId.toLowerCase()}@ops.test`, acCampus]
+  );
+
+  try {
+    const lnLogin = await apiWrite("POST", "/api/login/coordinator", { email: lnCoordEmail, password: THROWAWAY_PASS }, null);
+    assert.equal(lnLogin.status, 200);
+    const lnToken = lnLogin.body.token;
+
+    // Admin is refused (403).
+    const asAdmin = await apiWrite("POST", "/api/view-as", { targetKind: "student", targetId: lnStuId, reason: "Checking support" }, adminToken);
+    assert.equal(asAdmin.status, 403);
+
+    // Out-of-scope trainee -> 404 (never leaks existence).
+    const outOfScope = await apiWrite("POST", "/api/view-as", { targetKind: "student", targetId: acStuId, reason: "Checking AC student" }, lnToken);
+    assert.equal(outOfScope.status, 404);
+
+    // In-scope trainee -> 200 with 15-min read-only token.
+    const started = await apiWrite("POST", "/api/view-as", { targetKind: "student", targetId: lnStuId, reason: "Helping trainee check forms" }, lnToken);
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    const viewToken = started.body.token;
+    const impId = started.body.impersonation.id;
+
+    // GET works and is audited as view_as_request.
+    const readRes = await apiJson("/api/templates", viewToken);
+    assert.equal(readRes.status, 200);
+
+    // Any write is refused with 403 "Viewing as <name> is read-only."
+    const writeRes = await apiWrite("POST", "/api/attendance", {}, viewToken);
+    assert.equal(writeRes.status, 403, JSON.stringify(writeRes.body));
+    assert.equal(writeRes.body.code, "VIEW_AS_READ_ONLY");
+    assert.match(writeRes.body.message, /LN ViewAs Student.*read-only/i);
+
+    const audited = (
+      await sharedPool.query(
+        `SELECT 1 FROM audit_log WHERE action = 'view_as_request' AND entity_id = $1 AND details->>'impersonation_id' = $2`,
+        [lnStuId, impId]
+      )
+    ).rows;
+    assert.ok(audited.length >= 1, "every request under view-as is audited");
+
+    // Clock expiry at 15 min (via SQL): next request returns 401.
+    await sharedPool.query(`UPDATE impersonations SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [impId]);
+    assert.equal((await apiJson("/api/templates", viewToken)).status, 401, "expired view-as token is refused");
+
+    // Ending an active session immediately invalidates it.
+    const started2 = await apiWrite("POST", "/api/view-as", { targetKind: "student", targetId: lnStuId, reason: "Second check" }, lnToken);
+    assert.equal(started2.status, 200);
+    const ended = await apiWrite("POST", "/api/view-as/end", { id: started2.body.impersonation.id }, started2.body.token);
+    assert.equal(ended.status, 200);
+    assert.equal((await apiJson("/api/templates", started2.body.token)).status, 401);
+  } finally {
+    await sharedPool.query(`DELETE FROM impersonations WHERE actor_id = $1`, [lnCoordId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM sessions WHERE account_id = $1`, [lnCoordId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM students WHERE student_id = ANY($1)`, [[lnStuId, acStuId]]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [lnCoordId]).catch(() => undefined);
+  }
+});

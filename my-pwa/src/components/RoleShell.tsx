@@ -9,6 +9,7 @@ import { currentEntry, type NavEntry } from "../lib/navMatch";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { SideMenuOpen } from "./sideMenuState";
 import SystemNoticeBanner from "./SystemNoticeBanner";
+import ViewAsBanner from "./ViewAsBanner";
 import { useScrollPane } from "../lib/useScrollPane";
 
 /*
@@ -303,6 +304,7 @@ export default function RoleShell({
         </header>
         {/* Phase 1.7: the maintenance notice, in every portal. */}
         <SystemNoticeBanner />
+        <ViewAsBanner />
         <main className="app-canvas flex-1 print:bg-white">
           <SideMenuOpen.Provider value={tablet && !isHover && !collapsed}>{children}</SideMenuOpen.Provider>
         </main>

@@ -429,6 +429,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/me/mfa/confirm": { resource: "account", action: "update" },
   "GET /api/me/sessions": { resource: "account", action: "read" },
   "DELETE /api/me/sessions/:id": { resource: "account", action: "update" },
+  "POST /api/view-as": { resource: "trainee", action: "read" },
+  "POST /api/view-as/end": { resource: "trainee", action: "read" },
 };
 
 /** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */
