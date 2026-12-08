@@ -24,7 +24,7 @@ import { plainError, templatesCall, type ChangeReport, type Failure, type Versio
 
 type Step = { id: string; label: string; reasons: string[] };
 
-/** The checks, in the order the server runs them, and the refusal reasons that belong to each. */
+/** The checks, and the refusal reasons that belong to each. */
 const STEPS: Step[] = [
   { id: "type", label: "A Word .docx file", reasons: ["not_docx", "not_zip", "wrong_content_type"] },
   {
@@ -37,7 +37,28 @@ const STEPS: Step[] = [
   { id: "store", label: "Saved under a new name; your file name is not kept", reasons: [] },
 ];
 
-type Outcome = { state: "passed" | "failed" | "attention" | "waiting"; note?: string };
+/** Each refusal reason in one plain sentence; the server's own words stay behind "Details" (T9 N2). */
+const REASON_WORDS: Record<string, string> = {
+  not_docx: "This is not a Word .docx file. Save it from Word as a .docx.",
+  not_zip: "The file could not be opened as a Word .docx file. It may be damaged; save it again from Word.",
+  wrong_content_type: "The file is not a Word document inside, whatever its name says. Save it from Word as a .docx.",
+  macro: "The file contains macros. Save it from Word as a plain .docx (not .docm).",
+  ole: "The file contains an embedded object (for example a spreadsheet or another file). Remove it in Word.",
+  activex: "The file contains ActiveX controls. Remove them in Word.",
+  external_relationship: "The file links to something outside it. Remove the link in Word.",
+  remote_template: "The file is attached to a template elsewhere. Remove the attached template in Word.",
+  alt_chunk: "The file has another document embedded inside it. Paste the content in as ordinary text instead.",
+  dtd: "The file has markup Word does not write. Save it again from Word.",
+  bad_xml: "Part of the file could not be read. Save it again from Word.",
+  script_in_image: "A picture in the file contains a script. Replace the picture.",
+  too_large: "The file is larger than 10 MB. Make it smaller, for example by compressing its pictures.",
+  too_many_entries: "The file has far more parts inside than a form needs. Save it again from Word.",
+  zip_bomb: "The file grows far too large when opened. Save it again from Word.",
+  path_traversal: "The file is built in a way Word never does. Save it again from Word.",
+  virus: "The virus scan did not pass the file, or could not run. Check the file and try again.",
+};
+
+type Outcome = { state: "passed" | "failed" | "attention" | "waiting"; note?: string; detail?: string };
 
 function CheckList({ outcomes }: { outcomes: { label: string; outcome: Outcome }[] }) {
   const words = { passed: "Passed", failed: "Failed", attention: "Needs attention", waiting: "Not reached" } as const;
@@ -57,6 +78,12 @@ function CheckList({ outcomes }: { outcomes: { label: string; outcome: Outcome }
             <span className="text-slate-900">{label}</span>
             <span className={`ml-2 text-sm font-semibold ${tone[outcome.state]}`}>{words[outcome.state]}</span>
             {outcome.note && <span className="block break-words text-sm text-slate-600">{outcome.note}</span>}
+            {outcome.detail && (
+              <details className="mt-1 text-sm text-slate-600">
+                <summary className="cursor-pointer font-medium text-slate-700">Details</summary>
+                <span className="mt-1 block break-words">{outcome.detail}</span>
+              </details>
+            )}
           </span>
         </li>
       ))}
@@ -101,7 +128,11 @@ export default function AdminUploadWizard() {
     }
   };
 
-  /** Each check's outcome: all passed for a draft; for a refused file, the failing one and those after it not reached. */
+  /**
+   * Each check's outcome: all passed for a draft. For a refused file only the check that failed is
+   * shown, as Failed; the server stops at the first refusal and does not run them in this list's
+   * order (the zip's structure comes first), so no other check can be called Passed (T9 N2).
+   */
   const outcomes = (() => {
     if (draft) {
       const fields = draft.field_schema ?? [];
@@ -118,10 +149,15 @@ export default function AdminUploadWizard() {
     }
     if (refusal) {
       const failedAt = Math.max(0, STEPS.findIndex((step) => step.reasons.includes(refusal.reason)));
+      const plain = REASON_WORDS[refusal.reason];
       return [
         ...STEPS.map((step, index) => ({
           label: step.label,
-          outcome: (index < failedAt ? { state: "passed" } : index === failedAt ? { state: "failed", note: refusal.message } : { state: "waiting" }) as Outcome,
+          outcome: (index === failedAt
+            ? plain
+              ? { state: "failed", note: plain, detail: refusal.message }
+              : { state: "failed", note: refusal.message }
+            : { state: "waiting" }) as Outcome,
         })),
         { label: "Placeholders read", outcome: { state: "waiting" } as Outcome },
       ];
