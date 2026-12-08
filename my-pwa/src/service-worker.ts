@@ -219,3 +219,36 @@ self.addEventListener("notificationclick", (event) => {
     })
   );
 });
+
+/*
+|--------------------------------------------------------------------------
+| SERVICE WORKER ERROR CAPTURE (Plan D Task 7)
+|--------------------------------------------------------------------------
+*/
+
+function forwardWorkerError(message: string, stack?: string): void {
+  void self.clients
+    .matchAll({ type: "window", includeUncontrolled: true })
+    .then((clients) => {
+      const target = clients[0];
+      if (target) {
+        target.postMessage({
+          type: "SW_ERROR",
+          message: message.slice(0, 500),
+          stack: typeof stack === "string" ? stack.slice(0, 4000) : "",
+        });
+      }
+    })
+    .catch(() => {});
+}
+
+self.addEventListener("error", (event) => {
+  const err = event.error instanceof Error ? event.error : null;
+  forwardWorkerError(err?.message || event.message || "Service worker error", err?.stack);
+});
+
+self.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason;
+  const err = reason instanceof Error ? reason : null;
+  forwardWorkerError(err?.message || String(reason || "Service worker rejection"), err?.stack);
+});

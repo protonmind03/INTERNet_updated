@@ -16,7 +16,11 @@ import { API_URL } from "./api";
 const MAX_REPORTS = 3;
 let sent = 0;
 
-export function reportClientError(error: unknown, componentStack?: string | null): void {
+export function reportClientError(
+  error: unknown,
+  componentStack?: string | null,
+  source: "browser" | "service_worker" = "browser"
+): void {
   // A broken page can throw again and again; a few reports say enough.
   if (sent >= MAX_REPORTS) return;
   sent += 1;
@@ -29,6 +33,7 @@ export function reportClientError(error: unknown, componentStack?: string | null
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        source,
         message: known.message.slice(0, 500) || known.name,
         stack,
         route: window.location.pathname,

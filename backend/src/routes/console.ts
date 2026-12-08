@@ -9,6 +9,12 @@ import { emailRoute, sendEmail } from "../services/mailer";
 import { EmailLimitError } from "../services/emailBudget";
 import { checkFileStore, fileStoreKind } from "../services/privateFileStore";
 import { recentProblems } from "../services/problems";
+import {
+  listGroupedErrors,
+  listUserProblemReports,
+  parseProblemReportBody,
+  recordUserProblemReport,
+} from "../ops/problems";
 import { uploadUsage } from "../services/uploadQuota";
 import { privacyWarnings, systemStatus, somethingWrong } from "../services/systemStatus";
 
@@ -147,6 +153,53 @@ export function registerConsoleRoutes(app: express.Express, deps: Dependencies):
   };
   app.get("/api/coordinator/problems", requireCoordinatorUntilAdmin, listProblems);
   app.get("/api/admin/problems", requireAdmin, listProblems);
+
+  // Plan D Task 7: grouped error dashboard + user-submitted "Report a problem" items.
+  app.get("/api/admin/errors", requireAdmin, async (req, res) => {
+    try {
+      const sinceRaw = typeof req.query.since === "string" ? req.query.since.trim() : "";
+      let since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      if (sinceRaw) {
+        const parsed = new Date(sinceRaw);
+        if (Number.isNaN(parsed.getTime())) {
+          return res.status(400).json({ message: "The 'since' parameter must be a valid date." });
+        }
+        since = parsed;
+      }
+      const [errors, userReports] = await Promise.all([
+        listGroupedErrors(pool, { since }),
+        listUserProblemReports(pool, { since }),
+      ]);
+      return res.json({ since: since.toISOString(), errors, user_reports: userReports });
+    } catch (error) {
+      console.error("ADMIN ERRORS DASHBOARD ERROR:", error);
+      return res.status(500).json({ message: "Failed to load the error dashboard." });
+    }
+  });
+
+  // Plan D Task 7: "Report a problem" button. Stores route, role, appVersion, text <= 1000,
+  // and last 5 request IDs. Explicitly stores no email, name, or account identifier.
+  const problemReportAllowed = deps.createRateLimiter(10, 10 * 60_000);
+  app.post("/api/problem-reports", async (req, res) => {
+    if (!problemReportAllowed(req.ip || "unknown")) {
+      return res.status(429).json({ message: "Too many reports. Please wait a few minutes." });
+    }
+    const parsed = parseProblemReportBody(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ message: parsed.message });
+    }
+    try {
+      const saved = await recordUserProblemReport(pool, parsed.value);
+      return res.status(201).json({
+        id: saved.id,
+        created_at: saved.created_at,
+        message: "Thank you. Your report was sent without any personal details.",
+      });
+    } catch (error) {
+      console.error("USER PROBLEM REPORT ERROR:", error);
+      return res.status(500).json({ message: "Could not save your report right now." });
+    }
+  });
 
   // Writes a small file where uploads are kept, reads it back and removes
   // it: the proof that the storage settings work, without uploading a real file.

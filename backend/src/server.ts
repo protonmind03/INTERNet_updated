@@ -60,6 +60,7 @@ import { concurrency, limit, readHits, recordHit } from "./ops/limits";
 import { confirmMfa, enrolMfa, hasMfaEnabled, isAdminIpAllowed, mfaStatus, verifyMfaChallenge, type MfaRole } from "./ops/mfa";
 import { activeImpersonation, auditImpersonationRequest, endImpersonation, startImpersonation, type ViewAsTargetKind } from "./ops/impersonation";
 import { clearOtpIssued, isOtpForced } from "./ops/otp";
+import { checkReadiness, recordServerError } from "./ops/problems";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -234,7 +235,8 @@ app.post("/api/client-errors", (req, res) => {
       return res.status(400).json({ message: "A report needs a message." });
     }
     console.error("CLIENT ERROR:", JSON.stringify(record));
-    void problemKeeper.keep(problemFromBrowser(record));
+    const clientSource = req.body?.source === "service_worker" ? "service_worker" : "browser";
+    void problemKeeper.keep(problemFromBrowser(record, clientSource));
     return res.status(204).end();
   });
 });
@@ -252,11 +254,8 @@ app.get("/api/health", (_req, res) => {
 // of service instead of leaving it up and failing every request.
 app.get("/api/health/ready", async (_req, res) => {
   try {
-    await Promise.race([
-      pool.query("SELECT 1"),
-      new Promise((_resolve, reject) => setTimeout(() => reject(new Error("timeout")), 3000)),
-    ]);
-    return res.json({ status: "ok" });
+    const ready = await checkReadiness(pool, { pushConfigured: isWebPushConfigured });
+    return res.status(ready.ok ? 200 : 503).json({ status: ready.status, checks: ready.checks });
   } catch {
     return res.status(503).json({ status: "unavailable" });
   }
@@ -11466,6 +11465,14 @@ app.use(
     }
 
     logger.error({ err: error, reqId: req.id }, "unhandled request error");
+    const auth = (req as express.Request & { auth?: { role?: string; id?: string | number } }).auth;
+    const routePattern = req.route?.path ? `${req.method} ${req.baseUrl}${req.route.path}` : `${req.method} ${req.path}`;
+    void recordServerError(pool, {
+      route: routePattern,
+      error,
+      reqId: req.id,
+      account: auth?.role && auth?.id !== undefined ? { role: auth.role, id: String(auth.id) } : null,
+    }).catch(() => undefined);
 
     return res.status(500).json({
       message: `Something went wrong on our side. Try again; if it keeps happening, report it with code ${req.id}.`,

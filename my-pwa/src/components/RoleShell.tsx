@@ -10,6 +10,7 @@ import { useMediaQuery } from "../lib/useMediaQuery";
 import { SideMenuOpen } from "./sideMenuState";
 import SystemNoticeBanner from "./SystemNoticeBanner";
 import ViewAsBanner from "./ViewAsBanner";
+import ReportProblem from "./ReportProblem";
 import { useScrollPane } from "../lib/useScrollPane";
 
 /*
@@ -308,6 +309,9 @@ export default function RoleShell({
         <main className="app-canvas flex-1 print:bg-white">
           <SideMenuOpen.Provider value={tablet && !isHover && !collapsed}>{children}</SideMenuOpen.Provider>
         </main>
+        <footer className="border-t border-slate-200/70 px-4 py-2 text-right print:hidden">
+          <ReportProblem role={role} />
+        </footer>
       </div>
       <RoleDock items={dock} groups={more} account={account} search={moreSearch} scroller={null} />
     </div>

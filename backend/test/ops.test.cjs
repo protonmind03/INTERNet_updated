@@ -741,3 +741,144 @@ test("Task 6 (D-21): coordinator views as in-scope trainee (read-only, audited, 
     await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [lnCoordId]).catch(() => undefined);
   }
 });
+
+// ---------------------------------------------------------------- Task 7: errors dashboard, readiness, Report a problem
+
+test("Task 7: server errors group by fingerprint and count distinct hashed accounts", async () => {
+  const { recordServerError, listGroupedErrors } = require("../src/ops/problems.ts");
+  const err1 = new TypeError("Cannot read properties of undefined");
+  err1.stack = "TypeError: Cannot read\n    at getAttendance (src/routes/attendance.ts:42:10)\n    at Layer.handle";
+  const err2 = new TypeError("Different message same location");
+  err2.stack = "TypeError: Different\n    at getAttendance (src/routes/attendance.ts:42:10)\n    at Layer.handle";
+
+  const r1 = await recordServerError(pool, {
+    route: "GET /api/attendance",
+    error: err1,
+    reqId: "req-aaa-1",
+    account: { role: "student", id: "26-LN-001" },
+  });
+  const r2 = await recordServerError(pool, {
+    route: "GET /api/attendance",
+    error: err2,
+    reqId: "req-aaa-2",
+    account: { role: "student", id: "26-LN-002" },
+  });
+  const r3 = await recordServerError(pool, {
+    route: "GET /api/attendance",
+    error: err1,
+    reqId: "req-aaa-3",
+    account: { role: "student", id: "26-LN-001" },
+  });
+
+  assert.equal(r1.fingerprint, r2.fingerprint, "same route + error class + top frame -> same fingerprint");
+  assert.equal(r2.fingerprint, r3.fingerprint);
+
+  const grouped = await listGroupedErrors(pool, { since: new Date(Date.now() - 3600_000) });
+  const match = grouped.find((g) => g.fingerprint === r1.fingerprint);
+  assert.ok(match, "fingerprint present in grouped errors");
+  assert.equal(match.count, 3);
+  assert.equal(match.affected_accounts, 2, "distinct hashed accounts = 2");
+  assert.equal(match.sample_req_id, "req-aaa-3");
+  assert.ok(match.release.length > 0);
+  // Raw student ID must never appear in stored row.
+  const rawRow = (await pool.query(`SELECT * FROM problem_reports WHERE fingerprint = $1`, [r1.fingerprint])).rows[0];
+  assert.ok(!JSON.stringify(rawRow).includes("26-LN-001"), "raw account id must not be stored");
+
+  // GET /api/admin/errors?since= returns grouped errors for admin and 403 for coordinator.
+  const asCoord = await apiJson("/api/admin/errors", coordinatorToken);
+  assert.equal(asCoord.status, 403);
+  const asAdmin = await apiJson(`/api/admin/errors?since=${encodeURIComponent(new Date(Date.now() - 3600_000).toISOString())}`, adminToken);
+  assert.equal(asAdmin.status, 200, JSON.stringify(asAdmin.body));
+  assert.ok(Array.isArray(asAdmin.body.errors));
+  assert.ok(Array.isArray(asAdmin.body.user_reports));
+});
+
+test("Task 7: alert email sent once per hour per fingerprint when >20 in 10 min", async () => {
+  const { recordServerError } = require("../src/ops/problems.ts");
+  await pool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
+     VALUES ('D7-ALERT-ADM', 'd7-alert@ops.test', 'x', 'Alert Admin', TRUE, FALSE)
+     ON CONFLICT (admin_id) DO UPDATE SET is_active = TRUE`
+  );
+  const sent = [];
+  const alertMailer = async (msg) => {
+    sent.push(msg);
+  };
+  const err = new RangeError("Burst failure");
+  err.stack = "RangeError: Burst\n    at burstHandler (src/routes/burst.ts:99:5)";
+
+  let t = Date.now();
+  const forAlertAdmin = () => sent.filter((m) => m.to === "d7-alert@ops.test");
+  // First 20 hits: no alert yet.
+  for (let i = 0; i < 20; i++) {
+    await recordServerError(pool, { route: "POST /api/burst", error: err, reqId: `req-b-${i}`, now: () => t, alertMailer });
+  }
+  assert.equal(forAlertAdmin().length, 0, "20 hits should not alert yet");
+
+  // 21st hit exceeds 20/10 min -> sends 1 alert.
+  await recordServerError(pool, { route: "POST /api/burst", error: err, reqId: "req-b-21", now: () => t, alertMailer });
+  assert.equal(forAlertAdmin().length, 1, "21st hit triggers alert email");
+
+  // 22nd..25th hits within the same hour -> throttled (still 1 alert).
+  for (let i = 22; i <= 25; i++) {
+    await recordServerError(pool, { route: "POST /api/burst", error: err, reqId: `req-b-${i}`, now: () => t + 1000, alertMailer });
+  }
+  assert.equal(forAlertAdmin().length, 1, "throttled to 1 alert per hour per fingerprint");
+
+  // After 61 minutes, a fresh spike of 21 hits triggers a second alert.
+  t += 61 * 60 * 1000;
+  for (let i = 0; i < 21; i++) {
+    await recordServerError(pool, { route: "POST /api/burst", error: err, reqId: `req-b2-${i}`, now: () => t, alertMailer });
+  }
+  assert.equal(forAlertAdmin().length, 2, "alert fires again after 1-hour throttle window");
+});
+
+test("Task 7: /api/health/ready reports each dependency", async () => {
+  const res = await apiJson("/api/health/ready", null);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.status, "ok");
+  assert.ok(res.body.checks, "checks object present");
+  assert.equal(res.body.checks.database?.status, "ok");
+  assert.ok(["ok", "error"].includes(res.body.checks.storage?.status));
+  assert.ok(["ok", "unconfigured"].includes(res.body.checks.email?.status));
+  assert.ok(["ok", "starting", "degraded"].includes(res.body.checks.queue?.status));
+  assert.ok(["ok", "unconfigured"].includes(res.body.checks.push?.status));
+});
+
+test("Task 7: report a problem stores no email or name", async () => {
+  const res = await apiWrite(
+    "POST",
+    "/api/problem-reports",
+    {
+      route: "/student/dtr?token=secret123",
+      role: "student",
+      appVersion: "1.2.3",
+      text: "The time-out button froze after tapping submit.",
+      requestIds: ["req-1", "req-2", "req-3", "req-4", "req-5", "req-6-dropped"],
+      email: "juan.delacruz@psu.edu.ph",
+      name: "Juan Dela Cruz",
+    },
+    null
+  );
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const row = (await sharedPool.query(`SELECT * FROM user_problem_reports WHERE id = $1`, [res.body.id])).rows[0];
+  assert.ok(row, "report saved");
+  assert.equal(row.route, "/student/dtr", "query string stripped from route");
+  assert.equal(row.role, "student");
+  assert.equal(row.app_version, "1.2.3");
+  assert.deepEqual(row.request_ids, ["req-1", "req-2", "req-3", "req-4", "req-5"]);
+  const serialized = JSON.stringify(row);
+  assert.ok(!serialized.includes("juan.delacruz@psu.edu.ph"), "email must not be stored");
+  assert.ok(!serialized.includes("Juan Dela Cruz"), "name must not be stored");
+
+  // Text > 1000 chars -> 400.
+  const tooLong = await apiWrite(
+    "POST",
+    "/api/problem-reports",
+    { route: "/student/dtr", role: "student", appVersion: "1.2.3", text: "x".repeat(1001) },
+    null
+  );
+  assert.equal(tooLong.status, 400);
+
+  await sharedPool.query(`DELETE FROM user_problem_reports WHERE id = $1`, [res.body.id]).catch(() => undefined);
+});

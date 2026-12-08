@@ -32,7 +32,7 @@ import type { Pool } from "pg";
 */
 
 export type Problem = {
-  source: "server" | "browser";
+  source: "server" | "browser" | "service_worker";
   label: string;
   detail: string;
   route: string;
@@ -67,10 +67,13 @@ export function problemFromLog(args: unknown[]): Problem | null {
   return { source: "server", label, detail: [name, code].filter(Boolean).join(" "), route: "" };
 }
 
-/** What to keep of a crash report from a browser (already cut down by clientErrorRecord). */
-export function problemFromBrowser(report: { message: string; route: string; version: string }): Problem {
+/** What to keep of a crash report from a browser or service worker (already cut down by clientErrorRecord). */
+export function problemFromBrowser(
+  report: { message: string; route: string; version: string },
+  source: "browser" | "service_worker" = "browser"
+): Problem {
   return {
-    source: "browser",
+    source,
     label: clean(report.message, 200),
     detail: clean(report.version, 40),
     route: clean(report.route, 200),
@@ -174,7 +177,7 @@ export function watchServerErrors(keep: (problem: Problem) => unknown): () => vo
 
 export type ProblemRow = {
   id: number;
-  source: "server" | "browser";
+  source: "server" | "browser" | "service_worker";
   label: string;
   detail: string;
   route: string;

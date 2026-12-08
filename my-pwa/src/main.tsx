@@ -10,10 +10,12 @@ import ErrorBoundary from './components/ErrorBoundary'
 import { registerServiceWorker } from './lib/serviceWorker'
 import { watchInstallPrompt } from './lib/useInstallPrompt'
 import { endSessionIfNotKept } from './lib/keepSignedIn'
+import { installRequestIdTracker } from './lib/requestIds'
 
 // "Keep me signed in" was off and the browser has closed since: sign out first.
 void endSessionIfNotKept()
 installSessionGuard()
+installRequestIdTracker()
 // The browser offers installation once, early: listen before anything renders.
 watchInstallPrompt()
 // Erase offline data left behind by an account no longer signed in here.
