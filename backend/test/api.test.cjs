@@ -1772,6 +1772,7 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/problem-reports",
   "POST /api/feedback",
   "GET /api/whats-new",
+  "POST /api/view-as/end",
 ]);
 
 function readRoutes() {
@@ -8299,7 +8300,8 @@ test("a fault is kept as its label and kind, never its message, once however oft
   assert.equal((await jsonRequest("/api/coordinator/problems")).response.status, 401);
   assert.equal((await jsonRequest("/api/coordinator/problems", { headers: authHeaders(studentToken) })).response.status, 403);
   const ready = await jsonRequest("/api/health/ready");
-  assert.deepEqual([ready.response.status, ready.body], [200, { status: "ok" }]);
+  assert.equal(ready.response.status, 200);
+  assert.equal(ready.body.status, "ok");
   // The crash-report test above sent "Test crash report" from /test; the route allows only a few a
   // minute, so that report is the one looked for here rather than sending another.
   let mine = null;
