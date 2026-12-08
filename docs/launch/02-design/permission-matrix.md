@@ -207,3 +207,12 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/admin/accounts/:role/:id` | account.update |  |
 | `GET /api/admin/flags` | account.read |  |
 | `PUT /api/admin/flags/:key` | account.update |  |
+| `GET /api/admin/security` | account.read |  |
+| `PUT /api/admin/security` | account.update |  |
+| `DELETE /api/admin/accounts/:kind/:id/sessions/:sid` | account.update |  |
+| `POST /api/auth/mfa` | account.read |  |
+| `GET /api/me/mfa` | account.read |  |
+| `POST /api/me/mfa/enrol` | account.update |  |
+| `POST /api/me/mfa/confirm` | account.update |  |
+| `GET /api/me/sessions` | account.read |  |
+| `DELETE /api/me/sessions/:id` | account.update |  |

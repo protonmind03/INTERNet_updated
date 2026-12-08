@@ -3,6 +3,8 @@ import path from "node:path";
 import type express from "express";
 import type { Pool } from "pg";
 import { isFlagKey, listFlags, setFlag } from "../ops/flags";
+import { getAdminIpAllowlist, setAdminIpAllowlist } from "../ops/mfa";
+import { adminRevokeSession, type SessionAccountKind } from "../ops/sessions";
 import { verifyAuditChain } from "../services/audit";
 import {
   ACCOUNT_ACTIONS,
@@ -242,6 +244,54 @@ export function registerAdminRoutes(app: express.Express, deps: Dependencies): v
     } catch (error) {
       console.error("ADMIN NOTICE ERROR:", error);
       return res.status(500).json({ message: "Failed to save the notice." });
+    }
+  });
+
+  // Plan D Task 4: admin security settings (IP allow-list) and revoking another account's session.
+  app.get("/api/admin/security", requireAdmin, async (_req, res) => {
+    try {
+      return res.json({ admin_ip_allowlist: await getAdminIpAllowlist(pool) });
+    } catch (error) {
+      console.error("GET ADMIN SECURITY ERROR:", error);
+      return res.status(500).json({ message: "Failed to load security settings." });
+    }
+  });
+
+  app.put("/api/admin/security", requireAdmin, async (req, res) => {
+    try {
+      const list = req.body?.admin_ip_allowlist;
+      if (!Array.isArray(list) || !list.every((item) => typeof item === "string")) {
+        return res.status(400).json({ message: "admin_ip_allowlist must be a list of IP addresses or CIDRs." });
+      }
+      const actorId = (req as Authed).auth?.id || "ADMIN";
+      return res.json({ admin_ip_allowlist: await setAdminIpAllowlist(pool, list, actorId) });
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (status === 400) return res.status(400).json({ message: (error as Error).message });
+      console.error("SET ADMIN SECURITY ERROR:", error);
+      return res.status(500).json({ message: "Failed to save security settings." });
+    }
+  });
+
+  app.delete("/api/admin/accounts/:kind/:id/sessions/:sid", requireAdmin, async (req, res) => {
+    try {
+      const kind = String(req.params.kind || "");
+      if (!["student", "supervisor", "coordinator", "director", "admin"].includes(kind)) {
+        return res.status(400).json({ message: "Invalid account kind." });
+      }
+      const actorId = (req as Authed).auth?.id || "ADMIN";
+      const revoked = await adminRevokeSession(
+        pool,
+        kind as SessionAccountKind,
+        String(req.params.id || ""),
+        String(req.params.sid || ""),
+        actorId
+      );
+      if (!revoked) return res.status(404).json({ message: "Session not found." });
+      return res.json({ message: "Session revoked." });
+    } catch (error) {
+      console.error("ADMIN REVOKE SESSION ERROR:", error);
+      return res.status(500).json({ message: "Failed to revoke session." });
     }
   });
 

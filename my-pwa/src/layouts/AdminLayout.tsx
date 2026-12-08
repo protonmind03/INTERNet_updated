@@ -51,6 +51,7 @@ const MORE: DockGroup[] = [
     items: [
       { label: "Warnings", path: "/admin/warnings", icon: "shield" },
       { label: "Controls", path: "/admin/controls", icon: "shield" },
+      { label: "Security", path: "/admin/security", icon: "lock" },
       { label: "Notice", path: "/admin/notice", icon: "megaphone" },
     ],
   },
@@ -69,6 +70,7 @@ const SIDE: SideItem[] = [
   { label: "Backups", path: "/admin/backups", icon: "layers" },
   { label: "Warnings", path: "/admin/warnings", icon: "shield" },
   { label: "Controls", path: "/admin/controls", icon: "shield" },
+  { label: "Security", path: "/admin/security", icon: "lock" },
   { label: "Notice", path: "/admin/notice", icon: "megaphone" },
   { label: "Form templates", path: "/admin/templates", icon: "document", section: "Forms" },
   { label: "Form backups", path: "/admin/form-backups", icon: "layers" },

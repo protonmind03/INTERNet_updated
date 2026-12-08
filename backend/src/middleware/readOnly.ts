@@ -29,6 +29,7 @@ function isReadOnlyExempt(pathname: string): boolean {
     pathname.startsWith("/api/passkeys/") ||
     pathname === "/api/admin/flags" ||
     pathname.startsWith("/api/admin/flags/") ||
+    pathname === "/api/admin/security" ||
     pathname === "/api/admin/notice"
   );
 }

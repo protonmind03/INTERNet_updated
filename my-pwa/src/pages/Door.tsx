@@ -113,14 +113,61 @@ function SignInForm({ role, onSignedIn }: { role: Role; onSignedIn: (mustChange:
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [notice] = useState(() => sessionStorage.getItem("session_notice") || "");
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
 
   useEffect(() => {
     sessionStorage.removeItem("session_notice");
   }, []);
 
+  const finishSignIn = (data: Record<string, unknown>) => {
+    const account = data[role] as Record<string, unknown>;
+    localStorage.setItem(role, JSON.stringify(account));
+    localStorage.setItem(`${role}_id`, String(account[`${role}_id`]));
+    localStorage.setItem(`${role}_token`, String(data.token));
+    localStorage.setItem("active_role", role);
+    rememberChoice(keep);
+    window.dispatchEvent(new Event("internet-auth-changed"));
+    rememberDoorRole(role);
+    try {
+      sessionStorage.removeItem("inb_splash_seen");
+    } catch {
+      /* private mode: nothing to clear */
+    }
+    setPhase("success");
+    onSignedIn(Boolean(data.must_change_password));
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (phase === "working" || phase === "success") return;
+
+    if (mfaToken) {
+      const cleaned = mfaCode.trim();
+      if (!cleaned) {
+        setError(useRecovery ? "Enter a recovery code." : "Enter the 6-digit code from your authenticator app.");
+        setPhase("error");
+        return;
+      }
+      setPhase("working");
+      setError("");
+      try {
+        const response = await fetch(`${API_URL}/api/auth/mfa`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(useRecovery ? { mfaToken, recoveryCode: cleaned } : { mfaToken, code: cleaned }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(typeof data.message === "string" ? data.message : "Invalid verification code.");
+        finishSignIn(data);
+      } catch (err) {
+        setError(errorText(err, "Invalid verification code."));
+        setPhase("error");
+      }
+      return;
+    }
+
     if (!id.trim() || !pw) {
       setError(!id.trim() ? `Enter your ${copy.idLabel.toLowerCase()}.` : "Enter your password.");
       setPhase("error");
@@ -137,21 +184,14 @@ function SignInForm({ role, onSignedIn }: { role: Role; onSignedIn: (mustChange:
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(typeof data.message === "string" ? data.message : copy.wrong);
-      const account = data[role];
-      localStorage.setItem(role, JSON.stringify(account));
-      localStorage.setItem(`${role}_id`, String(account[`${role}_id`]));
-      localStorage.setItem(`${role}_token`, data.token);
-      localStorage.setItem("active_role", role);
-      rememberChoice(keep);
-      window.dispatchEvent(new Event("internet-auth-changed"));
-      rememberDoorRole(role);
-      try {
-        sessionStorage.removeItem("inb_splash_seen");
-      } catch {
-        /* private mode: nothing to clear */
+      if (data.mfaRequired && typeof data.mfaToken === "string") {
+        setMfaToken(data.mfaToken);
+        setMfaCode("");
+        setUseRecovery(false);
+        setPhase("idle");
+        return;
       }
-      setPhase("success");
-      onSignedIn(Boolean(data.must_change_password));
+      finishSignIn(data);
     } catch (err) {
       setError(errorText(err, copy.wrong));
       setPhase("error");
@@ -159,6 +199,67 @@ function SignInForm({ role, onSignedIn }: { role: Role; onSignedIn: (mustChange:
   };
 
   const invalid = phase === "error" && Boolean(error);
+
+  if (mfaToken) {
+    return (
+      <form onSubmit={submit} noValidate className="signin-form">
+        <div className="signin-field">
+          <label htmlFor="inb-mfa-code">{useRecovery ? "One-time recovery code" : "Verification code"}</label>
+          <input
+            id="inb-mfa-code"
+            name="otp"
+            type="text"
+            inputMode={useRecovery ? "text" : "numeric"}
+            autoComplete="one-time-code"
+            autoFocus
+            placeholder={useRecovery ? "XXXX-XXXX" : "6-digit code"}
+            value={mfaCode}
+            onChange={(event) => setMfaCode(event.target.value)}
+            aria-invalid={invalid}
+            data-invalid={invalid || undefined}
+          />
+          <span className="signin-help">
+            {useRecovery
+              ? "Each recovery code works once."
+              : "Open your authenticator app and enter the current 6-digit code."}
+          </span>
+        </div>
+        {error && (
+          <p role="alert" className="signin-error">
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={phase === "working"} className="signin-submit">
+          {phase === "working" ? "Checking…" : "Verify and sign in"}
+        </button>
+        <div className="signin-row">
+          <button
+            type="button"
+            className="text-sm font-medium text-psu-700 underline-offset-2 hover:underline"
+            onClick={() => {
+              setUseRecovery((v) => !v);
+              setMfaCode("");
+              setError("");
+            }}
+          >
+            {useRecovery ? "Use authenticator code" : "Use a recovery code"}
+          </button>
+          <button
+            type="button"
+            className="text-sm text-slate-600 hover:text-slate-900"
+            onClick={() => {
+              setMfaToken(null);
+              setMfaCode("");
+              setError("");
+              setPhase("idle");
+            }}
+          >
+            Back
+          </button>
+        </div>
+      </form>
+    );
+  }
 
   return (
     <form onSubmit={submit} noValidate className="signin-form">

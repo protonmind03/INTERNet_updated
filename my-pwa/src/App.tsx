@@ -226,6 +226,7 @@ const DirectorHelp = page("director", () => import("./pages/PortalHelp").then((m
 const AdminAccounts = page("admin", () => import("./pages/admin/Accounts"));
 const AdminStatus = page("admin", () => import("./pages/admin/Status"));
 const AdminControls = page("admin", () => import("./pages/admin/Controls"));
+const AdminSecurity = page("admin", () => import("./pages/admin/Security"));
 const AdminBackups = page("admin", () => import("./pages/admin/Backups"));
 const AdminWarnings = page("admin", () => import("./pages/admin/Warnings"));
 const AdminNotice = page("admin", () => import("./pages/admin/Notice"));
@@ -602,6 +603,7 @@ function App() {
         <Route path="/admin/accounts" element={<AdminAccounts />} />
         <Route path="/admin/status" element={<AdminStatus />} />
         <Route path="/admin/controls" element={<AdminControls />} />
+        <Route path="/admin/security" element={<AdminSecurity />} />
         <Route path="/admin/backups" element={<AdminBackups />} />
         <Route path="/admin/warnings" element={<AdminWarnings />} />
         <Route path="/admin/notice" element={<AdminNotice />} />

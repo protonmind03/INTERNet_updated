@@ -12,6 +12,7 @@ const { Client, Pool } = require("pg");
 require("tsx/cjs");
 const { verifyAuditChain } = require("../src/services/audit.ts");
 const { concurrency, consumeLimit, inFlightCount } = require("../src/ops/limits.ts");
+const { totpCode } = require("../src/ops/mfa.ts");
 
 const backendDir = path.join(__dirname, "..");
 const apiBaseUrl = process.env.API_BASE_URL || "http://127.0.0.1:5055";
@@ -457,5 +458,121 @@ test("Task 3 (Review Focus 3): two API processes behind one database share login
     assert.equal((await fifth.json()).code, "TOO_MANY");
   } finally {
     await Promise.all([procA.stop(), procB.stop()]);
+  }
+});
+
+// ---------------------------------------------------------------- Task 4: MFA, sessions & admin IP allow-list
+
+test("Task 4 (Review Focus 4): admin MFA enrol, confirm, login challenge, wrong-code lockout, and one-time recovery code", async () => {
+  const mfaAdminId = `D4-MFA-${process.pid}`;
+  const mfaEmail = `${mfaAdminId.toLowerCase()}@ops.test`;
+  const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
+  await sharedPool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'MFA Test Admin', TRUE, FALSE)
+     ON CONFLICT (admin_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [mfaAdminId, mfaEmail, hash]
+  );
+
+  try {
+    // Sign in before MFA is enabled.
+    const firstLogin = await apiWrite("POST", "/api/login/admin", { email: mfaEmail, password: THROWAWAY_PASS }, null);
+    assert.equal(firstLogin.status, 200);
+    const token = firstLogin.body.token;
+    assert.equal((await apiJson("/api/me/mfa", token)).body.enabled, false);
+
+    // Enrol & confirm with a real RFC 6238 TOTP code.
+    const enrol = await apiWrite("POST", "/api/me/mfa/enrol", {}, token);
+    assert.equal(enrol.status, 200);
+    assert.match(enrol.body.otpauthUrl, /^otpauth:\/\/totp\//);
+    assert.ok(enrol.body.secret.length >= 16);
+
+    const badConfirm = await apiWrite("POST", "/api/me/mfa/confirm", { code: "000000" }, token);
+    assert.equal(badConfirm.status, 400);
+
+    const confirmed = await apiWrite("POST", "/api/me/mfa/confirm", { code: totpCode(enrol.body.secret) }, token);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    assert.equal(confirmed.body.recoveryCodes.length, 10);
+    assert.equal((await apiJson("/api/me/mfa", token)).body.enabled, true);
+
+    // Next sign-in requires MFA and never issues a usable session token yet.
+    const step1 = await apiWrite("POST", "/api/login/admin", { email: mfaEmail, password: THROWAWAY_PASS }, null);
+    assert.equal(step1.status, 200);
+    assert.equal(step1.body.mfaRequired, true);
+    assert.ok(step1.body.mfaToken);
+    assert.equal(step1.body.token, undefined);
+    // mfaToken cannot access protected routes.
+    assert.equal((await apiJson("/api/admin/flags", step1.body.mfaToken)).status, 403);
+
+    // Wrong code -> 401 and counts toward lockout.
+    const wrong = await apiWrite("POST", "/api/auth/mfa", { mfaToken: step1.body.mfaToken, code: "111111" }, null);
+    assert.equal(wrong.status, 401);
+
+    // Review Focus 4: recovery code works once, then stops working.
+    const recovery = confirmed.body.recoveryCodes[0];
+    const recovered = await apiWrite("POST", "/api/auth/mfa", { mfaToken: step1.body.mfaToken, recoveryCode: recovery }, null);
+    assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+    assert.ok(recovered.body.token);
+    assert.equal((await apiJson("/api/admin/flags", recovered.body.token)).status, 200);
+
+    // Reusing the exact same recovery code is refused (401).
+    const step1Again = await apiWrite("POST", "/api/login/admin", { email: mfaEmail, password: THROWAWAY_PASS }, null);
+    const replay = await apiWrite("POST", "/api/auth/mfa", { mfaToken: step1Again.body.mfaToken, recoveryCode: recovery }, null);
+    assert.equal(replay.status, 401, "used recovery code must stop working");
+  } finally {
+    await sharedPool.query(`DELETE FROM mfa_recovery_codes WHERE account_kind = 'admin' AND account_id = $1`, [mfaAdminId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM user_mfa WHERE account_kind = 'admin' AND account_id = $1`, [mfaAdminId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM sessions WHERE account_kind = 'admin' AND account_id = $1`, [mfaAdminId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM system_admins WHERE admin_id = $1`, [mfaAdminId]).catch(() => undefined);
+  }
+});
+
+test("Task 4: revoking one session leaves others active; admin can revoke another account's session; IP allow-list blocks outside IPs", async () => {
+  // Sign in twice as our throwaway coordinator to get two distinct sessions.
+  const coordEmail = `${THROWAWAY_COORD.toLowerCase()}@ops.test`;
+  const s1 = await apiWrite("POST", "/api/login/coordinator", { email: coordEmail, password: THROWAWAY_PASS }, null);
+  const s2 = await apiWrite("POST", "/api/login/coordinator", { email: coordEmail, password: THROWAWAY_PASS }, null);
+  assert.equal(s1.status, 200);
+  assert.equal(s2.status, 200);
+
+  const listed = await apiJson("/api/me/sessions", s1.body.token);
+  assert.equal(listed.status, 200);
+  assert.ok(listed.body.sessions.length >= 2);
+  const current = listed.body.sessions.find((s) => s.current);
+  const other = listed.body.sessions.find((s) => !s.current);
+  assert.ok(current && other, "lists both current and other sessions");
+
+  // Self-revoke `other` (s2); `current` (s1) stays active while s2 gets 401.
+  const revOwn = await apiWrite("DELETE", `/api/me/sessions/${other.id}`, {}, s1.body.token);
+  assert.equal(revOwn.status, 200);
+  assert.equal((await apiJson("/api/me/sessions", s1.body.token)).status, 200, "other session stays active");
+  assert.equal((await apiJson("/api/me/sessions", s2.body.token)).status, 401, "revoked session is refused");
+
+  // Admin revokes s1 (`current`).
+  const revAdmin = await apiWrite(
+    "DELETE",
+    `/api/admin/accounts/coordinator/${encodeURIComponent(THROWAWAY_COORD)}/sessions/${current.id}`,
+    {},
+    adminToken
+  );
+  assert.equal(revAdmin.status, 200);
+  assert.equal((await apiJson("/api/me/sessions", s1.body.token)).status, 401, "admin-revoked session is refused");
+
+  // Optional admin IP allow-list: block localhost when set to a non-matching CIDR, then clear it.
+  try {
+    const bad = await apiWrite("PUT", "/api/admin/security", { admin_ip_allowlist: ["not-an-ip"] }, adminToken);
+    assert.equal(bad.status, 400);
+    const set = await apiWrite("PUT", "/api/admin/security", { admin_ip_allowlist: ["198.51.100.0/24"] }, adminToken);
+    assert.equal(set.status, 200);
+    const blocked = await apiWrite(
+      "POST",
+      "/api/login/admin",
+      { email: `${THROWAWAY_ADMIN.toLowerCase()}@ops.test`, password: THROWAWAY_PASS },
+      null
+    );
+    assert.equal(blocked.status, 403, JSON.stringify(blocked.body));
+    assert.equal(blocked.body.code, "IP_NOT_ALLOWED");
+  } finally {
+    await apiWrite("PUT", "/api/admin/security", { admin_ip_allowlist: [] }, adminToken).catch(() => undefined);
   }
 });

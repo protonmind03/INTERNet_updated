@@ -57,6 +57,8 @@ import { registerDirectorRoutes } from "./routes/director";
 import { readOnlyMiddleware } from "./middleware/readOnly";
 import { initFlagsPool } from "./ops/flags";
 import { concurrency, limit, readHits, recordHit } from "./ops/limits";
+import { confirmMfa, enrolMfa, hasMfaEnabled, isAdminIpAllowed, mfaStatus, verifyMfaChallenge, type MfaRole } from "./ops/mfa";
+import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
 import { applyPlacement, inTransaction, PlacementError, typedCompanyProblem } from "./services/placementService";
@@ -1181,15 +1183,33 @@ function signToken(
   role: AuthRole,
   id: string,
   authVersion = 0,
-  chosenRole?: string
+  chosenRole?: string,
+  sid?: string
 ): string {
   // The role's own active role, unless a faculty account acts as another it holds (Plan B, design §7).
   const { activeRole, accountKind } = tokenRoles(role, chosenRole ? { activeRole: chosenRole } : {})!;
   return jwt.sign(
-    { role, id, authVersion, activeRole, accountKind },
+    { role, id, authVersion, activeRole, accountKind, ...(sid ? { sid } : {}) },
     JWT_SECRET,
     { expiresIn: "12h" }
   );
+}
+
+/** Creates a persisted session row and returns a signed JWT bound to its `sid`. */
+async function issueSessionToken(
+  req: express.Request,
+  role: AuthRole,
+  id: string,
+  authVersion = 0,
+  chosenRole?: string
+): Promise<string> {
+  const sid = await createSession(pool, {
+    accountKind: role,
+    accountId: id,
+    userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined,
+    ip: req.ip || "",
+  });
+  return signToken(role, id, authVersion, chosenRole, sid);
 }
 
 // A token handed back at sign-out is refused from then on, even though its
@@ -1235,6 +1255,7 @@ async function requireCoordinator(
     typeof payload === "string" ? null : tokenRoles("coordinator", payload);
   if (
     typeof payload === "string" ||
+    payload.purpose === "mfa" ||
     payload.role !== "coordinator" ||
     typeof payload.id !== "string" ||
     roles?.activeRole !== "coordinator"
@@ -1271,6 +1292,10 @@ async function requireCoordinator(
       .status(401)
       .json({ message: "Invalid or expired token.", code: SESSION_INVALID });
   }
+  const sid = typeof payload.sid === "string" ? payload.sid : undefined;
+  if (sid && !(await checkSession(pool, sid))) {
+    return res.status(401).json({ message: "This session has been revoked.", code: SESSION_INVALID });
+  }
   if (passwordChangeBlocks(req, account.rows[0].must_change_password)) {
     return res.status(403).json(PASSWORD_CHANGE_REQUIRED_RESPONSE);
   }
@@ -1279,7 +1304,8 @@ async function requireCoordinator(
     role: "coordinator",
     id: payload.id,
     ...roles,
-  };
+    ...(sid ? { sid } : {}),
+  } as AuthedRequest["auth"];
 
   return enterScope(req, res, next);
 }
@@ -1359,6 +1385,7 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
       !acting ||
       !allowedRoles.includes(acting) ||
       typeof payload === "string" ||
+      payload.purpose === "mfa" ||
       typeof payload.id !== "string"
     ) {
       return res.status(403).json({
@@ -1398,6 +1425,10 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
           code: SESSION_INVALID,
         });
       }
+      const sid = typeof payload.sid === "string" ? payload.sid : undefined;
+      if (sid && !(await checkSession(pool, sid))) {
+        return res.status(401).json({ message: "This session has been revoked.", code: SESSION_INVALID });
+      }
       if (passwordChangeBlocks(req, account.rows[0].must_change_password)) {
         return res.status(403).json(PASSWORD_CHANGE_REQUIRED_RESPONSE);
       }
@@ -1420,7 +1451,8 @@ function requireRole(roles: RouteRole | RouteRole[]): express.RequestHandler {
       });
     }
 
-    req.auth = { role: tokenRole, id: payload.id, ...roles };
+    const sid = typeof payload.sid === "string" ? payload.sid : undefined;
+    req.auth = { role: tokenRole, id: payload.id, ...roles, ...(sid ? { sid } : {}) } as AuthedRequest["auth"];
     return enterScope(req, res, next);
   };
 }
@@ -6428,10 +6460,28 @@ function staffLogin(role: "coordinator" | "director" | "admin", words: string): 
         });
       }
 
+      // Plan D Task 4: optional admin IP allow-list (empty = off).
+      if (role === "admin" && !(await isAdminIpAllowed(pool, req.ip || ""))) {
+        return res.status(403).json({
+          message: "Administrator sign-in from this network is not allowed.",
+          code: "IP_NOT_ALLOWED",
+        });
+      }
+
       await strengthenPasswordHash(role, String(account[idColumn]), password, account.password);
       delete account.password;
       account.must_change_password =
         ENFORCE_PASSWORD_CHANGE && account.must_change_password === true;
+
+      // Plan D Task 4 (F-15): admin and Director with MFA enabled must complete the TOTP/recovery step.
+      if ((role === "admin" || role === "director") && (await hasMfaEnabled(pool, role, String(account[idColumn])))) {
+        const mfaToken = jwt.sign(
+          { purpose: "mfa", role, id: String(account[idColumn]), authVersion: Number(account.auth_version) },
+          JWT_SECRET,
+          { expiresIn: "5m" }
+        );
+        return res.json({ mfaRequired: true, mfaToken });
+      }
 
       // A faculty account signs in as the role it holds (an instructor lands on the Instructor home).
       const startsAs = role === "coordinator" ? await signInRole(pool, String(account[idColumn])) : undefined;
@@ -6442,7 +6492,7 @@ function staffLogin(role: "coordinator" | "director" | "admin", words: string): 
         message: "Login successful!",
         [role]: account,
         must_change_password: account.must_change_password,
-        token: signToken(role, String(account[idColumn]), Number(account.auth_version), startsAs),
+        token: await issueSessionToken(req, role, String(account[idColumn]), Number(account.auth_version), startsAs),
         ...(role === "coordinator" ? { active_role: startsAs } : {}),
       });
     } catch (error) {
@@ -6461,6 +6511,155 @@ app.post("/api/login/coordinator", loginGuard("coordinator"), staffLogin("coordi
 app.post("/api/login/director", loginGuard("director"), staffLogin("director", "director"));
 // Phase 1.7: the IT administrator's portal.
 app.post("/api/login/admin", loginGuard("admin"), staffLogin("admin", "administrator"));
+
+// Plan D Task 4 (F-15): complete admin/Director MFA sign-in (TOTP code or one-time recovery code).
+app.post("/api/auth/mfa", async (req, res) => {
+  try {
+    const { mfaToken, code, recoveryCode } = req.body ?? {};
+    if (typeof mfaToken !== "string" || !mfaToken) {
+      return res.status(400).json({ message: "MFA token is required." });
+    }
+    let payload: string | jwt.JwtPayload;
+    try {
+      payload = jwt.verify(mfaToken, JWT_SECRET);
+    } catch {
+      return res.status(401).json({ message: "Your verification step expired. Please sign in again.", code: SESSION_INVALID });
+    }
+    if (
+      typeof payload === "string" ||
+      payload.purpose !== "mfa" ||
+      (payload.role !== "admin" && payload.role !== "director") ||
+      typeof payload.id !== "string"
+    ) {
+      return res.status(401).json({ message: "Invalid MFA token.", code: SESSION_INVALID });
+    }
+    const role: MfaRole = payload.role;
+    const id = payload.id;
+    const key = loginAttemptKey(role, id);
+
+    // Check existing lockout before accepting another MFA guess.
+    const locked = await pool.query<{ locked_until: Date | null }>(
+      `SELECT locked_until FROM login_attempts WHERE key_hash = $1 AND locked_until > NOW()`,
+      [key]
+    );
+    if (locked.rows[0]?.locked_until) {
+      const mins = Math.max(1, Math.ceil((new Date(locked.rows[0].locked_until).getTime() - Date.now()) / 60000));
+      return res.status(429).json({ message: `Too many failed verification attempts. Try again in ${mins} minute(s).` });
+    }
+
+    const check = await verifyMfaChallenge(pool, role, id, {
+      code: typeof code === "string" ? code : undefined,
+      recoveryCode: typeof recoveryCode === "string" ? recoveryCode : undefined,
+    });
+    if (!check.ok) {
+      // Count wrong MFA code toward the account's login_attempts lockout.
+      const state = await pool.query<{ failures: number; locked_until: Date | null }>(
+        `INSERT INTO login_attempts (key_hash, window_start, failures)
+         VALUES ($1, NOW(), 1)
+         ON CONFLICT (key_hash) DO UPDATE SET
+           failures = CASE
+             WHEN login_attempts.window_start < NOW() - make_interval(mins => $2) THEN 1
+             ELSE login_attempts.failures + 1 END,
+           window_start = CASE
+             WHEN login_attempts.window_start < NOW() - make_interval(mins => $2) THEN NOW()
+             ELSE login_attempts.window_start END,
+           locked_until = CASE
+             WHEN (CASE WHEN login_attempts.window_start < NOW() - make_interval(mins => $2) THEN 1 ELSE login_attempts.failures + 1 END) >= $3
+             THEN NOW() + make_interval(mins => $4)
+             ELSE login_attempts.locked_until END
+         RETURNING failures, locked_until`,
+        [key, LOGIN_WINDOW_MINUTES, LOGIN_MAX_FAILURES, LOGIN_LOCK_MINUTES]
+      );
+      if (state.rows[0]?.locked_until && new Date(state.rows[0].locked_until).getTime() > Date.now()) {
+        return res.status(429).json({ message: `Too many failed verification attempts. Try again in ${LOGIN_LOCK_MINUTES} minute(s).` });
+      }
+      return res.status(401).json({ message: "Invalid verification code." });
+    }
+
+    await pool.query(`DELETE FROM login_attempts WHERE key_hash = $1`, [key]);
+    const { table, idColumn } = accountTables[role];
+    const row = (
+      await pool.query(
+        `SELECT id, ${idColumn}, email, name, department, is_active, auth_version, must_change_password
+         FROM ${table} WHERE ${idColumn} = $1`,
+        [id]
+      )
+    ).rows[0];
+    if (!row || row.is_active === false || Number(row.auth_version) !== Number(payload.authVersion ?? 0)) {
+      return res.status(403).json({ message: "This account is unavailable or its session has expired.", code: SESSION_INVALID });
+    }
+    row.must_change_password = ENFORCE_PASSWORD_CHANGE && row.must_change_password === true;
+    return res.json({
+      message: "Login successful!",
+      [role]: row,
+      must_change_password: row.must_change_password,
+      token: await issueSessionToken(req, role, id, Number(row.auth_version)),
+    });
+  } catch (error) {
+    console.error("MFA VERIFY ERROR:", error);
+    return res.status(500).json({ message: "Verification failed." });
+  }
+});
+
+// Plan D Task 4: MFA enrolment & status for admin and Director.
+app.get("/api/me/mfa", requireRole(["admin", "director"]), async (req, res) => {
+  try {
+    const auth = (req as AuthedRequest).auth!;
+    return res.json(await mfaStatus(pool, auth.role as MfaRole, auth.id));
+  } catch (error) {
+    console.error("MFA STATUS ERROR:", error);
+    return res.status(500).json({ message: "Failed to load MFA status." });
+  }
+});
+
+app.post("/api/me/mfa/enrol", requireRole(["admin", "director"]), async (req, res) => {
+  try {
+    const auth = (req as AuthedRequest).auth!;
+    const role = auth.role as MfaRole;
+    const { table, idColumn } = accountTables[role];
+    const row = (await pool.query<{ email: string }>(`SELECT email FROM ${table} WHERE ${idColumn} = $1`, [auth.id])).rows[0];
+    return res.json(await enrolMfa(pool, role, auth.id, row?.email || auth.id));
+  } catch (error) {
+    console.error("MFA ENROL ERROR:", error);
+    return res.status(500).json({ message: "Failed to start MFA setup." });
+  }
+});
+
+app.post("/api/me/mfa/confirm", requireRole(["admin", "director"]), async (req, res) => {
+  try {
+    const auth = (req as AuthedRequest).auth!;
+    const code = typeof req.body?.code === "string" ? req.body.code : "";
+    return res.json(await confirmMfa(pool, auth.role as MfaRole, auth.id, code));
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 400) return res.status(400).json({ message: (error as Error).message });
+    console.error("MFA CONFIRM ERROR:", error);
+    return res.status(500).json({ message: "Failed to confirm MFA." });
+  }
+});
+
+// Plan D Task 4: active session list and self-revocation.
+app.get("/api/me/sessions", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res) => {
+  try {
+    const auth = (req as AuthedRequest).auth as AuthedRequest["auth"] & { sid?: string };
+    return res.json({ sessions: await listSessions(pool, auth.role, auth.id, auth.sid) });
+  } catch (error) {
+    console.error("LIST SESSIONS ERROR:", error);
+    return res.status(500).json({ message: "Failed to load sessions." });
+  }
+});
+
+app.delete("/api/me/sessions/:id", requireRole(["student", "supervisor", "coordinator", "instructor", "director", "admin"]), async (req, res) => {
+  try {
+    const auth = (req as AuthedRequest).auth!;
+    const revoked = await revokeOwnSession(pool, auth.role, auth.id, String(req.params.id || ""));
+    if (!revoked) return res.status(404).json({ message: "Session not found." });
+    return res.json({ message: "Session signed out." });
+  } catch (error) {
+    console.error("REVOKE SESSION ERROR:", error);
+    return res.status(500).json({ message: "Failed to sign out session." });
+  }
+});
 
 /*
 |--------------------------------------------------------------------------
