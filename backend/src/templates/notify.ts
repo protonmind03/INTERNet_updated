@@ -211,7 +211,7 @@ async function noticeText(db: Query, notice: NoticeRow): Promise<{ title: string
     `${name} (${row.title}${row.psu_revision ? `, ${row.psu_revision}` : ""}) is the form in use from ${manilaWhen(new Date(notice.published_at))} (Manila time). ` +
     `What changed: ${sentence(row.change_summary)} Fields: ${fieldCounts(row.field_schema, before, notice.replaced_version_id === null)}. ` +
     `Open INTERNet and choose "I have read this".`;
-  return { title, message, link: coordinator ? "/coordinator/dashboard" : "/instructor/home" };
+  return { title, message, link: coordinator ? "/coordinator/form-notices" : "/instructor/home" };
 }
 
 /** The job templates.notify. */

@@ -10915,7 +10915,7 @@ registerWorker(
 async function tellAdminsAboutTemplateBackups(title: string, message: string) {
   const admins = await pool.query<{ admin_id: string }>(`SELECT admin_id FROM system_admins WHERE is_active`);
   for (const admin of admins.rows) {
-    await createNotification({ adminId: admin.admin_id, title, message, type: "system", link: "/admin/templates" }).catch((err) =>
+    await createNotification({ adminId: admin.admin_id, title, message, type: "system", link: "/admin/form-backups" }).catch((err) =>
       logger.warn({ err }, "an administrator could not be told about form template backups")
     );
   }

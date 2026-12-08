@@ -1216,7 +1216,7 @@ async function tellScheduleFailed(db: Pick<Db, "query">, tell: Tell, row: Versio
     entity: { type: "form_template_version", id: row.id },
   };
   for (const to of await approverAndAdmins(db, row)) {
-    await tell(to, { ...note, link: to.role === "director" ? "/director/approvals" : "/admin/templates" }).catch((err) =>
+    await tell(to, { ...note, link: to.role === "director" ? "/director/templates" : "/admin/templates" }).catch((err) =>
       logger.warn({ err, versionId: row.id }, "someone could not be told about a failed scheduled form template version")
     );
   }
