@@ -1170,3 +1170,225 @@ test("Task 9: restore test passes on a fresh backup and records its duration; a 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------- Task 10: settings, campus wizard, privacy, feedback, cache, query counter, seed guard
+
+test("Task 10.1: settings changes are audited and validated (retention 7-365)", async () => {
+  const badLow = await apiWrite("PUT", "/api/admin/settings/photo_retention_days", { value: 3 }, adminToken);
+  assert.equal(badLow.status, 400);
+  const badHigh = await apiWrite("PUT", "/api/admin/settings/photo_retention_days", { value: 400 }, adminToken);
+  assert.equal(badHigh.status, 400);
+
+  const ok = await apiWrite("PUT", "/api/admin/settings/photo_retention_days", { value: 120 }, adminToken);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.value, 120);
+
+  const read = await apiJson("/api/admin/settings", adminToken);
+  assert.equal(read.status, 200);
+  assert.equal(read.body.settings.photo_retention_days, 120);
+
+  const audit = await sharedPool.query(
+    `SELECT 1 FROM audit_log WHERE action = 'admin_setting_updated' AND entity_id = 'photo_retention_days' ORDER BY id DESC LIMIT 1`
+  );
+  assert.equal(audit.rows.length, 1, "settings update audited");
+});
+
+test("Task 10.2: campus wizard creates a usable campus, college, program, and first coordinator grant", async () => {
+  const suffix = String(process.pid).slice(-4);
+  const code = "ZZ";
+  const coordId = `D10-CRD-${process.pid}`;
+  const coordEmail = `${coordId.toLowerCase()}@ops.test`;
+  try {
+    const res = await apiWrite(
+      "POST",
+      "/api/admin/campuses/onboard",
+      {
+        code,
+        name: `Test Campus ${suffix}`,
+        colleges: [
+          {
+            code: `C${suffix}`,
+            name: `College of Test ${suffix}`,
+            programs: [{ code: `BS${suffix}`, name: `BS Test ${suffix}`, requiredHours: 300 }],
+          },
+        ],
+        coordinator: { id: coordId, name: "Campus First Coord", email: coordEmail },
+      },
+      adminToken
+    );
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.campus.code, code);
+    assert.equal(res.body.collegesCreated, 1);
+    assert.equal(res.body.programsCreated, 1);
+    assert.ok(res.body.coordinator.oneTimePassword.length >= 12);
+
+    // First coordinator can sign in with issued OTP and must change password.
+    const login = await apiWrite("POST", "/api/login/coordinator", {
+      email: coordEmail,
+      password: res.body.coordinator.oneTimePassword,
+    }, null);
+    assert.equal(login.status, 200, JSON.stringify(login.body));
+    assert.equal(login.body.must_change_password, true);
+
+    const grants = await sharedPool.query(
+      `SELECT scope_kind, scope_id FROM role_grants WHERE account_id = $1 AND role = 'coordinator'`,
+      [coordId]
+    );
+    assert.equal(grants.rows.length, 1);
+    assert.equal(grants.rows[0].scope_kind, "campus");
+    assert.equal(Number(grants.rows[0].scope_id), Number(res.body.campus.id));
+  } finally {
+    await sharedPool.query(`DELETE FROM sessions WHERE account_id = $1`, [coordId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM role_grants WHERE account_id = $1`, [coordId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [coordId]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM campuses WHERE code = $1`, [code]).catch(() => undefined);
+  }
+});
+
+test("Task 10.3 & 10.4: data export contains only subject records; deletion refused while legal retention applies", async () => {
+  const PizZip = require("pizzip");
+  const s1 = `D10-SUB1-${process.pid}`;
+  const s2 = `D10-SUB2-${process.pid}`;
+  const lnCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
+
+  await sharedPool.query(
+    `INSERT INTO students (student_id, email, password, name, campus_id, must_change_password) VALUES
+       ($1, $2, $5, 'Subject One', $3, FALSE),
+       ($4, $6, $5, 'Other Student Secret', $3, FALSE)
+     ON CONFLICT (student_id) DO NOTHING`,
+    [s1, `${s1.toLowerCase()}@ops.test`, lnCampus, s2, hash, `${s2.toLowerCase()}@ops.test`]
+  );
+  await sharedPool.query(`INSERT INTO attendance (student_id, date, time_in) VALUES ($1, CURRENT_DATE, NOW())`, [s1]);
+
+  try {
+    // Create export request and download ZIP.
+    const expReq = await apiWrite(
+      "POST",
+      "/api/admin/privacy/requests",
+      { subjectKind: "student", subjectId: s1, kind: "export", reason: "RA 10173 subject access" },
+      adminToken
+    );
+    assert.equal(expReq.status, 201, JSON.stringify(expReq.body));
+
+    const zipResp = await fetch(`${apiBaseUrl}/api/admin/privacy/requests/${expReq.body.request.id}/export`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(zipResp.status, 200);
+    const zipBuf = Buffer.from(await zipResp.arrayBuffer());
+    const zip = new PizZip(zipBuf);
+    const profileJson = zip.file("profile.json").asText();
+    assert.ok(profileJson.includes("Subject One"), "export includes subject");
+    assert.ok(!profileJson.includes("Other Student Secret"), "export never includes other students");
+    const attJson = zip.file("attendance.json").asText();
+    assert.ok(attJson.includes(s1));
+    assert.ok(!attJson.includes(s2));
+
+    // Create deletion request -> refused (409) because s1 has recent attendance under legal retention.
+    const delReq = await apiWrite(
+      "POST",
+      "/api/admin/privacy/requests",
+      { subjectKind: "student", subjectId: s1, kind: "delete", reason: "Subject requested erasure" },
+      adminToken
+    );
+    assert.equal(delReq.status, 201);
+    const delExec = await apiWrite("POST", `/api/admin/privacy/requests/${delReq.body.request.id}/delete`, {}, adminToken);
+    assert.equal(delExec.status, 409, JSON.stringify(delExec.body));
+    assert.match(delExec.body.message, /retention/i);
+
+    // List privacy requests.
+    const list = await apiJson("/api/admin/privacy/requests", adminToken);
+    assert.equal(list.status, 200);
+    assert.ok(Array.isArray(list.body.requests));
+  } finally {
+    await sharedPool.query(`DELETE FROM attendance WHERE student_id = ANY($1)`, [[s1, s2]]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM data_requests WHERE subject_id = ANY($1)`, [[s1, s2]]).catch(() => undefined);
+    await sharedPool.query(`DELETE FROM students WHERE student_id = ANY($1)`, [[s1, s2]]).catch(() => undefined);
+  }
+});
+
+test("Task 10.5: opening a restricted document writes an access log", async () => {
+  const { recordRestrictedDocumentAccess } = require("../src/ops/privacy.ts");
+  await recordRestrictedDocumentAccess(sharedPool, {
+    actorRole: "coordinator",
+    actorId: THROWAWAY_COORD,
+    documentId: 999999,
+    docType: "Medical Certificate",
+    studentId: "DEMO-STU-0001",
+  });
+  const logged = await sharedPool.query(
+    `SELECT 1 FROM audit_log WHERE action = 'restricted_document_accessed' AND entity_id = '999999' ORDER BY id DESC LIMIT 1`
+  );
+  assert.equal(logged.rows.length, 1, "restricted document access audited");
+});
+
+test("Task 10.6: feedback stores no personal data and whats-new returns CHANGES.md top section", async () => {
+  const res = await apiWrite(
+    "POST",
+    "/api/feedback",
+    {
+      role: "student",
+      route: "/student/home?secret=1",
+      appVersion: "1.2.3",
+      category: "ui",
+      message: "The weekly report form is easy to use.",
+      email: "private@psu.edu.ph",
+      name: "Private Name",
+    },
+    null
+  );
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const row = (await sharedPool.query(`SELECT * FROM feedback_items WHERE id = $1`, [res.body.id])).rows[0];
+  assert.ok(row);
+  assert.equal(row.route, "/student/home");
+  assert.ok(!JSON.stringify(row).includes("private@psu.edu.ph"));
+  assert.ok(!JSON.stringify(row).includes("Private Name"));
+
+  const board = await apiJson("/api/admin/feedback", adminToken);
+  assert.equal(board.status, 200);
+  assert.ok(board.body.items.some((i) => Number(i.id) === Number(res.body.id)));
+
+  const patched = await apiWrite("PATCH", `/api/admin/feedback/${res.body.id}`, { status: "reviewed" }, adminToken);
+  assert.equal(patched.status, 200);
+
+  const whatsNew = await apiJson("/api/whats-new", null);
+  assert.equal(whatsNew.status, 200);
+  assert.ok(typeof whatsNew.body.title === "string" && whatsNew.body.title.length > 0);
+
+  await sharedPool.query(`DELETE FROM feedback_items WHERE id = $1`, [res.body.id]).catch(() => undefined);
+});
+
+test("Task 10.7 & 10.8: seed refuses in production; reference cache works; no sampled request exceeds 30 queries", async () => {
+  // 10.7: seed-demo refuses when NODE_ENV=production or APP_ENV=production.
+  const prodSeed = spawnSync("npx tsx src/scripts/seed-demo.ts", {
+    cwd: backendDir,
+    env: { ...process.env, NODE_ENV: "production", APP_ENV: "production" },
+    shell: true,
+    encoding: "utf8",
+  });
+  assert.notEqual(prodSeed.status, 0, "seed-demo must refuse in production");
+  assert.match(prodSeed.stderr + prodSeed.stdout, /staging|local|production/i);
+
+  // 10.8: reference TTL cache caches loader result within 60 s and invalidates cleanly.
+  const { TtlCache } = require("../src/ops/refCache.ts");
+  const cache = new TtlCache(60_000);
+  let loads = 0;
+  const v1 = await cache.getOrLoad("terms", async () => (++loads, ["2025-2026"]));
+  const v2 = await cache.getOrLoad("terms", async () => (++loads, ["2026-2027"]));
+  assert.deepEqual(v1, ["2025-2026"]);
+  assert.deepEqual(v2, ["2025-2026"]);
+  assert.equal(loads, 1);
+  cache.invalidate("terms");
+  const v3 = await cache.getOrLoad("terms", async () => (++loads, ["2026-2027"]));
+  assert.deepEqual(v3, ["2026-2027"]);
+  assert.equal(loads, 2);
+
+  // 10.8: X-Query-Count header on sampled routes stays <= 30.
+  for (const route of ["/api/admin/settings", "/api/admin/errors", "/api/admin/feedback", "/api/imports"]) {
+    const r = await fetch(`${apiBaseUrl}${route}`, { headers: { Authorization: `Bearer ${adminToken}` } });
+    assert.equal(r.status, 200, route);
+    const qCount = Number(r.headers.get("x-query-count") || "0");
+    assert.ok(qCount <= 30, `${route} ran ${qCount} queries (> 30)`);
+  }
+});

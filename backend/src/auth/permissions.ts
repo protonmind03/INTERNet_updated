@@ -439,6 +439,17 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "POST /api/imports/:id/commit": { resource: "account", action: "create" },
   "POST /api/imports/:id/undo": { resource: "account", action: "create" },
   "POST /api/admin/backups/restore-test": { resource: "audit", action: "read" },
+  "GET /api/admin/settings": { resource: "account", action: "read" },
+  "PUT /api/admin/settings/:key": { resource: "account", action: "update" },
+  "POST /api/admin/campuses/onboard": { resource: "account", action: "create" },
+  "GET /api/admin/privacy/requests": { resource: "audit", action: "read" },
+  "POST /api/admin/privacy/requests": { resource: "audit", action: "read" },
+  "POST /api/admin/privacy/requests/:id/export": { resource: "audit", action: "read" },
+  "POST /api/admin/privacy/requests/:id/delete": { resource: "account", action: "update" },
+  "POST /api/feedback": { resource: "audit", action: "read" },
+  "GET /api/admin/feedback": { resource: "audit", action: "read" },
+  "PATCH /api/admin/feedback/:id": { resource: "audit", action: "read" },
+  "GET /api/whats-new": { resource: "template", action: "read" },
 };
 
 /** The cell a route serves when `role` calls it, or undefined when the route is not mapped. */

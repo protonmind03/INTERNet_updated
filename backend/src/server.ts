@@ -62,8 +62,11 @@ import { activeImpersonation, auditImpersonationRequest, endImpersonation, start
 import { clearOtpIssued, isOtpForced } from "./ops/otp";
 import { commitImportBatch } from "./ops/imports";
 import { runBackupRestoreTest } from "./ops/restoreTest";
+import { recordRestrictedDocumentAccess } from "./ops/privacy";
+import { installQueryCounter, queryCounterMiddleware } from "./ops/queryCounter";
 import { checkReadiness, recordServerError } from "./ops/problems";
 import { registerImportRoutes } from "./routes/imports";
+import { registerOpsCenterRoutes } from "./routes/opsCenter";
 import { checkSession, createSession, listSessions, revokeOwnSession } from "./ops/sessions";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerFinalGradeRoutes } from "./routes/finalGrades";
@@ -190,6 +193,7 @@ const app = express();
 
 // First, so every answer (404s and errors included) carries x-request-id.
 app.use(requestId);
+app.use(queryCounterMiddleware());
 
 // Hosting platforms put the API behind one reverse proxy. Without this,
 // req.ip is the proxy's address and every user shares one rate limit.
@@ -337,6 +341,7 @@ if (
 }
 
 const pool = createPool(databaseUrl);
+installQueryCounter(pool);
 
 const vapidPublicKey = process.env.WEB_PUSH_VAPID_PUBLIC_KEY;
 const vapidPrivateKey = process.env.WEB_PUSH_VAPID_PRIVATE_KEY;
@@ -11097,6 +11102,25 @@ app.get(
         return res.status(404).json({ message: "Uploaded file not found." });
       }
 
+      // Plan D Task 10: opening a restricted document writes an access log row.
+      const restricted = await pool.query<{ id: number; doc_type: string; student_id: string }>(
+        `SELECT d.id::int AS id, d.doc_type, d.student_id
+         FROM documents d
+         WHERE (d.file_path = $1 OR d.file_path = $2) AND ${restrictedDocument("d")}
+         LIMIT 1`,
+        [filename, storedPath]
+      );
+      if (restricted.rows.length > 0) {
+        const doc = restricted.rows[0];
+        void recordRestrictedDocumentAccess(pool, {
+          actorRole: auth.role,
+          actorId: String(auth.id),
+          documentId: doc.id,
+          docType: doc.doc_type,
+          studentId: doc.student_id,
+        }).catch(() => undefined);
+      }
+
       const file = await readPrivateFile(filename);
       return res
         .type(file.contentType || "application/octet-stream")
@@ -11164,6 +11188,7 @@ registerConsoleRoutes(app, {
   createRateLimiter,
 });
 registerImportRoutes(app, { pool, requireRole });
+registerOpsCenterRoutes(app, { pool, requireAdmin, createRateLimiter });
 registerAcademicRoutes(app, { pool, requireCoordinator, requireStaff, requireOffice });
 registerInstitutionRoutes(app, { pool, requireCoordinator });
 registerPasskeyRoutes(app, { pool, requireRole });

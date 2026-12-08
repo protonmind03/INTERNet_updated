@@ -229,6 +229,9 @@ const AdminControls = page("admin", () => import("./pages/admin/Controls"));
 const AdminSecurity = page("admin", () => import("./pages/admin/Security"));
 const AdminErrors = page("admin", () => import("./pages/admin/Errors"));
 const AdminImports = page("admin", () => import("./pages/admin/Imports"));
+const AdminSettings = page("admin", () => import("./pages/admin/Settings"));
+const AdminCampusWizard = page("admin", () => import("./pages/admin/CampusWizard"));
+const AdminFeedback = page("admin", () => import("./pages/admin/Feedback"));
 const AdminBackups = page("admin", () => import("./pages/admin/Backups"));
 const AdminWarnings = page("admin", () => import("./pages/admin/Warnings"));
 const AdminNotice = page("admin", () => import("./pages/admin/Notice"));
@@ -608,6 +611,9 @@ function App() {
         <Route path="/admin/security" element={<AdminSecurity />} />
         <Route path="/admin/errors" element={<AdminErrors />} />
         <Route path="/admin/imports" element={<AdminImports />} />
+        <Route path="/admin/settings" element={<AdminSettings />} />
+        <Route path="/admin/campus-wizard" element={<AdminCampusWizard />} />
+        <Route path="/admin/feedback" element={<AdminFeedback />} />
         <Route path="/admin/backups" element={<AdminBackups />} />
         <Route path="/admin/warnings" element={<AdminWarnings />} />
         <Route path="/admin/notice" element={<AdminNotice />} />

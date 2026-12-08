@@ -277,6 +277,18 @@ async function seedAgencyDemo(
 }
 
 async function seedDemoData() {
+  // Plan D Task 10: refuse to seed demo data unless APP_ENV is staging or local/dev/test.
+  const appEnv = (process.env.APP_ENV || "").trim().toLowerCase();
+  const nodeEnv = (process.env.NODE_ENV || "").trim().toLowerCase();
+  if (
+    nodeEnv === "production" ||
+    (appEnv !== "" && !["staging", "local", "development", "test"].includes(appEnv))
+  ) {
+    throw new Error(
+      "Refusing to seed demo data in production. Set APP_ENV=staging or run locally."
+    );
+  }
+
   const connectionString = process.env.DATABASE_PUBLIC_URL;
   if (!connectionString) {
     throw new Error(

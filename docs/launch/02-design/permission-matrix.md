@@ -226,3 +226,14 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `POST /api/imports/:id/commit` | account.create |  |
 | `POST /api/imports/:id/undo` | account.create |  |
 | `POST /api/admin/backups/restore-test` | audit.read |  |
+| `GET /api/admin/settings` | account.read |  |
+| `PUT /api/admin/settings/:key` | account.update |  |
+| `POST /api/admin/campuses/onboard` | account.create |  |
+| `GET /api/admin/privacy/requests` | audit.read |  |
+| `POST /api/admin/privacy/requests` | audit.read |  |
+| `POST /api/admin/privacy/requests/:id/export` | audit.read |  |
+| `POST /api/admin/privacy/requests/:id/delete` | account.update |  |
+| `POST /api/feedback` | audit.read |  |
+| `GET /api/admin/feedback` | audit.read |  |
+| `PATCH /api/admin/feedback/:id` | audit.read |  |
+| `GET /api/whats-new` | template.read |  |

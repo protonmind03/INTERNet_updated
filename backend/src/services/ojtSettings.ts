@@ -49,6 +49,20 @@ const choice = <T extends string>(label: string, fallback: T, values: readonly T
   parse: (text) => ((values as readonly string[]).includes(text) ? (text as T) : fallback),
 });
 
+/** A short string matching an optional regex. */
+const shortText = (label: string, fallback: string, maxLen: number, pattern?: RegExp): Setting<string> => ({
+  label,
+  fallback,
+  read: (value) => {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (trimmed.length > maxLen) return null;
+    if (pattern && !pattern.test(trimmed)) return null;
+    return trimmed;
+  },
+  parse: (text) => text.slice(0, maxLen),
+});
+
 export const OJT_SETTINGS = {
   // Phase 1.2: time-in only once cleared for deployment. Off until the OJT office turns it on.
   deployment_gate_enabled: flag("Deployment gate", false),
@@ -62,6 +76,13 @@ export const OJT_SETTINGS = {
   template_retention_days: whole("Days an old form template is kept", 30, 7, 365),
   // Plan A: who approves a new form template version (D-03).
   template_approver: choice("Form template approver", "director", ["director"] as const),
+  // Plan D Task 10: Settings center additions.
+  academic_term: choice("Academic term", "1st Semester", ["1st Semester", "2nd Semester", "Midyear"] as const),
+  academic_year: shortText("Academic year", "2025-2026", 9, /^\d{4}-\d{4}$/),
+  photo_retention_days: whole("Time-in photo retention (days)", 90, 7, 365),
+  at_risk_absence_days: whole("At-risk consecutive absence days", 5, 1, 30),
+  notify_per_minute: whole("Notification send rate per minute", 60, 1, 600),
+  notification_footer: shortText("Notification footer text", "", 200),
 } satisfies Record<string, Setting<unknown>>;
 
 export type OjtSettingKey = keyof typeof OJT_SETTINGS;

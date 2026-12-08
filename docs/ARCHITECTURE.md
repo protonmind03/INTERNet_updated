@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-427 routes in 38 files; 78 services in use.
+438 routes in 39 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -47,6 +47,7 @@ flowchart LR
     routes_messages["routes/messages.ts<br/>5 routes: /api/messages"]
     routes_monitoringPlan["routes/monitoringPlan.ts<br/>4 routes: /api/coordinator"]
     routes_offlineTimeIn["routes/offlineTimeIn.ts<br/>4 routes: /api/attendance, /api/offline"]
+    routes_opsCenter["routes/opsCenter.ts<br/>11 routes: /api/admin, /api/feedback, /api/whats-new"]
     routes_overtime["routes/overtime.ts<br/>7 routes: /api/students, /api/overtime, /api/supervisor"]
     routes_passkeys["routes/passkeys.ts<br/>5 routes: /api/passkeys"]
     routes_programme["routes/programme.ts<br/>9 routes: /api/coordinator"]
@@ -264,6 +265,8 @@ flowchart LR
   routes_offlineTimeIn --> services_passkeys
   routes_offlineTimeIn --> services_phTime
   routes_offlineTimeIn --> services_privacy
+  routes_opsCenter --> services_ojtSettings
+  routes_opsCenter --> services_passwordHash
   routes_overtime --> services_creditedHours
   routes_overtime --> services_ids
   routes_overtime --> services_ojtSettings
@@ -470,6 +473,7 @@ flowchart LR
   routes_messages -.-> ext_postgres
   routes_monitoringPlan -.-> ext_postgres
   routes_offlineTimeIn -.-> ext_postgres
+  routes_opsCenter -.-> ext_postgres
   routes_overtime -.-> ext_postgres
   routes_passkeys -.-> ext_postgres
   routes_programme -.-> ext_postgres
@@ -565,6 +569,7 @@ flowchart LR
 | `routes/messages.ts` | 5 | `/api/messages` |
 | `routes/monitoringPlan.ts` | 4 | `/api/coordinator` |
 | `routes/offlineTimeIn.ts` | 4 | `/api/attendance`, `/api/offline` |
+| `routes/opsCenter.ts` | 11 | `/api/admin`, `/api/feedback`, `/api/whats-new` |
 | `routes/overtime.ts` | 7 | `/api/students`, `/api/overtime`, `/api/supervisor` |
 | `routes/passkeys.ts` | 5 | `/api/passkeys` |
 | `routes/programme.ts` | 9 | `/api/coordinator` |
@@ -643,9 +648,9 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `notificationPreferences.ts` | `routes/extensions.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts` |
 | `offlineActions.ts` | `routes/attachments.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
 | `offlineAttestation.ts` | `routes/offlineTimeIn.ts` |
-| `ojtSettings.ts` | `routes/clearance.ts`, `routes/geofence.ts`, `routes/overtime.ts`, `services/deploymentClearance.ts`, `services/finalGrade.ts`, `services/geofence.ts` |
+| `ojtSettings.ts` | `routes/clearance.ts`, `routes/geofence.ts`, `routes/opsCenter.ts`, `routes/overtime.ts`, `services/deploymentClearance.ts`, `services/finalGrade.ts`, `services/geofence.ts` |
 | `passkeys.ts` | `routes/offlineTimeIn.ts`, `routes/passkeys.ts`, `server.ts` |
-| `passwordHash.ts` | `server.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
+| `passwordHash.ts` | `routes/opsCenter.ts`, `server.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
 | `performance.ts` | `routes/programme.ts`, `services/insights.ts` |
 | `phTime.ts` | `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/monitoringPlan.ts`, `routes/offlineTimeIn.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/autoCount.ts`, `services/backups.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/dayRules.ts`, `services/db.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/finalGrade.ts`, `services/insights.ts`, `services/kpis.ts`, `services/monitoringPlan.ts`, `services/photoPurge.ts`, `services/projection.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts`, `services/uploadQuota.ts` |
 | `photoPurge.ts` | `server.ts`, `services/systemStatus.ts` |
