@@ -1,0 +1,233 @@
+# Task 9 full E2E (both projects, every spec), in 5 chunks on ONE database (chunk 1 fresh + migrate + seed + site build with VITE_API_URL=http://127.0.0.1:5055; chunks 2-5 E2E_KEEP=1, same DB, API and site restarted). Totals: 161 passed, 5 skipped (self-skips: Gotenberg not set locally, camera/time-in conditions), 0 failed.
+## chunk 1
+api up
+site up
+== pass 1
+
+Running 27 tests using 1 worker
+
+◇ injected env (0) from .env
+  ok  1 [journeys] › tests\admin-portal.spec.ts:71:7 › at 1280 px: every page opens, fits the screen and is axe clean (12.6s)
+  ok  2 [journeys] › tests\admin-portal.spec.ts:71:7 › at 390 px: every page opens, fits the screen and is axe clean (11.0s)
+  ok  3 [journeys] › tests\admin-portal.spec.ts:98:5 › Accounts: a search finds the coordinator, and ending their sessions asks first, naming them and the effect (3.1s)
+  ok  4 [journeys] › tests\admin-portal.spec.ts:121:5 › System status lists the server's checks with a state each, and Backups never shows a key (3.1s)
+  ok  5 [journeys] › tests\admin-portal.spec.ts:135:5 › the maintenance notice shows in a portal once set, and goes when taken down (3.5s)
+◇ injected env (0) from .env
+  ok  6 [journeys] › tests\admin-portal.spec.ts:153:5 › a new IT administrator's first sign-in opens Set your own password, and the new one leads to the portal (3.4s)
+  ok  7 [journeys] › tests\agency-choice.spec.ts:75:5 › the coordinator opens a choice window for the term (3.7s)
+  ok  8 [journeys] › tests\agency-choice.spec.ts:94:5 › the trainee ranks two agencies on their schedule page (3.7s)
+  ok  9 [journeys] › tests\agency-choice.spec.ts:108:5 › the coordinator sees the demand and assigns the first choice (3.6s)
+  ok 10 [journeys] › tests\audit.spec.ts:19:5 › words typed offline survive a session that ends before they are sent (9.3s)
+  ok 11 [journeys] › tests\backups.spec.ts:15:5 › the status card shows the database backup and the restore drill, and a drill can be recorded (3.7s)
+  ok 12 [journeys] › tests\change1108.spec.ts:25:5 › the narrative's guided parts: a title page from a layout, an org chart from boxes, a dedication from a question (6.9s)
+  ok 13 [journeys] › tests\change1108.spec.ts:60:5 › the four pre-OJT forms are filled in from the record, in the university's formats (6.6s)
+  ok 14 [journeys] › tests\change1108.spec.ts:108:5 › the forms from the record: the Time Frame and the Weekly Report in Fill and print, and the weekly report on its own page (4.5s)
+  ok 15 [journeys] › tests\change1108.spec.ts:145:5 › the Student-Intern's Feedback Form: the form beside the questions, Print and Save (4.3s)
+  ok 16 [journeys] › tests\change1108.spec.ts:168:5 › a day's report reaches the supervisor and the coordinator; the coordinator reads FM-AA-INT-20 (8.3s)
+  ok 17 [journeys] › tests\clearance.spec.ts:23:5 › the board lists what deployment needs; with the gate on, the student's Today says what is missing (7.4s)
+  ok 18 [journeys] › tests\clearance.spec.ts:68:5 › on a phone the board fits the screen (2.9s)
+  ok 19 [journeys] › tests\clearance.spec.ts:77:5 › with no OJT Director account yet, the coordinator's Home says so (2.4s)
+  ok 20 [journeys] › tests\completion-decision.spec.ts:59:5 › the coordinator returns the review with a note, and the trainee sees it (8.4s)
+  ok 21 [journeys] › tests\completion-decision.spec.ts:80:5 › asked again, the coordinator approves it (4.2s)
+  ok 22 [journeys] › tests\coordinator-hubs.spec.ts:46:5 › coordinator menu: one entry per page, one marked, its group stays open, no repeated tabs, and every old address (10.3s)
+  ok 23 [journeys] › tests\coordinator-hubs.spec.ts:117:5 › a company's page and a supervisor's view page, with Log visit and the coordinator's audited edit (5.9s)
+  ok 24 [camera] › tests\capture.spec.ts:56:7 › the time-in photo › is taken with the button after the head turns, and is saved as the camera saw it, not mirrored (8.0s)
+  ok 25 [camera] › tests\capture.spec.ts:144:7 › a time-in with no connection › runs the camera check with the day's voucher, waits on the phone with its photo, and arrives attested (10.2s)
+  ok 26 [camera] › tests\capture.spec.ts:240:7 › the location check at time-in › a time-in away from the company is recorded with its distance only and waits for the supervisor (12.7s)
+  ok 27 [camera] › tests\capture.spec.ts:312:7 › the time-in without a photo, when the camera check is slow › after 20 seconds without a pass, the student continues without a photo and the reason is kept (25.5s)
+
+  27 passed (3.3m)
+## chunk 2
+api up
+site up
+== pass 1
+
+Running 27 tests using 1 worker
+
+  ok  1 [journeys] › tests\departments.spec.ts:28:5 › a coordinator adds and renames a department on the company's record (4.3s)
+  ok  2 [journeys] › tests\deployment-department.spec.ts:83:5 › clearing a trainee records their department, and they are deployed (4.2s)
+  ok  3 [journeys] › tests\deployment-department.spec.ts:122:5 › the student form offers the company's departments (3.8s)
+  ok  4 [journeys] › tests\deployment-department.spec.ts:135:5 › bulk clearing names who it skipped and why (4.2s)
+◇ injected env (0) from .env
+  ok  5 [journeys] › tests\director-portal.spec.ts:71:7 › at 1280 px: every page opens, fits the screen and is axe clean (13.0s)
+  ok  6 [journeys] › tests\director-portal.spec.ts:71:7 › at 390 px: every page opens, fits the screen and is axe clean (11.3s)
+  ok  7 [journeys] › tests\director-portal.spec.ts:97:5 › the college marks scope the overview, and the choice is in the address (2.5s)
+  ok  8 [journeys] › tests\director-portal.spec.ts:114:5 › a coordinator's colleges are chosen with the value now and after shown before saving (3.7s)
+  ok  9 [journeys] › tests\director-portal.spec.ts:137:5 › Approvals: an agency's change and a section's release say the value now and after; each part is axe clean (6.2s)
+  ok 10 [journeys] › tests\director-portal.spec.ts:182:5 › a new coordinator's ID is given by the system: the year, the campus chosen and its next number (3.4s)
+◇ injected env (0) from .env
+  ok 11 [journeys] › tests\director-portal.spec.ts:203:5 › a new Director's first sign-in opens Set your own password, and the new one leads to the portal (3.3s)
+◇ injected env (0) from .env
+  ok 12 [journeys] › tests\director-shared-records.spec.ts:77:5 › the Director opens Requirements from the menu, adds one for every program, renames it and retires it (7.7s)
+◇ injected env (0) from .env
+  ok 13 [journeys] › tests\director-shared-records.spec.ts:112:5 › the Director opens the FM-13 form from the menu and its editor (3.0s)
+  ok 14 [journeys] › tests\final-grade.spec.ts:19:5 › the coordinator gives the instructor's scores from the grade sheet, and the record shows the breakdown (4.9s)
+  ok 15 [journeys] › tests\final-grade.spec.ts:52:5 › on a phone the grade sheet stays inside the page and is axe clean (3.0s)
+  ok 16 [journeys] › tests\final-grade.spec.ts:63:5 › the student sees no final grade until it is released (3.4s)
+  ok 17 [journeys] › tests\first-page.spec.ts:24:7 › student: after Sign in the first page opens at once in its own shape and does not jump when the data arrives (3.3s)
+  ok 18 [journeys] › tests\first-page.spec.ts:24:7 › supervisor: after Sign in the first page opens at once in its own shape and does not jump when the data arrives (3.2s)
+  ok 19 [journeys] › tests\first-page.spec.ts:24:7 › coordinator: after Sign in the first page opens at once in its own shape and does not jump when the data arrives (3.1s)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  ok 20 [journeys] › tests\forms.spec.ts:97:5 › trainee prints FM-17 from the library with the published revision in the header (3.9s)
+  -  21 [journeys] › tests\forms.spec.ts:112:5 › trainee saves FM-17 as an exact PDF made on the server from the published file (Task 8)
+  ok 22 [journeys] › tests\forms.spec.ts:135:5 › offline trainee with the copy kept on the phone still produces the docx (3.7s)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+  ok 23 [journeys] › tests\forms.spec.ts:160:5 › a feedback form started on v1 still prints v1 online after v2 is in force (7.1s)
+  ok 24 [journeys] › tests\hard-copies.spec.ts:58:5 › the coordinator records a hard copy and prints the transmittal letter (4.3s)
+  ok 25 [journeys] › tests\hte.spec.ts:38:5 › a private company is approved only after a passed screening, recorded on its page, and its MOA is kept there (4.6s)
+  ok 26 [journeys] › tests\hte.spec.ts:81:5 › a trainee suggests an agency, and the coordinator declines it with a note (4.6s)
+  ok 27 [journeys] › tests\hte.spec.ts:104:5 › on a phone the company page fits the screen and is axe clean (3.0s)
+
+  1 skipped
+  26 passed (2.2m)
+## chunk 3
+api up
+site up
+== pass 1
+
+Running 76 tests using 1 worker
+
+  ok  1 [journeys] › tests\instructor.spec.ts:19:5 › an instructor signs in and sees their sections (3.9s)
+  ok  2 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a student signs in and lands on their portal (2.6s)
+  ok  3 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a supervisor signs in and lands on their portal (1.9s)
+  ok  4 [journeys] › tests\journeys.spec.ts:11:9 › signing in and out › a coordinator signs in and lands on their portal (2.2s)
+  ok  5 [journeys] › tests\journeys.spec.ts:19:7 › signing in and out › a wrong password is refused, and says so (1.7s)
+  ok  6 [journeys] › tests\journeys.spec.ts:28:7 › signing in and out › a signed-out visitor cannot open a portal page (686ms)
+  -   7 [journeys] › tests\journeys.spec.ts:36:7 › time-in › a student is asked to agree to the privacy notice, then the camera check starts
+  -   8 [journeys] › tests\journeys.spec.ts:77:7 › the Scan button › on a phone it is in the header of every page, says the next step, and opens the time-in dialog at once
+  ok  9 [journeys] › tests\journeys.spec.ts:121:7 › weekly report › a student writes it, the supervisor returns it, the student sends it again, and it is reviewed (9.8s)
+  ok 10 [journeys] › tests\journeys.spec.ts:180:7 › holidays › a holiday the coordinator adds shows on the student's schedule and time record (9.2s)
+  ok 11 [journeys] › tests\journeys.spec.ts:214:7 › completion › the checklist lists six things, and asking for a review waits until they are done (3.4s)
+  ok 12 [journeys] › tests\journeys.spec.ts:236:7 › the student's menu › on a phone: the dock of four and More, the header with Scan, Help and the bell, and Support in More (4.3s)
+  ok 13 [journeys] › tests\journeys.spec.ts:263:7 › the student's menu › the addresses of the pages that moved still open (5.6s)
+  ok 14 [journeys] › tests\journeys.spec.ts:294:7 › the supervisor's menu, and one word for a concern › Concerns is under Talk, the coordinator's contact is on Profile, and announcements are under the bell (3.5s)
+  ok 15 [journeys] › tests\journeys.spec.ts:327:7 › the supervisor's menu, and one word for a concern › the coordinator's page says Concerns, as the Resolution Center's first tab (2.9s)
+  ok 16 [journeys] › tests\journeys.spec.ts:343:7 › the coordinator's console › Home is the cohort, what needs the coordinator, and plain figures with no targets (3.9s)
+  ok 17 [journeys] › tests\journeys.spec.ts:366:7 › the coordinator's console › audit filters live in the address, and an export downloads and is itself logged (4.6s)
+  ok 18 [journeys] › tests\journeys.spec.ts:403:7 › the coordinator's console › a student's schedule is edited on their record, and Requirements points there (4.7s)
+  ok 19 [journeys] › tests\journeys.spec.ts:424:7 › programs, blocks and the filter bar › a block is made, a student is placed in it from their form, and the lists filter by it (7.3s)
+  ok 20 [journeys] › tests\journeys.spec.ts:492:7 › programs, blocks and the filter bar › a program's required hours show on Programs and fill a new student's hours until the coordinator types their own (5.3s)
+  ok 21 [journeys] › tests\journeys.spec.ts:526:7 › programs, blocks and the filter bar › a supervisor with interns of one program and block is not asked to choose between them (3.7s)
+  ok 22 [journeys] › tests\journeys.spec.ts:557:7 › what a student reads about their days › the schedule has a month to tap through and a progress tab, and the time record prints AM and PM columns (4.3s)
+  ok 23 [journeys] › tests\journeys.spec.ts:609:7 › what a student reads about their days › the weekly report asks for four things and shows the week's daily accomplishments (3.2s)
+  ok 24 [journeys] › tests\journeys.spec.ts:637:7 › the supervisor's day › an intern's page has every section, and the old Evaluations address leads to its Evaluate tab (5.9s)
+  ok 25 [journeys] › tests\journeys.spec.ts:679:7 › the supervisor's day › a team task goes to two interns, both see it, one submits, and the supervisor sees 1 of 2 (18.7s)
+  ok 26 [journeys] › tests\journeys.spec.ts:775:7 › the supervisor's day › a task with a later release day reads Scheduled for the supervisor and is not on the intern's list (9.1s)
+  ok 27 [journeys] › tests\journeys.spec.ts:813:7 › the supervisor's day › a supervisor and a coordinator write notes about a student that the student cannot open (11.7s)
+  ok 28 [journeys] › tests\journeys.spec.ts:852:7 › the programme, for the coordinator › Analytics has a student performance table with its rules, any date range, and a chart that zooms (5.7s)
+  ok 29 [journeys] › tests\journeys.spec.ts:913:7 › the programme, for the coordinator › the key figures are plain counts with their definition behind an i: no targets anywhere (3.6s)
+  ok 30 [journeys] › tests\journeys.spec.ts:922:7 › the programme, for the coordinator › a set of filters is saved as a view, chosen again, and removed (5.2s)
+  ok 31 [journeys] › tests\journeys.spec.ts:959:7 › the programme, for the coordinator › a block's schedule is previewed before it is set, and Requirements no longer edits schedules (6.1s)
+  ok 32 [journeys] › tests\journeys.spec.ts:1004:7 › the programme, for the coordinator › a requirement is given a due date and the coordinator as reviewer, and the student sees the date (10.9s)
+  ok 33 [journeys] › tests\journeys.spec.ts:1077:7 › attendance steps recorded offline and not sent yet › a session that ends by itself keeps them, and they are sent at the next sign-in (7.2s)
+  ok 34 [journeys] › tests\journeys.spec.ts:1096:7 › attendance steps recorded offline and not sent yet › signing out says how many would be erased, and erases them only then (4.3s)
+  -  35 [journeys] › tests\journeys.spec.ts:1128:7 › time-in with no connection › a student times in without a photo, it is sent when the connection is back, and the supervisor sees what it lacks
+  ok 36 [journeys] › tests\journeys.spec.ts:1193:7 › pictures on an entry › a student attaches a picture to a weekly report: it is made smaller, loses what the camera wrote into it, and the supervisor can open it (9.7s)
+  -  37 [journeys] › tests\journeys.spec.ts:1314:7 › pictures on a time-out note and on a concern › a student adds a picture when timing out, and the supervisor sees it on the log
+  ok 38 [journeys] › tests\journeys.spec.ts:1356:7 › pictures on a time-out note and on a concern › a student adds a picture to a concern: the coordinator sees it, the student's supervisor does not (9.3s)
+  ok 39 [journeys] › tests\journeys.spec.ts:1391:7 › sounds and vibration › sounds start off and vibration on; the choice is kept on the device; each cue can be heard (5.3s)
+  ok 40 [journeys] › tests\journeys.spec.ts:1421:7 › camera details stay on the phone › a photo chosen as a document leaves the phone redrawn, without its place or camera details (3.5s)
+  ok 41 [journeys] › tests\landing.spec.ts:19:7 › the landing page › is the built page, without the app, and its doors lead to each role's sign-in (1.5s)
+  ok 42 [journeys] › tests\landing.spec.ts:57:7 › the landing page › the hero turns the roles and switches the device; How it works starts each role at step 1 (1.6s)
+  ok 43 [journeys] › tests\landing.spec.ts:82:7 › the landing page › the wheel inside the checks box walks the items; outside it, the page scrolls on (2.6s)
+  ok 44 [journeys] › tests\landing.spec.ts:107:7 › the landing page › on a phone, the menu is a sheet that opens, takes focus and closes (1.3s)
+  ok 45 [journeys] › tests\landing.spec.ts:118:7 › the landing page › the top bar stays at the top, and Back to top shows only past the first section (2.0s)
+  ok 46 [journeys] › tests\landing.spec.ts:132:7 › the landing page › each section of the landing page fits one screen at 100% zoom (702ms)
+  ok 47 [journeys] › tests\landing.spec.ts:143:7 › the landing page › a role's page installs that role's app: the device is detected, and the QR code drawn on a computer (765ms)
+  ok 48 [journeys] › tests\landing.spec.ts:161:9 › the landing page › /for-trainees is a built page, without the app, and signs in at its own door (468ms)
+  ok 49 [journeys] › tests\landing.spec.ts:161:9 › the landing page › /for-coordinators is a built page, without the app, and signs in at its own door (502ms)
+  ok 50 [journeys] › tests\landing.spec.ts:171:7 › the landing page › once the service worker is in, "/" opens the landing page with no connection, and a door the app (2.5s)
+  ok 51 [journeys] › tests\landing.spec.ts:188:7 › the landing page › the Help centre leads back to the landing page, not to a portal (971ms)
+  ok 52 [journeys] › tests\landing.spec.ts:196:7 › the landing page › /login goes to the doors (570ms)
+  ok 53 [journeys] › tests\landing.spec.ts:204:9 › the doors › the student door sets its palette, links its app and shows the seal (527ms)
+  ok 54 [journeys] › tests\landing.spec.ts:216:9 › the doors › the student door fits one screen and leads nowhere else (774ms)
+  ok 55 [journeys] › tests\landing.spec.ts:204:9 › the doors › the supervisor door sets its palette, links its app and shows the seal (551ms)
+  ok 56 [journeys] › tests\landing.spec.ts:216:9 › the doors › the supervisor door fits one screen and leads nowhere else (766ms)
+  ok 57 [journeys] › tests\landing.spec.ts:204:9 › the doors › the coordinator door sets its palette, links its app and shows the seal (525ms)
+  ok 58 [journeys] › tests\landing.spec.ts:216:9 › the doors › the coordinator door fits one screen and leads nowhere else (781ms)
+  ok 59 [journeys] › tests\landing.spec.ts:229:7 › the doors › a wrong password at another role's door says only that door's message (1.5s)
+  ok 60 [journeys] › tests\landing.spec.ts:241:7 › the doors › someone signed in who opens another role's door is taken to their own portal (2.4s)
+  ok 61 [journeys] › tests\landing.spec.ts:247:7 › the doors › with Keep me signed in off, the next browser session starts signed out (3.1s)
+  ok 62 [journeys] › tests\landing.spec.ts:264:7 › the doors › the password pages are themed as the door they came from (1.6s)
+  ok 63 [journeys] › tests\landing.spec.ts:300:7 › the installed app's first open › shows four slides once, swipes and skips, and asks for nothing by itself (4.6s)
+  ok 64 [journeys] › tests\landing.spec.ts:319:7 › the installed app's first open › does not show in a browser tab (2.5s)
+  ok 65 [journeys] › tests\messages.spec.ts:37:5 › messages: from Profile to the supervisor, a reply from the notification, and the coordinator's entry points (21.4s)
+  ok 66 [journeys] › tests\monitoring-plan.spec.ts:32:5 › the coordinator plans a call, exports the plan, and marks it done (5.0s)
+  ok 67 [journeys] › tests\narrative.spec.ts:17:5 › a part of the narrative report saves as it is written, a starting draft can be used, and it downloads as Word (6.5s)
+  ok 68 [journeys] › tests\offline-first.spec.ts:57:5 › waiting steps: held while the server does not answer, shown with age, expiry and the last error; Discard asks first, Retry sends (3.8s)
+  ok 69 [journeys] › tests\offline-first.spec.ts:103:5 › the queue goes by the health check, not the phone's online flag: it is sent once the server answers (5.9s)
+  ok 70 [journeys] › tests\offline-first.spec.ts:117:5 › a decision on a record someone else changed meanwhile is refused, says how it is now, and the page reloads (8.9s)
+  ok 71 [journeys] › tests\offline-first.spec.ts:166:5 › the Help page: what works with no connection, for each role, signed in or not (1.2s)
+  ok 72 [journeys] › tests\offline-first.spec.ts:200:5 › signing out keeps what waits to be sent for this account, unless the phone is marked as shared (6.0s)
+  ok 73 [journeys] › tests\overtime.spec.ts:34:5 › a trainee asks for overtime, offline is told it needs a connection, and the supervisor approves it in Review (11.8s)
+  ok 74 [journeys] › tests\pictures.spec.ts:78:5 › a picture chosen for a time-out with no connection waits with it, is sent after it with its preview, and shows on the record and the calendar (17.1s)
+  ok 75 [journeys] › tests\pictures.spec.ts:142:5 › a HEIC photo is refused with what to change on the phone, and nothing is sent (5.5s)
+  ok 76 [journeys] › tests\pictures.spec.ts:153:5 › the coordinator's ZIP: Include pictures asks for the pictures too (5.4s)
+
+  4 skipped
+  72 passed (5.9m)
+## chunk 4
+api up
+site up
+== pass 1
+
+Running 21 tests using 1 worker
+
+  ok  1 [journeys] › tests\precache.spec.ts:15:5 › signing in as a student puts the face-tracking files in the phone's caches (3.1s)
+  ok  2 [journeys] › tests\precache.spec.ts:36:5 › the Profile says when this phone is ready to time in with a photo and no signal (3.5s)
+  ok  3 [journeys] › tests\precache.spec.ts:58:5 › the first-open slides end with Prepare for offline: a progress bar, then ready (4.0s)
+  ok  4 [journeys] › tests\rejections.spec.ts:20:5 › a rejected time-in photo: the supervisor's choice, the student's banner, an appeal, and the coordinator overturning it (18.3s)
+  ok  5 [journeys] › tests\reports.spec.ts:32:5 › a day's report saves as it is typed, and an event takes photos, kept on the phone when offline (8.7s)
+  ok  6 [journeys] › tests\requirements-pack.spec.ts:15:5 › the coordinator's requirements list the pack: restricted, needed before deployment, by category (2.9s)
+  ok  7 [journeys] › tests\requirements-pack.spec.ts:26:5 › a student gives the optional sex on Account and the SSS and Pag-IBIG numbers on Contact (5.7s)
+  ok  8 [journeys] › tests\resolution-icon.spec.ts:37:7 › the Resolution Center › on a phone the header has no Resolution Center; it is a tab of Support, which is in More (3.2s)
+  ok  9 [journeys] › tests\resolution-icon.spec.ts:51:7 › the Resolution Center › on a computer it is a tab of Support; the side menu marks Support when it is open (2.9s)
+  ok 10 [journeys] › tests\resolution-icon.spec.ts:63:7 › the Resolution Center › counts a concern with a new coordinator reply until the student opens it (7.8s)
+  ok 11 [journeys] › tests\role-homes.spec.ts:97:5 › each role lands on its home: the trainee sees their placement (2.8s)
+  ok 12 [journeys] › tests\role-homes.spec.ts:106:5 › each role lands on its home: the supervisor sees where their interns are placed, then their profile (2.2s)
+  ok 13 [journeys] › tests\role-homes.spec.ts:134:5 › each role lands on its home: the coordinator is asked for departments and supervisor checks (2.6s)
+  ok 14 [journeys] › tests\role-homes.spec.ts:142:5 › each role lands on its home: the instructor sees their sections (3.0s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 15 [journeys] › tests\role-homes.spec.ts:174:5 › each role lands on its home: the Director reviews the access coordinators gave (3.5s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 16 [journeys] › tests\role-homes.spec.ts:189:5 › each role lands on its home: the administrator opens on the accounts (3.6s)
+  ok 17 [journeys] › tests\schedule-pattern.spec.ts:17:5 › a two-week pattern from the record's Schedule tab, read by the student, the supervisor and the projection (21.2s)
+  ok 18 [journeys] › tests\semesters.spec.ts:53:5 › the program's OJT runs first semester, then second (2.8s)
+  ok 19 [journeys] › tests\semesters.spec.ts:63:5 › a first-semester term is added, and its continuing student is carried over (5.0s)
+  ok 20 [journeys] › tests\shell.spec.ts:42:7 › on a touch screen › tapping the bell leaves no tooltip behind (2.7s)
+  ok 21 [journeys] › tests\shell.spec.ts:50:5 › a photo-rejected notification opens Attendance with Retake photo spotlighted; an info one opens a dialog (5.1s)
+
+  21 passed (2.0m)
+## chunk 5
+api up
+site up
+== pass 1
+
+Running 15 tests using 1 worker
+
+  ok  1 [journeys] › tests\sidebar-scroll.spec.ts:20:5 › the coordinator's menu: the shared side menu, fades only when there is more, header and footer fixed (3.4s)
+  ok  2 [journeys] › tests\sidebar-scroll.spec.ts:49:5 › the same pane in the trainee's and the supervisor's side menus (7.3s)
+  ok  3 [journeys] › tests\sidebar-scroll.spec.ts:58:5 › a dialog whose body scrolls can be reached with the keyboard, one that fits is no extra stop (7.5s)
+  ok  4 [journeys] › tests\sidebar-scroll.spec.ts:86:7 › sideways rows › the first-open slides are the same kind of row (Iteration 23) (2.8s)
+  ok  5 [journeys] › tests\student-folder.spec.ts:48:5 › on a computer: the side menu lists only the folders, marks the page's folder, and every student address opens (16.7s)
+  ok  6 [journeys] › tests\student-folder.spec.ts:119:5 › on a computer: the menu is a rail that opens over the page on hover, and the profile stays a badge with a tooltip (3.8s)
+  ok  7 [journeys] › tests\student-folder.spec.ts:163:5 › on a phone: a dock of Today, Attendance, Tasks and Reports, Support under More, and Scan for the day's next step (6.4s)
+  ok  8 [journeys] › tests\supervisor-portal.spec.ts:21:5 › supervisor portal: a panel per intern, the attendance view bar, and notifications that open the record (13.8s)
+  ok  9 [journeys] › tests\supervisor-profile.spec.ts:33:5 › a coordinator sees what is missing, records the checks, verifies and suspends (4.0s)
+  ok 10 [journeys] › tests\supervisor-profile.spec.ts:63:5 › the supervisor's own profile has work details and a signature card (3.2s)
+Private file storage is using local disk. Configure the four R2_* settings (or AZURE_STORAGE_CONNECTION_STRING) for durable storage.
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 11 [journeys] › tests\templates.spec.ts:98:5 › admin uploads FM-19 v1.1, sees the diff and preview, submits (5.2s)
+◇ injected env (0) from .env
+  ok 12 [journeys] › tests\templates.spec.ts:147:5 › director approves with typed text and it publishes (5.1s)
+  ok 13 [journeys] › tests\templates.spec.ts:194:5 › coordinator acknowledges (3.1s)
+◇ injected env (0) from .env
+◇ injected env (0) from .env
+  ok 14 [journeys] › tests\templates.spec.ts:212:5 › admin restores an archived version from backup (4.7s)
+  ok 15 [journeys] › tests\today.spec.ts:22:5 › attention items hide for the session, asking first once, with Clear all after (9.3s)
+
+  15 passed (1.7m)
