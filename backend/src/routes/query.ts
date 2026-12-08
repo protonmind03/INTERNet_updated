@@ -2,8 +2,10 @@ import type express from "express";
 import type { Pool } from "pg";
 import { currentScope, type Scope } from "../auth/scope";
 import { buildQuery, buildWhere } from "../filters/build";
+import { getExportJob, runFilterExport, type ExportFormat } from "../filters/export";
 import { BadFilter, parseFilter } from "../filters/parse";
 import { getRegistry, type FilterRegistry } from "../filters/registries";
+import { readPrivateFile } from "../services/privateFileStore";
 
 /*
 |--------------------------------------------------------------------------
@@ -61,9 +63,8 @@ export function registerQueryRoutes(
   }
 ): void {
   const { pool, requireRole } = deps;
-  const allow = requireRole(["coordinator", "director", "admin", "supervisor", "student"]);
 
-  app.get("/api/q/:registry", allow, async (req, res, next) => {
+  app.get("/api/q/:registry", requireRole(["coordinator", "director", "admin", "supervisor", "student"]), async (req, res, next) => {
     const auth = (req as AuthedReq).auth!;
     const registry = getRegistry(String(req.params.registry || ""));
     if (!registry) return res.status(404).json({ message: "Unknown query registry." });
@@ -113,7 +114,7 @@ export function registerQueryRoutes(
     }
   });
 
-  app.get("/api/q/:registry/count", allow, async (req, res, next) => {
+  app.get("/api/q/:registry/count", requireRole(["coordinator", "director", "admin", "supervisor", "student"]), async (req, res, next) => {
     const auth = (req as AuthedReq).auth!;
     const registry = getRegistry(String(req.params.registry || ""));
     if (!registry) return res.status(404).json({ message: "Unknown query registry." });
@@ -136,7 +137,7 @@ export function registerQueryRoutes(
     }
   });
 
-  app.get("/api/q/:registry/options", allow, async (req, res, next) => {
+  app.get("/api/q/:registry/options", requireRole(["coordinator", "director", "admin", "supervisor", "student"]), async (req, res, next) => {
     const auth = (req as AuthedReq).auth!;
     const registry = getRegistry(String(req.params.registry || ""));
     if (!registry) return res.status(404).json({ message: "Unknown query registry." });
@@ -171,6 +172,74 @@ export function registerQueryRoutes(
       if (error instanceof BadFilter) {
         return res.status(400).json({ message: error.message });
       }
+      return next(error);
+    }
+  });
+
+  // Plan C Task 4: unified CSV/XLSX export running the exact screen query without paging.
+  app.post("/api/q/:registry/export", requireRole(["coordinator", "director", "admin", "supervisor", "student"]), async (req, res, next) => {
+    const auth = (req as AuthedReq).auth!;
+    const registry = getRegistry(String(req.params.registry || ""));
+    if (!registry) return res.status(404).json({ message: "Unknown query registry." });
+    if (!canReadRegistry(auth.role, registry)) {
+      return res.status(403).json({ message: "Access denied." });
+    }
+
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const format = (typeof body.format === "string" ? body.format.toLowerCase() : "csv") as ExportFormat;
+      if (format !== "csv" && format !== "xlsx") {
+        return res.status(400).json({ message: "Export format must be 'csv' or 'xlsx'." });
+      }
+      const fRaw = typeof body.f === "string" || (body.f && typeof body.f === "object") ? (body.f as string) : undefined;
+      const spec = parseFilter(registry, fRaw);
+      const sort = typeof body.sort === "string" ? body.sort : undefined;
+      const columns = Array.isArray(body.columns) ? body.columns.filter((c): c is string => typeof c === "string") : undefined;
+      const scope = effectiveScope(auth.role, currentScope(), registry);
+
+      const job = await runFilterExport(pool, {
+        registry,
+        spec,
+        scope,
+        format,
+        columns,
+        sort,
+        actor: { role: auth.role, id: String(auth.id) },
+      });
+
+      if (job.state === "failed") {
+        return res.status(500).json({ message: job.error || "Export failed." });
+      }
+      return res.status(201).json({
+        jobId: job.id,
+        state: job.state,
+        rowCount: job.rowCount,
+        filterDescription: job.filterDescription,
+        downloadUrl: `/api/q/exports/${job.id}/download`,
+      });
+    } catch (error) {
+      if (error instanceof BadFilter) {
+        return res.status(400).json({ message: error.message });
+      }
+      return next(error);
+    }
+  });
+
+  app.get("/api/q/exports/:id/download", requireRole(["coordinator", "director", "admin", "supervisor", "student"]), async (req, res, next) => {
+    const auth = (req as AuthedReq).auth!;
+    const job = getExportJob(String(req.params.id || ""));
+    if (!job || job.state !== "completed" || !job.storedFileName) {
+      return res.status(404).json({ message: "Export not found or expired." });
+    }
+    if (job.actorRole !== auth.role || job.actorId !== String(auth.id)) {
+      return res.status(404).json({ message: "Export not found or expired." });
+    }
+    try {
+      const file = await readPrivateFile(job.storedFileName);
+      res.setHeader("Content-Type", job.contentType || "application/octet-stream");
+      res.setHeader("Content-Disposition", `attachment; filename="${job.downloadName || "export"}"`);
+      return res.status(200).send(file.buffer);
+    } catch (error) {
       return next(error);
     }
   });

@@ -42,9 +42,8 @@ export function registerImportRoutes(
   }
 ): void {
   const { pool, requireRole } = deps;
-  const allow = requireRole(["coordinator", "director", "admin"]);
 
-  app.get("/api/imports", allow, async (req, res) => {
+  app.get("/api/imports", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     try {
       const auth = (req as AuthedReq).auth!;
       const rows =
@@ -72,7 +71,7 @@ export function registerImportRoutes(
     }
   });
 
-  app.get("/api/imports/:id", allow, async (req, res) => {
+  app.get("/api/imports/:id", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     const id = String(req.params.id || "");
     if (!UUID_RE.test(id)) return res.status(404).json({ message: "Import batch not found." });
     try {
@@ -106,7 +105,7 @@ export function registerImportRoutes(
     }
   });
 
-  app.post("/api/imports", allow, (req, res, next) => {
+  app.post("/api/imports", requireRole(["coordinator", "director", "admin"]), (req, res, next) => {
     upload.single("file")(req, res, async (uploadErr?: unknown) => {
       if (uploadErr) {
         const code = (uploadErr as { code?: string }).code;
@@ -147,7 +146,7 @@ export function registerImportRoutes(
     });
   });
 
-  app.post("/api/imports/:id/commit", allow, async (req, res) => {
+  app.post("/api/imports/:id/commit", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     const id = String(req.params.id || "");
     if (!UUID_RE.test(id)) return res.status(404).json({ message: "Import batch not found." });
     try {
@@ -187,7 +186,7 @@ export function registerImportRoutes(
     }
   });
 
-  app.post("/api/imports/:id/undo", allow, async (req, res) => {
+  app.post("/api/imports/:id/undo", requireRole(["coordinator", "director", "admin"]), async (req, res) => {
     const id = String(req.params.id || "");
     if (!UUID_RE.test(id)) return res.status(404).json({ message: "Import batch not found." });
     try {

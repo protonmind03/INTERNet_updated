@@ -1767,11 +1767,16 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/auth/password-reset/confirm",
   "GET /api/push/vapid-public-key",
   "POST /api/client-errors",
+  // Plan D: MFA challenge completion, anonymous problem reports, anonymous beta feedback, and public release notes.
+  "POST /api/auth/mfa",
+  "POST /api/problem-reports",
+  "POST /api/feedback",
+  "GET /api/whats-new",
 ]);
 
 function readRoutes() {
   const routes = [];
-  for (const file of ["server.ts", "routes/extensions.ts", "routes/console.ts", "routes/academics.ts", "routes/supervisorDesk.ts", "routes/offlineTimeIn.ts", "routes/attachments.ts", "routes/programme.ts", "routes/deliverables.ts", "routes/requirements.ts", "routes/evaluationForm.ts", "routes/appeals.ts", "routes/messages.ts", "routes/accountDetails.ts", "routes/projections.ts", "routes/institution.ts", "routes/timeRecord.ts", "routes/passkeys.ts", "routes/traineeRecord.ts", "routes/clearance.ts", "routes/director.ts", "routes/admin.ts", "routes/finalGrades.ts", "routes/htes.ts", "routes/overtime.ts", "routes/geofence.ts", "routes/companyChoices.ts", "routes/monitoringPlan.ts", "routes/hardCopies.ts", "routes/completionDecision.ts", "routes/semesters.ts", "routes/roles.ts", "routes/instructor.ts", "routes/instructorAccounts.ts", "routes/departments.ts", "routes/supervisorProfile.ts", "routes/templates.ts"]) {
+  for (const file of ["server.ts", "routes/extensions.ts", "routes/console.ts", "routes/academics.ts", "routes/supervisorDesk.ts", "routes/offlineTimeIn.ts", "routes/attachments.ts", "routes/programme.ts", "routes/deliverables.ts", "routes/requirements.ts", "routes/evaluationForm.ts", "routes/appeals.ts", "routes/messages.ts", "routes/accountDetails.ts", "routes/projections.ts", "routes/institution.ts", "routes/timeRecord.ts", "routes/passkeys.ts", "routes/traineeRecord.ts", "routes/clearance.ts", "routes/director.ts", "routes/admin.ts", "routes/finalGrades.ts", "routes/htes.ts", "routes/overtime.ts", "routes/geofence.ts", "routes/companyChoices.ts", "routes/monitoringPlan.ts", "routes/hardCopies.ts", "routes/completionDecision.ts", "routes/semesters.ts", "routes/roles.ts", "routes/instructor.ts", "routes/instructorAccounts.ts", "routes/departments.ts", "routes/supervisorProfile.ts", "routes/templates.ts", "routes/imports.ts", "routes/opsCenter.ts", "routes/query.ts"]) {
     const text = fs.readFileSync(
       nodePath.join(__dirname, "..", "src", file),
       "utf8"

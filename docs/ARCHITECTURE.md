@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-441 routes in 40 files; 78 services in use.
+443 routes in 40 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -52,7 +52,7 @@ flowchart LR
     routes_passkeys["routes/passkeys.ts<br/>5 routes: /api/passkeys"]
     routes_programme["routes/programme.ts<br/>9 routes: /api/coordinator"]
     routes_projections["routes/projections.ts<br/>1 routes: /api/students"]
-    routes_query["routes/query.ts<br/>3 routes: /api/q"]
+    routes_query["routes/query.ts<br/>5 routes: /api/q"]
     routes_requirements["routes/requirements.ts<br/>3 routes: /api/coordinator, /api/ojt-requirements"]
     routes_roles["routes/roles.ts<br/>2 routes: /api/me"]
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
@@ -289,6 +289,7 @@ flowchart LR
   routes_programme --> services_termSetup
   routes_projections --> services_ids
   routes_projections --> services_projection
+  routes_query --> services_privateFileStore
   routes_requirements --> services_deliverables
   routes_requirements --> services_requirementScope
   routes_roles --> services_logger
@@ -576,7 +577,7 @@ flowchart LR
 | `routes/passkeys.ts` | 5 | `/api/passkeys` |
 | `routes/programme.ts` | 9 | `/api/coordinator` |
 | `routes/projections.ts` | 1 | `/api/students` |
-| `routes/query.ts` | 3 | `/api/q` |
+| `routes/query.ts` | 5 | `/api/q` |
 | `routes/requirements.ts` | 3 | `/api/coordinator`, `/api/ojt-requirements` |
 | `routes/roles.ts` | 2 | `/api/me` |
 | `routes/semesters.ts` | 4 | `/api/coordinator` |
@@ -660,7 +661,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `photoRedo.ts` | `routes/appeals.ts`, `server.ts`, `services/deadlineReminders.ts` |
 | `placementService.ts` | `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/completionDecision.ts`, `routes/extensions.ts`, `server.ts` |
 | `privacy.ts` | `routes/extensions.ts`, `routes/offlineTimeIn.ts`, `routes/supervisorProfile.ts`, `server.ts`, `services/photoPurge.ts`, `services/profileCompleteness.ts`, `services/systemStatus.ts` |
-| `privateFileStore.ts` | `routes/admin.ts`, `routes/attachments.ts`, `routes/console.ts`, `routes/programme.ts`, `server.ts`, `services/backups.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
+| `privateFileStore.ts` | `routes/admin.ts`, `routes/attachments.ts`, `routes/console.ts`, `routes/programme.ts`, `routes/query.ts`, `server.ts`, `services/backups.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
 | `problems.ts` | `routes/console.ts`, `server.ts`, `services/systemStatus.ts` |
 | `profileCompleteness.ts` | `routes/extensions.ts`, `routes/supervisorProfile.ts`, `server.ts` |
 | `projection.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/projections.ts`, `server.ts`, `services/coordinatorHome.ts`, `services/deadlineReminders.ts` |

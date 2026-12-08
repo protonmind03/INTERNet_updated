@@ -15,7 +15,8 @@ const { concurrency, consumeLimit, inFlightCount } = require("../src/ops/limits.
 const { totpCode } = require("../src/ops/mfa.ts");
 
 const backendDir = path.join(__dirname, "..");
-const apiBaseUrl = process.env.API_BASE_URL || "http://127.0.0.1:5055";
+let apiBaseUrl = process.env.API_BASE_URL || "http://127.0.0.1:5055";
+let ownApi = null;
 const OWN_DB = `internet_ojt_d1_${process.pid}`;
 const adminUrl = new URL(process.env.DATABASE_PUBLIC_URL);
 adminUrl.pathname = "/postgres";
@@ -59,7 +60,11 @@ before(async () => {
   });
   assert.equal(migrate.status, 0, migrate.stderr);
   pool = new Pool({ connectionString: ownUrl.toString(), max: 10 });
-  sharedPool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL, max: 4 });
+  // Run ops.test.cjs against its own isolated API on OWN_DB so creating an admin account
+  // or toggling feature flags never interferes with api.test.cjs running in parallel in CI.
+  ownApi = await spawnApi({});
+  apiBaseUrl = ownApi.base;
+  sharedPool = pool;
 
   // Throwaway admin + coordinator on the shared API database for route-level checks.
   const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
@@ -99,11 +104,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (sharedPool) {
-    await sharedPool.query(`DELETE FROM system_admins WHERE admin_id = $1`, [THROWAWAY_ADMIN]).catch(() => undefined);
-    await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [THROWAWAY_COORD]).catch(() => undefined);
-    await sharedPool.end();
-  }
+  if (ownApi) await ownApi.stop().catch(() => undefined);
   if (pool) await pool.end();
   await new Promise((resolve) => setTimeout(resolve, 300));
   await onAdmin(`DROP DATABASE IF EXISTS "${OWN_DB}" WITH (FORCE)`);
@@ -172,17 +173,17 @@ test("a tampered row (via superuser disabling trigger in test) breaks verificati
   }
   const targetId = rows[1];
 
-  // Superuser bypass in throwaway DB only: tamper details on targetId, then re-enable trigger.
+  // Superuser bypass in throwaway DB only: tamper details on targetId, verify it breaks, then restore.
   await pool.query(`ALTER TABLE audit_log DISABLE TRIGGER audit_log_no_change`);
   try {
     await pool.query(`UPDATE audit_log SET details = '{"step":999}'::jsonb WHERE id = $1`, [targetId]);
+    const verified = await verifyAuditChain(pool);
+    assert.equal(verified.ok, false);
+    assert.equal(verified.brokenAt, targetId);
+    await pool.query(`UPDATE audit_log SET details = '{"step":1}'::jsonb WHERE id = $1`, [targetId]);
   } finally {
     await pool.query(`ALTER TABLE audit_log ENABLE TRIGGER audit_log_no_change`);
   }
-
-  const verified = await verifyAuditChain(pool);
-  assert.equal(verified.ok, false);
-  assert.equal(verified.brokenAt, targetId);
 });
 
 test("GET /api/admin/audit/verify requires admin, validates range, and verifies the live chain", async () => {

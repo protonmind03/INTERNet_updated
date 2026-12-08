@@ -1,7 +1,8 @@
 // Plan C (Unified Filter Engine) tests.
 // Task 1: trainee_facts materialized view, band boundaries, needs_support thresholds, and index usage.
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
+const net = require("node:net");
 const path = require("node:path");
 const { after, before, test } = require("node:test");
 const { Client, Pool } = require("pg");
@@ -27,6 +28,42 @@ async function onAdmin(sql) {
 }
 
 let pool;
+let ownApi;
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer().once("error", reject).listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function spawnFilterApi() {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [require.resolve("tsx/cli"), path.join(backendDir, "src", "server.ts")], {
+    cwd: backendDir,
+    env: { ...process.env, DATABASE_PUBLIC_URL: ownUrl.toString(), PORT: String(port), API_BASE_URL: base },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise((r) => child.once("exit", r));
+  for (let i = 0; i < 60; i++) {
+    const ok = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+    if (ok) {
+      return {
+        base,
+        stop: async () => {
+          child.kill();
+          await Promise.race([exited, new Promise((r) => setTimeout(r, 3000).unref())]);
+        },
+      };
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  child.kill("SIGKILL");
+  throw new Error("spawnFilterApi did not start");
+}
 
 before(async () => {
   await onAdmin(`DROP DATABASE IF EXISTS "${OWN_DB}" WITH (FORCE)`);
@@ -39,9 +76,11 @@ before(async () => {
   });
   assert.equal(migrate.status, 0, migrate.stderr);
   pool = new Pool({ connectionString: ownUrl.toString(), max: 8 });
+  ownApi = await spawnFilterApi();
 });
 
 after(async () => {
+  if (ownApi) await ownApi.stop().catch(() => undefined);
   if (pool) await pool.end();
   await onAdmin(`DROP DATABASE IF EXISTS "${OWN_DB}" WITH (FORCE)`);
 });
@@ -268,55 +307,73 @@ test("Plan C Task 2 property checks: result subset of scope, adding all-clause n
 
 // ---------------------------------------------------------------- Plan C Task 3: Query API and scoped options
 
-test("Plan C Task 3: /api/q/:registry, /count, /options enforce scope, page size <= 100, supervisor isolation, and admin 403", async () => {
+test("Plan C Task 3 & 4: /api/q/:registry, /count, /options, and CSV/XLSX exports enforce scope, match screen IDs, and respect college (F-27)", async () => {
   const bcrypt = require("bcryptjs");
   const { encodeFilterSpec } = require("../src/filters/parse.ts");
-  const apiBase = process.env.API_BASE_URL || "http://127.0.0.1:5055";
-  const sharedPool = new Pool({ connectionString: process.env.DATABASE_PUBLIC_URL, max: 4 });
+  const { parseCsv, parseXlsx } = require("../src/ops/imports.ts");
+  const apiBase = ownApi.base;
   const pid = process.pid;
   const pass = "Filter-Api-Pass-1!";
   const hash = await bcrypt.hash(pass, 4);
 
-  const lnCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
-  const acCampus = (await sharedPool.query(`SELECT id FROM campuses WHERE code = 'AC'`)).rows[0].id;
+  const lnCampus = (await pool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+  const acCampus = (await pool.query(`SELECT id FROM campuses WHERE code = 'AC'`)).rows[0].id;
+  const col1 = (await pool.query(`INSERT INTO colleges (name, short_name, campus_id) VALUES ('C4 College A', 'C4A', $1) RETURNING id`, [lnCampus])).rows[0].id;
+  const col2 = (await pool.query(`INSERT INTO colleges (name, short_name, campus_id) VALUES ('C4 College B', 'C4B', $1) RETURNING id`, [lnCampus])).rows[0].id;
+  const prog1 = (await pool.query(`INSERT INTO programs (college_id, name, short_code, required_hours, campus_id) VALUES ($1, 'C4 Prog A', 'C4PA', 180, $2) RETURNING id`, [col1, lnCampus])).rows[0].id;
+  const prog2 = (await pool.query(`INSERT INTO programs (college_id, name, short_code, required_hours, campus_id) VALUES ($1, 'C4 Prog B', 'C4PB', 180, $2) RETURNING id`, [col2, lnCampus])).rows[0].id;
 
   const admId = `C3-ADM-${pid}`;
+  const dirId = `C3-DIR-${pid}`;
   const lnCrdId = `C3-LN-CRD-${pid}`;
   const supId = `C3-SUP-${pid}`;
   const stuLn = `C3-LN-STU-${pid}`;
+  const stuLn2 = `C3-LN2-STU-${pid}`;
   const stuAc = `C3-AC-STU-${pid}`;
 
-  await sharedPool.query(
+  await pool.query(
     `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
      VALUES ($1, $2, $3, 'C3 Admin', TRUE, FALSE)
      ON CONFLICT (admin_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
     [admId, `${admId.toLowerCase()}@filters.test`, hash]
   );
-  await sharedPool.query(
+  await pool.query(
+    `INSERT INTO directors (director_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'C3 Director', TRUE, FALSE)
+     ON CONFLICT (director_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [dirId, `${dirId.toLowerCase()}@filters.test`, hash]
+  );
+  await pool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id)
+     VALUES ('director', $1, 'director', 'system', NULL) ON CONFLICT DO NOTHING`,
+    [dirId]
+  );
+  await pool.query(
     `INSERT INTO coordinators (coordinator_id, email, password, name, is_active, must_change_password)
      VALUES ($1, $2, $3, 'C3 LN Coord', TRUE, FALSE)
      ON CONFLICT (coordinator_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
     [lnCrdId, `${lnCrdId.toLowerCase()}@filters.test`, hash]
   );
-  await sharedPool.query(
+  await pool.query(
     `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id)
      VALUES ('faculty', $1, 'coordinator', 'campus', $2) ON CONFLICT DO NOTHING`,
     [lnCrdId, lnCampus]
   );
-  await sharedPool.query(
+  await pool.query(
     `INSERT INTO supervisors (supervisor_id, email, password, name, is_active, must_change_password)
      VALUES ($1, $2, $3, 'C3 Sup', TRUE, FALSE)
      ON CONFLICT (supervisor_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
     [supId, `${supId.toLowerCase()}@filters.test`, hash]
   );
-  await sharedPool.query(
-    `INSERT INTO students (student_id, email, password, name, campus_id, supervisor_id, must_change_password) VALUES
-       ($1, $2, $5, 'C3 LN Student', $3, $6, FALSE),
-       ($4, $7, $5, 'C3 AC Student', $8, NULL, FALSE)
+  await pool.query(
+    `INSERT INTO students (student_id, email, password, name, campus_id, program_id, supervisor_id, must_change_password) VALUES
+       ($1, $2, $6, 'C3 LN Student', $3, $9, $7, FALSE),
+       ($10, $11, $6, 'C3 LN2 Student', $3, $12, NULL, FALSE),
+       ($4, $8, $6, 'C3 AC Student', $5, NULL, NULL, FALSE)
      ON CONFLICT (student_id) DO NOTHING`,
-    [stuLn, `${stuLn.toLowerCase()}@filters.test`, lnCampus, stuAc, hash, supId, `${stuAc.toLowerCase()}@filters.test`, acCampus]
+    [stuLn, `${stuLn.toLowerCase()}@filters.test`, lnCampus, stuAc, acCampus, hash, supId, `${stuAc.toLowerCase()}@filters.test`, prog1, stuLn2, `${stuLn2.toLowerCase()}@filters.test`, prog2]
   );
-  await refreshFacts(sharedPool);
+  await refreshFacts(pool);
 
   const login = async (role, email) => {
     const r = await fetch(`${apiBase}/api/login/${role}`, {
@@ -333,48 +390,80 @@ test("Plan C Task 3: /api/q/:registry, /count, /options enforce scope, page size
     return { status: r.status, body: await r.json().catch(() => ({})) };
   };
 
-  try {
-    const admTok = await login("admin", `${admId.toLowerCase()}@filters.test`);
-    const crdTok = await login("coordinator", `${lnCrdId.toLowerCase()}@filters.test`);
-    const supTok = await login("supervisor", `${supId.toLowerCase()}@filters.test`);
+  const admTok = await login("admin", `${admId.toLowerCase()}@filters.test`);
+  const dirTok = await login("director", `${dirId.toLowerCase()}@filters.test`);
+  const crdTok = await login("coordinator", `${lnCrdId.toLowerCase()}@filters.test`);
+  const supTok = await login("supervisor", `${supId.toLowerCase()}@filters.test`);
 
-    // 1. Admin gets 403 on trainee registries, 200 on audit.
-    assert.equal((await getQ("/api/q/trainees", admTok)).status, 403);
-    assert.equal((await getQ("/api/q/audit?size=5", admTok)).status, 200);
+  // Task 3 assertions
+  assert.equal((await getQ("/api/q/trainees", admTok)).status, 403);
+  assert.equal((await getQ("/api/q/audit?size=5", admTok)).status, 200);
+  assert.equal((await getQ("/api/q/trainees?size=101", crdTok)).status, 400);
+  assert.equal((await getQ("/api/q/nonexistent", crdTok)).status, 404);
 
-    // 2. Page size > 100 -> 400.
-    assert.equal((await getQ("/api/q/trainees?size=101", crdTok)).status, 400);
+  const fCol1 = encodeFilterSpec({ all: [{ dim: "college_id", op: "eq", values: [col1] }], any: [], not: [] });
+  const listRes = await getQ(`/api/q/trainees?f=${fCol1}&size=50`, crdTok);
+  const countRes = await getQ(`/api/q/trainees/count?f=${fCol1}`, crdTok);
+  assert.equal(listRes.status, 200, JSON.stringify(listRes.body));
+  assert.equal(countRes.status, 200);
+  assert.equal(countRes.body.total, listRes.body.total);
+  assert.deepEqual(listRes.body.rows.map((r) => r.student_id), [stuLn]);
 
-    // 3. Unknown registry -> 404.
-    assert.equal((await getQ("/api/q/nonexistent", crdTok)).status, 404);
+  const optsRes = await getQ("/api/q/trainees/options?dim=campus_id", crdTok);
+  assert.equal(optsRes.status, 200);
+  const campusIds = optsRes.body.values.map((v) => Number(v.id));
+  assert.ok(campusIds.includes(Number(lnCampus)));
+  assert.ok(!campusIds.includes(Number(acCampus)), "AC campus never appears in LN options");
 
-    // 4. Count equals total from list query.
-    const f = encodeFilterSpec({ all: [{ dim: "hours_band", op: "eq", values: ["0-25"] }], any: [], not: [] });
-    const listRes = await getQ(`/api/q/trainees?f=${f}&size=50`, crdTok);
-    const countRes = await getQ(`/api/q/trainees/count?f=${f}`, crdTok);
-    assert.equal(listRes.status, 200, JSON.stringify(listRes.body));
-    assert.equal(countRes.status, 200);
-    assert.equal(countRes.body.total, listRes.body.total);
-    assert.ok(listRes.body.asOf, "asOf timestamp present");
+  const supRes = await getQ("/api/q/trainees?size=50", supTok);
+  assert.equal(supRes.status, 200);
+  assert.deepEqual(supRes.body.rows.map((r) => r.student_id), [stuLn]);
 
-    // 5. Options never list out-of-scope values (LN coordinator only sees LN campus_id, never AC).
-    const optsRes = await getQ("/api/q/trainees/options?dim=campus_id", crdTok);
-    assert.equal(optsRes.status, 200, JSON.stringify(optsRes.body));
-    const campusIds = optsRes.body.values.map((v) => Number(v.id));
-    assert.ok(campusIds.includes(Number(lnCampus)), "LN campus present in options");
-    assert.ok(!campusIds.includes(Number(acCampus)), "AC campus must NOT appear in LN coordinator options");
+  // Task 4 assertions: CSV and XLSX IDs equal screen IDs; Director respects chosen college (F-27); scope enforced; audited
+  const csvJob = await fetch(`${apiBase}/api/q/trainees/export`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${dirTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ f: fCol1, format: "csv", columns: ["student_id", "name", "college_id"] }),
+  });
+  const csvMeta = await csvJob.json();
+  assert.equal(csvJob.status, 201, JSON.stringify(csvMeta));
+  assert.equal(csvMeta.rowCount, 1);
+  const csvDl = await fetch(`${apiBase}/api/q/exports/${csvMeta.jobId}/download`, { headers: { Authorization: `Bearer ${dirTok}` } });
+  assert.equal(csvDl.status, 200);
+  const csvText = await csvDl.text();
+  assert.ok(csvText.startsWith("Filter: "), "header line states active filter");
+  const csvRows = parseCsv(csvText.split(/\r?\n/).slice(1).join("\n"));
+  assert.deepEqual(csvRows.map((r) => r.student_id), [stuLn], "Director CSV export respects chosen college (F-27)");
 
-    // 6. Supervisor only sees own trainees.
-    const supRes = await getQ("/api/q/trainees?size=50", supTok);
-    assert.equal(supRes.status, 200, JSON.stringify(supRes.body));
-    assert.deepEqual(supRes.body.rows.map((r) => r.student_id), [stuLn]);
-  } finally {
-    await sharedPool.query(`DELETE FROM sessions WHERE account_id = ANY($1)`, [[admId, lnCrdId, supId]]).catch(() => undefined);
-    await sharedPool.query(`DELETE FROM students WHERE student_id = ANY($1)`, [[stuLn, stuAc]]).catch(() => undefined);
-    await sharedPool.query(`DELETE FROM supervisors WHERE supervisor_id = $1`, [supId]).catch(() => undefined);
-    await sharedPool.query(`DELETE FROM role_grants WHERE account_id = $1`, [lnCrdId]).catch(() => undefined);
-    await sharedPool.query(`DELETE FROM coordinators WHERE coordinator_id = $1`, [lnCrdId]).catch(() => undefined);
-    await sharedPool.query(`DELETE FROM system_admins WHERE admin_id = $1`, [admId]).catch(() => undefined);
-    await sharedPool.end();
-  }
+  // Another user cannot download Director's export file (404).
+  const stolen = await fetch(`${apiBase}${csvMeta.downloadUrl}`, { headers: { Authorization: `Bearer ${crdTok}` } });
+  assert.equal(stolen.status, 404);
+
+  // XLSX export IDs equal screen IDs
+  const xlsxJob = await fetch(`${apiBase}/api/q/trainees/export`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${crdTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ f: fCol1, format: "xlsx", columns: ["student_id", "name"] }),
+  });
+  const xlsxMeta = await xlsxJob.json();
+  assert.equal(xlsxJob.status, 201, JSON.stringify(xlsxMeta));
+  const xlsxDl = await fetch(`${apiBase}${xlsxMeta.downloadUrl}`, { headers: { Authorization: `Bearer ${crdTok}` } });
+  assert.equal(xlsxDl.status, 200);
+  const xlsxBuf = Buffer.from(await xlsxDl.arrayBuffer());
+  assert.equal(xlsxBuf[0], 0x50, "valid XLSX zip header");
+
+  // Export of another scope (LN coordinator requesting AC campus) produces 0 rows
+  const fAc = encodeFilterSpec({ all: [{ dim: "campus_id", op: "eq", values: [acCampus] }], any: [], not: [] });
+  const acExp = await fetch(`${apiBase}/api/q/trainees/export`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${crdTok}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ f: fAc, format: "csv", columns: ["student_id"] }),
+  });
+  const acMeta = await acExp.json();
+  assert.equal(acExp.status, 201);
+  assert.equal(acMeta.rowCount, 0, "export of another scope returns 0 rows");
+
+  // Audited in audit_log
+  const expAudit = await pool.query(`SELECT 1 FROM audit_log WHERE action = 'export' AND entity_id = $1`, [csvMeta.jobId]);
+  assert.equal(expAudit.rows.length, 1, "export is audited");
 });

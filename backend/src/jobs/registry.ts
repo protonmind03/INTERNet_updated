@@ -37,7 +37,8 @@ export type JobName =
   | "accounts.send_otp"
   | "imports.commit"
   | "backups.restore_test"
-  | "facts.refresh";
+  | "facts.refresh"
+  | "export.run";
 
 export const JOB_NAMES: readonly JobName[] = [
   "test.echo",
@@ -52,6 +53,7 @@ export const JOB_NAMES: readonly JobName[] = [
   "imports.commit",
   "backups.restore_test",
   "facts.refresh",
+  "export.run",
 ];
 
 /** The dead-letter queue of a job: where it lands once every retry has failed. */
