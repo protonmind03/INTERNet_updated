@@ -61,6 +61,9 @@ jobs:
       ALLOW_TEST_WRITES: "true"
       # The gotenberg service above (Plan A Task 8).
       GOTENBERG_URL: http://localhost:3000
+      # Parallel CI test files share demo tokens; keep high ceilings in CI while ops.test.cjs tests low caps directly.
+      API_RATE_LIMIT_PER_MIN: "6000"
+      UPLOAD_RATE_LIMIT_PER_HOUR: "1000"
 
     steps:
       - uses: actions/checkout@v4

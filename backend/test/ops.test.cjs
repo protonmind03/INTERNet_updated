@@ -213,81 +213,116 @@ async function apiWrite(method, route, body, token) {
 }
 
 test("Task 2 (Review Focus 1 & 2): read-only mode refuses writes with 503 + retryAfter, allows reads, keeps flags writable, and holds offline time-in", async () => {
-  // Auth & validation on /api/admin/flags
-  assert.equal((await apiJson("/api/admin/flags", null)).status, 401);
-  assert.equal((await apiJson("/api/admin/flags", coordinatorToken)).status, 403);
-  const listed = await apiJson("/api/admin/flags", adminToken);
-  assert.equal(listed.status, 200);
-  assert.ok(listed.body.flags.some((f) => f.key === "read_only"));
-  assert.ok(listed.body.flags.some((f) => f.key === "kill.timein"));
-  assert.equal((await apiWrite("PUT", "/api/admin/flags/nope", { enabled: true, reason: "test" }, adminToken)).status, 404);
-  assert.equal((await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: "yes", reason: "test" }, adminToken)).status, 400);
-  assert.equal((await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: true, reason: "no" }, adminToken)).status, 400);
+  // Run against an isolated API process on OWN_DB so toggling read_only / kill.timein never
+  // interferes with other test files running in parallel against the shared CI API.
+  const hash = await bcrypt.hash(THROWAWAY_PASS, 4);
+  const admId = `D2-ADM-${process.pid}`;
+  const admEmail = `${admId.toLowerCase()}@ops.test`;
+  const crdId = `D2-CRD-${process.pid}`;
+  const crdEmail = `${crdId.toLowerCase()}@ops.test`;
+  await pool.query(
+    `INSERT INTO system_admins (admin_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'D2 Admin', TRUE, FALSE)
+     ON CONFLICT (admin_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [admId, admEmail, hash]
+  );
+  await pool.query(
+    `INSERT INTO coordinators (coordinator_id, email, password, name, is_active, must_change_password)
+     VALUES ($1, $2, $3, 'D2 Coord', TRUE, FALSE)
+     ON CONFLICT (coordinator_id) DO UPDATE SET password = EXCLUDED.password, is_active = TRUE, must_change_password = FALSE`,
+    [crdId, crdEmail, hash]
+  );
+  await pool.query(
+    `INSERT INTO role_grants (account_kind, account_id, role, scope_kind, scope_id)
+     VALUES ('faculty', $1, 'coordinator', 'system', NULL) ON CONFLICT DO NOTHING`,
+    [crdId]
+  );
+
+  const iso = await spawnApi({});
+  const getIso = async (route, token) => {
+    const res = await fetch(`${iso.base}${route}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  };
+  const writeIso = async (method, route, body, token) => {
+    const res = await fetch(`${iso.base}${route}`, {
+      method,
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, headers: res.headers, body: await res.json().catch(() => ({})) };
+  };
 
   try {
+    const isoAdmin = (await writeIso("POST", "/api/login/admin", { email: admEmail, password: THROWAWAY_PASS }, null)).body.token;
+    const isoCoord = (await writeIso("POST", "/api/login/coordinator", { email: crdEmail, password: THROWAWAY_PASS }, null)).body.token;
+
+    // Auth & validation on /api/admin/flags
+    assert.equal((await getIso("/api/admin/flags", null)).status, 401);
+    assert.equal((await getIso("/api/admin/flags", isoCoord)).status, 403);
+    const listed = await getIso("/api/admin/flags", isoAdmin);
+    assert.equal(listed.status, 200);
+    assert.ok(listed.body.flags.some((f) => f.key === "read_only"));
+    assert.ok(listed.body.flags.some((f) => f.key === "kill.timein"));
+    assert.equal((await writeIso("PUT", "/api/admin/flags/nope", { enabled: true, reason: "test" }, isoAdmin)).status, 404);
+    assert.equal((await writeIso("PUT", "/api/admin/flags/read_only", { enabled: "yes", reason: "test" }, isoAdmin)).status, 400);
+    assert.equal((await writeIso("PUT", "/api/admin/flags/read_only", { enabled: true, reason: "no" }, isoAdmin)).status, 400);
+
     // Turn read-only mode ON.
-    const on = await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: true, reason: "Scheduled maintenance" }, adminToken);
+    const on = await writeIso("PUT", "/api/admin/flags/read_only", { enabled: true, reason: "Scheduled maintenance" }, isoAdmin);
     assert.equal(on.status, 200, JSON.stringify(on.body));
     assert.equal(on.body.flag.enabled, true);
 
     // Reads still work.
-    assert.equal((await apiJson("/api/health", null)).status, 200);
-    assert.equal((await apiJson("/api/admin/flags", adminToken)).status, 200);
-    assert.equal((await apiJson("/api/templates", coordinatorToken)).status, 200);
+    assert.equal((await getIso("/api/health", null)).status, 200);
+    assert.equal((await getIso("/api/admin/flags", isoAdmin)).status, 200);
+    assert.equal((await getIso("/api/templates", isoCoord)).status, 200);
 
     // Writes are refused with 503 + retryAfter.
-    const ann = await apiWrite("POST", "/api/coordinator/announcements", { title: "Test", message: "Test" }, coordinatorToken);
+    const ann = await writeIso("POST", "/api/coordinator/announcements", { title: "Test", message: "Test" }, isoCoord);
     assert.equal(ann.status, 503, JSON.stringify(ann.body));
     assert.equal(ann.body.code, "READ_ONLY");
     assert.equal(ann.body.retryAfter, 300);
     assert.equal(ann.headers.get("retry-after"), "300");
 
     // Review Focus 2: offline time-in replay gets 503 + retryAfter so the phone queue keeps it.
-    const offline = await apiWrite("POST", "/api/attendance/offline-time-in", {}, coordinatorToken);
+    const offline = await writeIso("POST", "/api/attendance/offline-time-in", {}, isoCoord);
     assert.equal(offline.status, 503, JSON.stringify(offline.body));
     assert.equal(offline.body.retryAfter, 300);
 
     // Review Focus 1: the flags route stays writable so the admin can turn read-only OFF.
-    const off = await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: false, reason: "Maintenance complete" }, adminToken);
+    const off = await writeIso("PUT", "/api/admin/flags/read_only", { enabled: false, reason: "Maintenance complete" }, isoAdmin);
     assert.equal(off.status, 200, JSON.stringify(off.body));
     assert.equal(off.body.flag.enabled, false);
 
     // Audited in audit_log.
     const audits = (
-      await sharedPool.query(
+      await pool.query(
         `SELECT details FROM audit_log WHERE action = 'flag.change' AND entity_id = 'read_only' AND actor_id = $1 ORDER BY id DESC LIMIT 2`,
-        [THROWAWAY_ADMIN]
+        [admId]
       )
     ).rows;
     assert.equal(audits.length, 2);
-  } finally {
-    await apiWrite("PUT", "/api/admin/flags/read_only", { enabled: false, reason: "Test cleanup" }, adminToken).catch(() => undefined);
-  }
-});
 
-test("Task 2: kill.timein pauses only time-in/attendance writes with 503 + retryAfter", async () => {
-  try {
-    const on = await apiWrite("PUT", "/api/admin/flags/kill.timein", { enabled: true, reason: "Investigating time-in issue" }, adminToken);
-    assert.equal(on.status, 200, JSON.stringify(on.body));
-    assert.equal(on.body.flag.enabled, true);
-
-    // Attendance / offline time-in writes return 503 with the plain pause message.
-    const att = await apiWrite("POST", "/api/attendance", {}, coordinatorToken);
+    // kill.timein pauses only time-in/attendance writes with 503 + retryAfter.
+    const killOn = await writeIso("PUT", "/api/admin/flags/kill.timein", { enabled: true, reason: "Investigating time-in issue" }, isoAdmin);
+    assert.equal(killOn.status, 200, JSON.stringify(killOn.body));
+    const att = await writeIso("POST", "/api/attendance", {}, isoCoord);
     assert.equal(att.status, 503, JSON.stringify(att.body));
     assert.equal(att.body.code, "MODULE_PAUSED");
     assert.equal(att.body.module, "timein");
     assert.equal(att.body.retryAfter, 300);
     assert.match(att.body.message, /Time-in is paused by the administrator/i);
 
-    const offline = await apiWrite("POST", "/api/attendance/offline-time-in", {}, coordinatorToken);
-    assert.equal(offline.status, 503, JSON.stringify(offline.body));
-    assert.equal(offline.body.module, "timein");
+    const offlineKill = await writeIso("POST", "/api/attendance/offline-time-in", {}, isoCoord);
+    assert.equal(offlineKill.status, 503, JSON.stringify(offlineKill.body));
+    assert.equal(offlineKill.body.module, "timein");
 
-    // Non-time-in writes are NOT blocked by kill.timein (validation/auth runs as usual, never 503).
-    const ann = await apiWrite("POST", "/api/coordinator/announcements", {}, coordinatorToken);
-    assert.notEqual(ann.status, 503, "kill.timein must not pause announcements");
+    const nonTimeIn = await writeIso("POST", "/api/coordinator/announcements", {}, isoCoord);
+    assert.notEqual(nonTimeIn.status, 503, "kill.timein must not pause announcements");
+
+    await writeIso("PUT", "/api/admin/flags/kill.timein", { enabled: false, reason: "Test cleanup" }, isoAdmin);
   } finally {
-    await apiWrite("PUT", "/api/admin/flags/kill.timein", { enabled: false, reason: "Test cleanup" }, adminToken).catch(() => undefined);
+    await iso.stop();
   }
 });
 
