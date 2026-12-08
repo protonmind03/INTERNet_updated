@@ -824,12 +824,25 @@ test("a blocked rollback gets through with mappings, and never uses the target's
     assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
     assert.equal(blocked.body.code, "FIELDS_IN_USE");
     assert.deepEqual(blocked.body.fields, ["deployment.required_hours"]);
+    // Task 9 fix round 1 (M2): the rollback dialog reads the target's change report (no `against`: the
+    // version in force) and offers a mapping for each blocked field. It must name the same fields the
+    // rollback refuses over, so the target's own old mappings do not count there either.
+    const report = await call(DIRECTOR, "GET", `/api/templates/${code}/versions/1.0/diff`);
+    assert.equal(report.status, 200, JSON.stringify(report.body));
+    assert.equal(report.body.against.version, v, "compared with the version in force");
+    assert.equal(report.body.publishBlock.blocked, true);
+    assert.deepEqual(report.body.publishBlock.fields, blocked.body.fields);
     const badMap = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, mappings: [{ from: "company.name", to: null }] });
     assert.equal(badMap.status, 400);
     assert.equal(badMap.body.code, "BAD_MAPPING");
-    const badTarget = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, mappings: [{ from: "deployment.required_hours", to: "no.such" }] });
+    // The route also reads `fieldMappings` (the older name).
+    const badTarget = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, fieldMappings: [{ from: "deployment.required_hours", to: "no.such" }] });
     assert.equal(badTarget.status, 400);
-    const rolled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, { ...back, fieldMappings: [{ from: "deployment.required_hours", to: null }] });
+    // The body the dialog sends: `mappings`, one {from, to} per blocked field of the report.
+    const rolled = await call(DIRECTOR, "POST", `/api/templates/${code}/versions/1.0/rollback`, {
+      ...back,
+      mappings: report.body.publishBlock.fields.map((from) => ({ from, to: null })),
+    });
     assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
     assert.equal((await versionRow(code, "1.0")).status, "published");
     const trail = (await audits(v10.id)).find((a) => a.action === "template.rollback");
@@ -1127,6 +1140,19 @@ test("the library gives the admin and the Director how many faculty were told an
   assert.equal(before.acknowledged, 0);
   assert.equal((await call(COORDINATOR, "POST", `/api/templates/${code}/versions/1.0/acknowledge`)).status, 201);
   assert.equal((await rowOf(DIRECTOR)).acknowledged, 1);
+  // Fix round 1 N4: someone in scope who was never told (scope gained after the publish) reads it too.
+  // "Read by n of m" counts only those told, so n never passes m; both reads agree.
+  const v10 = await versionRow(code, "1.0");
+  await pool.query(
+    `INSERT INTO template_acknowledgements (version_id, published_at, account_kind, account_id) VALUES ($1, $2, 'faculty', 'T4-CO-LATE')`,
+    [v10.id, v10.published_at]
+  );
+  const after = await rowOf(ADMIN_1);
+  const list = (await call(ADMIN_1, "GET", `/api/templates/${code}/versions/1.0/acknowledgements`)).body;
+  assert.equal(after.acknowledged, 1, "an acknowledgement from someone never told is not counted");
+  assert.ok(after.acknowledged <= after.told);
+  assert.equal(list.acknowledged, after.acknowledged, "the library and the acknowledgements list count alike");
+  assert.equal(list.told, after.told);
   const coordinatorRow = await rowOf(COORDINATOR);
   assert.equal("told" in coordinatorRow, false, "faculty see no counts");
   assert.equal("acknowledged" in coordinatorRow, false);

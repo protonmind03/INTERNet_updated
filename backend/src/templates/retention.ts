@@ -98,6 +98,12 @@ export async function purgeDue(db: Db, options: { dryRun: boolean }): Promise<Pu
         result.skipped.push({ id: due.id, reason: "legal_hold" });
         continue;
       }
+      // The dry run (the admin's preview) keeps what open rows use, as the real run does under the
+      // lock below; checked before the backup, so a kept version costs no read of its copy (T9 N1).
+      if (options.dryRun && Object.keys(await openRowsPinnedTo(db as unknown as Tx, due.id)).length) {
+        result.skipped.push({ id: due.id, reason: "in_use" });
+        continue;
+      }
       const check = await verifyBackup(db, due.id, { record: !options.dryRun });
       if (!check.ok) {
         result.skipped.push({ id: due.id, reason: check.reason });

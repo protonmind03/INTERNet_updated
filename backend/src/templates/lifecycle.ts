@@ -721,7 +721,11 @@ export async function diffVersion(ctx: Ctx, id: number, againstVersion?: string)
   }
   const result = await changeReport(base, row);
   const published = await publishedOf(db, row.template_id);
-  const block = published && published.id !== row.id ? await publishBlock(db, published, row) : NO_BLOCK;
+  // An archived version can only go back in force by a rollback, which counts the mappings of the
+  // rollback itself, never those stored at its own submission long ago (I3): the report says the same,
+  // so the rollback dialog asks for a mapping of every field the rollback would refuse over (T9 M2).
+  const block =
+    published && published.id !== row.id ? await publishBlock(db, published, row, row.status === "archived" ? new Set<string>() : undefined) : NO_BLOCK;
   return { ...result, publishBlock: block };
 }
 
@@ -1258,7 +1262,12 @@ export async function listTemplates(ctx: Ctx) {
                 WHERE v.template_id = t.id AND n.account_kind = 'faculty' AND n.stage = 'published') AS told,
               (SELECT COUNT(DISTINCT TRIM(a.account_id))::int FROM template_acknowledgements a
                  JOIN form_template_versions v ON v.id = a.version_id AND v.status = 'published'
-                WHERE v.template_id = t.id AND a.account_kind = 'faculty' AND a.acknowledged_at >= v.published_at) AS acknowledged
+                WHERE v.template_id = t.id AND a.account_kind = 'faculty' AND a.acknowledged_at >= v.published_at
+                  -- Only those told count (T9 N4): someone who gained scope after the publish may read it
+                  -- too, but "read by n of m" must never pass m.
+                  AND EXISTS (SELECT 1 FROM template_notices n
+                               WHERE n.version_id = v.id AND n.published_at = v.published_at AND n.account_kind = 'faculty'
+                                 AND n.stage = 'published' AND TRIM(n.account_id) = TRIM(a.account_id))) AS acknowledged
        FROM form_templates t
        WHERE t.campus_id IS NULL OR $1::boolean OR t.campus_id = ANY($2::int[])
        ORDER BY t.code`,

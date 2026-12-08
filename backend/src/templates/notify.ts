@@ -336,7 +336,7 @@ export async function acknowledge(ctx: Ctx, code: string, version: string): Prom
   });
 }
 
-type Person = { account_id: string; name: string | null; active: boolean | null; told_at: string | null; reminders: number; acknowledged_at: string | null };
+type Person = { account_id: string; name: string | null; active: boolean | null; told_at: string | null; reminders: number; acknowledged_at: string | null; was_told: boolean };
 
 /** Who was told about a version and who has acknowledged it (the IT Administrator and the Director). */
 export async function acknowledgements(ctx: Ctx, code: string, version: string) {
@@ -349,7 +349,8 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
          -- Told for the time in force now, the rule ACKNOWLEDGES counts by: someone told only
          -- before a rollback, and out of scope at the rollback, is not waiting for anything.
          SELECT TRIM(n.account_id) AS account_id, MIN(n.notified_at) FILTER (WHERE n.stage = 'published') AS told_at,
-                COUNT(*) FILTER (WHERE n.stage <> 'published' AND n.notified_at IS NOT NULL)::int AS reminders
+                COUNT(*) FILTER (WHERE n.stage <> 'published' AND n.notified_at IS NOT NULL)::int AS reminders,
+                BOOL_OR(n.stage = 'published') AS was_told
          FROM template_notices n JOIN form_template_versions v ON v.id = n.version_id AND n.published_at = v.published_at
          WHERE n.version_id = $1 AND n.account_kind = 'faculty' GROUP BY TRIM(n.account_id)
        ), acks AS (
@@ -360,7 +361,7 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
          GROUP BY TRIM(a.account_id)
        )
        SELECT COALESCE(t.account_id, a.account_id) AS account_id, c.name, c.is_active AS active,
-              t.told_at, COALESCE(t.reminders, 0) AS reminders, a.acknowledged_at
+              t.told_at, COALESCE(t.reminders, 0) AS reminders, a.acknowledged_at, COALESCE(t.was_told, FALSE) AS was_told
        FROM told t FULL JOIN acks a ON a.account_id = t.account_id
        LEFT JOIN coordinators c ON TRIM(c.coordinator_id) = COALESCE(t.account_id, a.account_id)
        ORDER BY c.name NULLS LAST, 1`,
@@ -376,6 +377,7 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
     )
   ).rows[0].n;
   const done = people.filter((p) => p.acknowledged_at !== null);
+  const shown = ({ was_told: _wasTold, ...person }: Person) => person;
   return {
     code,
     version: row.version,
@@ -383,9 +385,10 @@ export async function acknowledgements(ctx: Ctx, code: string, version: string) 
     published_at: row.published_at,
     /** How many faculty were (to be) told for the time this version is (last was) in force. */
     told,
-    acknowledged: done.length,
-    waiting: people.filter((p) => p.acknowledged_at === null),
-    done,
+    /** Of those told (T9 N4): someone who gained scope after the publish may read it too (listed in done), but is not counted. */
+    acknowledged: done.filter((p) => p.was_told).length,
+    waiting: people.filter((p) => p.acknowledged_at === null).map(shown),
+    done: done.map(shown),
   };
 }
 

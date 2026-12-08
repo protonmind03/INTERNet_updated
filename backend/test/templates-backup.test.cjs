@@ -822,8 +822,16 @@ test("purge preview: the admin sees what the next purge would remove and what it
   await makeDue(goes.row);
   const stays = await archivedTemplate({ backup: false });
   await makeDue(stays.row);
+  // Fix round 1 N1: a due version with a good backup that an open row still uses is kept, as the real purge keeps it.
+  const used = await archivedTemplate();
+  await makeDue(used.row);
+  await insertPinned(
+    `INSERT INTO journals (student_id, week_start, activities, learnings, status, template_version_id) VALUES ('T5-STU-1', '2026-04-06', 'a', 'b', 'Returned', $1)`,
+    [used.row.id]
+  );
   const audits = (await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log`)).rows[0].n;
   const answer = await call(ADMIN, "GET", "/api/templates/purge-preview");
+  await pool.query(`DELETE FROM journals WHERE student_id = 'T5-STU-1' AND week_start = '2026-04-06'`);
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
   assert.equal(answer.body.backup_configured, true);
   const removed = answer.body.would_remove.find((v) => v.code === goes.code);
@@ -834,6 +842,10 @@ test("purge preview: the admin sees what the next purge would remove and what it
   assert.ok(kept, "the one with no backup is kept");
   assert.equal(kept.reason, "no_backup");
   assert.equal(answer.body.would_remove.some((v) => v.code === stays.code), false);
+  const inUse = answer.body.kept.find((v) => v.code === used.code);
+  assert.ok(inUse, "the one an open row uses is kept");
+  assert.equal(inUse.reason, "in_use");
+  assert.equal(answer.body.would_remove.some((v) => v.code === used.code), false);
   assert.equal((await versionRow(goes.code, "1.0")).status, "archived", "a dry run changes nothing");
   assert.ok(fs.existsSync(primaryPath(goes.row)));
   assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM audit_log`)).rows[0].n, audits);
