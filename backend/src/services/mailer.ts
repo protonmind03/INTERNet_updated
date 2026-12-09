@@ -62,6 +62,15 @@ type ProviderRequest = { url: string; headers: Record<string, string>; body: unk
 /** One provider: the request that sends `email` from `from` with `key`. */
 type Provider = (email: Email, from: string, key: string) => ProviderRequest;
 
+function parseAddress(raw: string): { name?: string; email: string } {
+  const m = raw.trim().match(/^(?:"?([^"<]+?)"?\s*)?<([^>\s]+)>$/);
+  if (m) {
+    const name = m[1]?.trim();
+    return { ...(name ? { name } : {}), email: m[2].trim() };
+  }
+  return { email: raw.trim() };
+}
+
 const PROVIDERS: Record<string, Provider> = {
   resend: (email, from, key) => ({
     url: "https://api.resend.com/emails",
@@ -73,6 +82,18 @@ const PROVIDERS: Record<string, Provider> = {
       text: email.text,
       ...(email.html ? { html: email.html } : {}),
       ...(email.replyTo ? { reply_to: email.replyTo } : {}),
+    },
+  }),
+  brevo: (email, from, key) => ({
+    url: "https://api.brevo.com/v3/smtp/email",
+    headers: { "api-key": key },
+    body: {
+      sender: parseAddress(from),
+      to: [{ email: email.to }],
+      subject: email.subject,
+      textContent: email.text,
+      ...(email.html ? { htmlContent: email.html } : {}),
+      ...(email.replyTo ? { replyTo: parseAddress(email.replyTo) } : {}),
     },
   }),
 };
