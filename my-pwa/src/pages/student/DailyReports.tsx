@@ -237,9 +237,9 @@ function DayReport({
         onChanged({ ...(latest.current ?? { entries: [] }), ...saved, entries: latest.current?.entries ?? entries });
       } catch (err) {
         if ((!navigator.onLine || err instanceof TypeError) && value.trim().length > 0) {
-          await enqueueReport("daily_report", { date: day, body: value });
-          return;
+          await enqueueReport("daily_report", { date: day, body: value }).catch(() => undefined);
         }
+        // Rethrow so useAutosave keeps showing "Saved on this phone" until the server confirms receipt.
         throw err;
       }
     },
