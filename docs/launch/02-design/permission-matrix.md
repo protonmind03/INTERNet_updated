@@ -87,6 +87,7 @@ A representative route for every cell the API reaches today, and the routes Plan
 | Route | Cell | For some roles |
 |---|---|---|
 | `GET /api/students/:studentId/profile` | trainee.read |  |
+| `GET /api/students/:studentId/form-prefill` | trainee.read |  |
 | `PUT /api/students/:studentId/profile` | trainee.update |  |
 | `GET /api/student/:studentId` | trainee.read |  |
 | `GET /api/coordinator/students` | trainee.read |  |
@@ -159,6 +160,10 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/messages/recipient/:role/:id` | supervisorProfile.read | supervisor: trainee.read; coordinator: trainee.read |
 | `GET /api/announcements` | announcement.read |  |
 | `POST /api/messages` | announcement.send |  |
+| `GET /api/messages/recipients/options` | announcement.read |  |
+| `POST /api/messages/group/preview` | announcement.send |  |
+| `POST /api/messages/group/send` | announcement.send |  |
+| `GET /api/messages/batches` | announcement.read |  |
 | `GET /api/coordinator/announcements` | announcement.read |  |
 | `POST /api/coordinator/announcements` | announcement.send |  |
 | `PUT /api/admin/notice` | announcement.send |  |

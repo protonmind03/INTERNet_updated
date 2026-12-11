@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-454 routes in 42 files; 78 services in use.
+459 routes in 43 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -38,6 +38,7 @@ flowchart LR
     routes_evaluationForm["routes/evaluationForm.ts<br/>2 routes: /api/coordinator, /api/evaluation-form"]
     routes_extensions["routes/extensions.ts<br/>69 routes: /api/coordinator, /api/absences, /api/students"]
     routes_finalGrades["routes/finalGrades.ts<br/>7 routes: /api/coordinator, /api/students"]
+    routes_formPrefill["routes/formPrefill.ts<br/>1 routes: /api/students"]
     routes_geofence["routes/geofence.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_hardCopies["routes/hardCopies.ts<br/>4 routes: /api/coordinator"]
     routes_htes["routes/htes.ts<br/>12 routes: /api/coordinator, /api/company-requests, /api/students"]
@@ -45,7 +46,7 @@ flowchart LR
     routes_institution["routes/institution.ts<br/>3 routes: /api/coordinator"]
     routes_instructor["routes/instructor.ts<br/>11 routes: /api/instructor"]
     routes_instructorAccounts["routes/instructorAccounts.ts<br/>6 routes: /api/coordinator, /api/director"]
-    routes_messages["routes/messages.ts<br/>5 routes: /api/messages"]
+    routes_messages["routes/messages.ts<br/>9 routes: /api/messages"]
     routes_monitoringPlan["routes/monitoringPlan.ts<br/>4 routes: /api/coordinator"]
     routes_offlineReports["routes/offlineReports.ts<br/>2 routes: /api/offline"]
     routes_offlineTimeIn["routes/offlineTimeIn.ts<br/>4 routes: /api/attendance, /api/offline"]
@@ -236,6 +237,7 @@ flowchart LR
   routes_finalGrades --> services_finalGrade
   routes_finalGrades --> services_ids
   routes_finalGrades --> services_studentScope
+  routes_formPrefill --> services_ids
   routes_geofence --> services_geofence
   routes_geofence --> services_ids
   routes_geofence --> services_ojtSettings
@@ -468,6 +470,7 @@ flowchart LR
   routes_evaluationForm -.-> ext_postgres
   routes_extensions -.-> ext_postgres
   routes_finalGrades -.-> ext_postgres
+  routes_formPrefill -.-> ext_postgres
   routes_geofence -.-> ext_postgres
   routes_hardCopies -.-> ext_postgres
   routes_htes -.-> ext_postgres
@@ -567,6 +570,7 @@ flowchart LR
 | `routes/evaluationForm.ts` | 2 | `/api/coordinator`, `/api/evaluation-form` |
 | `routes/extensions.ts` | 69 | `/api/coordinator`, `/api/absences`, `/api/students`, `/api/journals`, `/api/dtr-certifications`, `/api/tasks`, `/api/complaints`, `/api/evaluations` |
 | `routes/finalGrades.ts` | 7 | `/api/coordinator`, `/api/students` |
+| `routes/formPrefill.ts` | 1 | `/api/students` |
 | `routes/geofence.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/hardCopies.ts` | 4 | `/api/coordinator` |
 | `routes/htes.ts` | 12 | `/api/coordinator`, `/api/company-requests`, `/api/students` |
@@ -574,7 +578,7 @@ flowchart LR
 | `routes/institution.ts` | 3 | `/api/coordinator` |
 | `routes/instructor.ts` | 11 | `/api/instructor` |
 | `routes/instructorAccounts.ts` | 6 | `/api/coordinator`, `/api/director` |
-| `routes/messages.ts` | 5 | `/api/messages` |
+| `routes/messages.ts` | 9 | `/api/messages` |
 | `routes/monitoringPlan.ts` | 4 | `/api/coordinator` |
 | `routes/offlineReports.ts` | 2 | `/api/offline` |
 | `routes/offlineTimeIn.ts` | 4 | `/api/attendance`, `/api/offline` |
@@ -641,7 +645,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
 | `httpError.ts` | `server.ts`, `services/campuses.ts` |
 | `httpTimeouts.ts` | `server.ts` |
-| `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/deliverables.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/supervisorDesk.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/coordinatorActions.ts` |
+| `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/deliverables.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/formPrefill.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/supervisorDesk.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/coordinatorActions.ts` |
 | `imageMetadata.ts` | `routes/attachments.ts`, `server.ts` |
 | `insights.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/kpis.ts`, `services/performance.ts`, `services/projection.ts` |
 | `kpiDefinitions.ts` | `routes/accountDetails.ts`, `services/kpis.ts` |
