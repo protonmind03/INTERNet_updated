@@ -1,7 +1,12 @@
+import crypto from "crypto";
 import type express from "express";
 import type { Pool } from "pg";
 import { liveCoordinatorSql } from "../auth/grants";
 import { currentScope, supervisorInScope, traineeInScope } from "../auth/scope";
+import { buildQuery, describeSpec } from "../filters/build";
+import { BadFilter, parseFilter } from "../filters/parse";
+import { getRegistry } from "../filters/registries";
+import type { FilterSpec } from "../filters/registry";
 import { EmailLimitError } from "../services/emailBudget";
 import { isEmailConfigured, sendEmail } from "../services/mailer";
 import { sameId } from "../services/ids";
@@ -12,40 +17,43 @@ import { markActed } from "../services/notificationKinds";
 | MESSAGES
 |--------------------------------------------------------------------------
 |
-| A student, a supervisor or the coordinator writes to someone from the
-| composer in the app (my-pwa components/ComposeMessage.tsx). Every message
-| is kept in a thread between two people, raises a notification whose link
-| opens the thread to reply (?thread=<id> on the recipient's home page), and
-| is emailed when email is switched on: from SMTP_FROM, the programme's
-| verified address, with Reply-To set to the sender so the answer can come
-| from Gmail or Outlook too. An email counts against the day's allowance as
-| routine mail, below password resets (services/emailBudget.ts).
+| Supports 1-to-1 threads AND role-aware filtered group messages (private
+| individual fan-out linked by `message_batches.id`).
 |
 | Who may write to whom:
-|
-|   student      their own supervisor; any active coordinator
-|   supervisor   their own active interns; any active coordinator
+|   student      their own supervisor; any active coordinator; their own
+|                subject instructor(s) via instructor_sections
+|   supervisor   their own active interns (1-to-1 or filtered/team group);
+|                any active coordinator
+|   instructor   students in their taught sections (1-to-1 or section/filter
+|                group); any active coordinator or director
 |   coordinator  any active student or supervisor inside their scope
-|                (auth/scope.ts), and any other coordinator
-|
-| Nobody can tell who is there by asking (Plan B Task 4). To a coordinator,
-| someone outside the scope is "not found", as someone who does not exist
-| is. To a student or supervisor, anyone they may not write to, there or
-| not, gets the one same refusal.
-|
-| A reply goes to the other person in the thread. Ten messages a sender a
-| day (MESSAGES_PER_DAY), new or replies.
+|                (auth/scope.ts), any other coordinator, or any director
+|                (1-to-1 or filtered group via trainees/supervisors/coordinators)
+|   director     any active student, supervisor, coordinator, or director
+|                across system scope (1-to-1 or filtered group)
 |
 */
 
 export const MESSAGES_PER_DAY = 10;
+export const MESSAGE_BATCHES_PER_DAY = 10;
 export const MESSAGE_MAX_LENGTH = 4000;
 const SUBJECT_MAX_LENGTH = 150;
 const CONTEXT_TYPES = ["attendance", "student", "supervisor", "appeal"] as const;
 
-type Role = "student" | "supervisor" | "coordinator";
-type Authed = express.Request & { auth?: { role: Role; id: string } };
-type Person = { role: Role; id: string; name: string; email: string | null; active: boolean; supervisor_id?: string | null };
+type Role = "student" | "supervisor" | "coordinator" | "director";
+type GroupRegistry = "trainees" | "supervisors" | "coordinators";
+type Authed = express.Request & { auth?: { role: Role; id: string; activeRole?: string } };
+type Person = {
+  role: Role;
+  id: string;
+  name: string;
+  email: string | null;
+  active: boolean;
+  supervisor_id?: string | null;
+  block_id?: number | null;
+  term_id?: number | null;
+};
 
 type Dependencies = {
   pool: Pool;
@@ -54,6 +62,7 @@ type Dependencies = {
     studentId?: string;
     supervisorId?: string;
     coordinatorId?: string;
+    directorId?: string;
     title: string;
     message: string;
     type: string;
@@ -62,10 +71,14 @@ type Dependencies = {
   }) => Promise<void>;
 };
 
+const ALL_MESSAGING_ROLES: Role[] = ["student", "supervisor", "coordinator", "director"];
+const GROUP_MESSAGING_ROLES: Role[] = ["supervisor", "coordinator", "director"];
+
 const TABLE: Record<Role, { table: string; id: string }> = {
   student: { table: "students", id: "student_id" },
   supervisor: { table: "supervisors", id: "supervisor_id" },
   coordinator: { table: "coordinators", id: "coordinator_id" },
+  director: { table: "directors", id: "director_id" },
 };
 
 /** Where a "New message" notification sends each kind of reader. */
@@ -73,9 +86,15 @@ const HOME: Record<Role, string> = {
   student: "/student/dashboard",
   supervisor: "/supervisor/dashboard",
   coordinator: "/coordinator/dashboard",
+  director: "/director/messages",
 };
 
-const ROLE_NAME: Record<Role, string> = { student: "student", supervisor: "supervisor", coordinator: "OJT coordinator" };
+const ROLE_NAME: Record<Role, string> = {
+  student: "student",
+  supervisor: "supervisor",
+  coordinator: "OJT coordinator",
+  director: "OJT director",
+};
 
 /** What a sender is told about delivery, by email outcome. */
 export const DELIVERY: Record<string, string> = {
@@ -86,47 +105,189 @@ export const DELIVERY: Record<string, string> = {
   failed: "Delivered in INTERNet. The email could not be sent.",
 };
 
-const isRole = (value: unknown): value is Role => value === "student" || value === "supervisor" || value === "coordinator";
+const isRole = (value: unknown): value is Role =>
+  value === "student" || value === "supervisor" || value === "coordinator" || value === "director";
+
+type GroupPreviewPayload = {
+  actorId: string;
+  actorRole: Role;
+  registry: GroupRegistry;
+  spec: FilterSpec;
+  teamId?: number | null;
+  blockId?: number | null;
+  excludeIds?: string[];
+  total: number;
+  description: string;
+  exp: number;
+};
+
+const PREVIEW_TTL_MS = 15 * 60 * 1000;
+
+function previewSecret(): string {
+  return process.env.JWT_SECRET || process.env.SESSION_SECRET || "internet-message-group-preview-secret";
+}
+
+function signGroupPreviewToken(payload: GroupPreviewPayload): string {
+  const data = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", previewSecret()).update(data).digest("base64url");
+  return `${data}.${sig}`;
+}
+
+function verifyGroupPreviewToken(token: string): GroupPreviewPayload | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [data, sig] = parts;
+  const expected = crypto.createHmac("sha256", previewSecret()).update(data).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as GroupPreviewPayload;
+    if (!parsed || typeof parsed.exp !== "number" || parsed.exp < Date.now()) return null;
+    if (parsed.registry !== "trainees" && parsed.registry !== "supervisors" && parsed.registry !== "coordinators") {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export const MESSAGE_GROUP_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  registry: GroupRegistry;
+  roles: Array<"supervisor" | "instructor" | "coordinator" | "director">;
+  spec: FilterSpec;
+}> = Object.freeze([
+  {
+    id: "deployed",
+    label: "Currently on OJT",
+    registry: "trainees",
+    roles: ["supervisor", "instructor", "coordinator", "director"],
+    spec: { all: [{ dim: "deployment_status", op: "in", values: ["deployed", "active"] }], any: [], not: [] },
+  },
+  {
+    id: "needs_support",
+    label: "Needs support",
+    registry: "trainees",
+    roles: ["supervisor", "instructor", "coordinator", "director"],
+    spec: { all: [{ dim: "needs_support", op: "eq", values: [true] }], any: [], not: [] },
+  },
+  {
+    id: "pending_requirements",
+    label: "Missing requirements",
+    registry: "trainees",
+    roles: ["instructor", "coordinator", "director"],
+    spec: { all: [{ dim: "docs_missing", op: "between", from: 1 }], any: [], not: [] },
+  },
+  {
+    id: "not_deployed",
+    label: "Not yet deployed / seeking",
+    registry: "trainees",
+    roles: ["instructor", "coordinator", "director"],
+    spec: { all: [{ dim: "deployment_status", op: "in", values: ["unassigned", "pending", "seeking"] }], any: [], not: [] },
+  },
+  {
+    id: "near_completion",
+    label: "Near completion (75–99%)",
+    registry: "trainees",
+    roles: ["supervisor", "instructor", "coordinator", "director"],
+    spec: { all: [{ dim: "hours_band", op: "in", values: ["75-99"] }], any: [], not: [] },
+  },
+  {
+    id: "supervisors_owing_eval",
+    label: "Supervisors owing evaluations",
+    registry: "supervisors",
+    roles: ["coordinator", "director"],
+    spec: { all: [{ dim: "owes_evaluation", op: "eq", values: [true] }], any: [], not: [] },
+  },
+  {
+    id: "supervisors_incomplete_profile",
+    label: "Supervisors with incomplete profiles",
+    registry: "supervisors",
+    roles: ["coordinator", "director"],
+    spec: { all: [{ dim: "profile_incomplete", op: "eq", values: [true] }], any: [], not: [] },
+  },
+  {
+    id: "all_coordinators",
+    label: "All active OJT coordinators",
+    registry: "coordinators",
+    roles: ["coordinator", "director"],
+    spec: { all: [], any: [], not: [] },
+  },
+]);
 
 export function registerMessageRoutes(app: express.Express, deps: Dependencies): void {
   const { pool, requireRole, createNotification } = deps;
 
   async function person(role: Role, id: string): Promise<Person | null> {
     const { table, id: column } = TABLE[role];
-    const extra = role === "student" ? ", supervisor_id" : "";
+    const extra = role === "student" ? ", supervisor_id, block_id, term_id" : "";
     const result = await pool.query(
       `SELECT ${column} AS id, name, email, COALESCE(is_active, TRUE) AS active${extra} FROM ${table} WHERE ${column} = $1`,
       [id]
     );
     const row = result.rows[0];
-    return row ? { role, id: String(row.id), name: row.name, email: row.email, active: row.active, supervisor_id: row.supervisor_id ?? null } : null;
+    return row
+      ? {
+          role,
+          id: String(row.id),
+          name: row.name,
+          email: row.email,
+          active: row.active,
+          supervisor_id: row.supervisor_id ?? null,
+          block_id: row.block_id ?? null,
+          term_id: row.term_id ?? null,
+        }
+      : null;
   }
 
   const NOT_FOUND = { status: 404, message: "That person was not found." };
-  const NOT_YOURS = { status: 403, message: "You can write to your own supervisor or interns, and to the OJT coordinator." };
+  const NOT_YOURS = { status: 403, message: "You can write to your own supervisor, instructor, interns, or the OJT coordinator." };
 
-  /** Whether a coordinator may see this student or supervisor: inside their scope. */
-  async function inCoordinatorScope(to: Person): Promise<boolean> {
+  /** Whether a coordinator or director may see this student or supervisor: inside their scope. */
+  async function inStaffScope(to: Person): Promise<boolean> {
     if (to.role === "student") return traineeInScope(pool, currentScope(), to.id);
     if (to.role === "supervisor") return supervisorInScope(pool, currentScope(), to.id);
     return true;
   }
 
-  /**
-   * Why `from` may not write to `to` (null: nobody by that id), as the status
-   * and words to answer, or null when they may. Someone missing and someone
-   * the sender may not reach get the same answer (see the top of the file).
-   */
   async function refusal(from: Person, to: Person | null): Promise<{ status: number; message: string } | null> {
-    if (to && from.role === to.role && sameId(from.id, to.id)) return { status: 403, message: "You cannot write to yourself." };
-    if (from.role === "coordinator") {
-      if (!to || !(await inCoordinatorScope(to))) return NOT_FOUND;
+    if (to && from.role === to.role && sameId(from.id, to.id)) {
+      return { status: 403, message: "You cannot write to yourself." };
+    }
+    if (from.role === "coordinator" || from.role === "director") {
+      if (!to || !(await inStaffScope(to))) return NOT_FOUND;
     } else {
-      // "The coordinator" is someone holding a live coordinator grant: an instructor is a coordinators row too.
-      const coordinator = to !== null && to.role === "coordinator" && (await pool.query(`SELECT 1 FROM coordinators c WHERE c.coordinator_id = $1 AND ${liveCoordinatorSql("c.coordinator_id")}`, [to.id])).rows.length > 0;
+      const coordinator =
+        to !== null &&
+        to.role === "coordinator" &&
+        (
+          await pool.query(
+            `SELECT 1 FROM coordinators c WHERE c.coordinator_id = $1 AND ${liveCoordinatorSql("c.coordinator_id")}`,
+            [to.id]
+          )
+        ).rows.length > 0;
+      const myInstructor =
+        from.role === "student" &&
+        to !== null &&
+        to.role === "coordinator" &&
+        from.block_id != null &&
+        (
+          await pool.query(
+            `SELECT 1 FROM instructor_sections isec
+             WHERE isec.account_id = $1 AND isec.block_id = $2
+               AND ($3::int IS NULL OR isec.term_id = $3::int)
+             LIMIT 1`,
+            [to.id, from.block_id, from.term_id ?? null]
+          )
+        ).rows.length > 0;
       const mine =
         to !== null &&
         (coordinator ||
+          myInstructor ||
           (from.role === "student" && to.role === "supervisor" && sameId(from.supervisor_id, to.id)) ||
           (from.role === "supervisor" && to.role === "student" && sameId(to.supervisor_id, from.id)));
       if (!mine) return NOT_YOURS;
@@ -135,14 +296,15 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     return null;
   }
 
-  /** Stores one message, notifies and emails the recipient, and says how it went. */
+  /** Stores one message, notifies and optionally emails the recipient. */
   async function deliver(
     threadId: number,
     subject: string,
     contextLabel: string | null,
     from: Person,
     to: Person,
-    body: string
+    body: string,
+    opts?: { skipEmail?: boolean }
   ): Promise<{ id: number; email_status: string; delivery: string }> {
     const stored = await pool.query<{ id: number }>(
       `INSERT INTO messages (thread_id, sender_role, sender_id, sender_name, recipient_role, recipient_id, body)
@@ -155,7 +317,13 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     const link = `${HOME[to.role]}?thread=${threadId}`;
     try {
       await createNotification({
-        ...(to.role === "student" ? { studentId: to.id } : to.role === "supervisor" ? { supervisorId: to.id } : { coordinatorId: to.id }),
+        ...(to.role === "student"
+          ? { studentId: to.id }
+          : to.role === "supervisor"
+            ? { supervisorId: to.id }
+            : to.role === "director"
+              ? { directorId: to.id }
+              : { coordinatorId: to.id }),
         title: "New message",
         message: `${from.name} (${ROLE_NAME[from.role]}) wrote to you: "${subject}". Open it to read and reply.`,
         type: "message",
@@ -167,7 +335,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     }
 
     let status = "off";
-    if (isEmailConfigured()) {
+    if (!opts?.skipEmail && isEmailConfigured()) {
       if (!to.email) {
         status = "no_address";
       } else {
@@ -186,7 +354,6 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
               from.email ? `Or reply to this email: it goes to ${from.email}.` : "",
             ].join("\n"),
             replyTo: from.email ?? undefined,
-            // Below password resets: when the day's allowance runs low, resets still go out.
             kind: "routine",
           });
           status = "sent";
@@ -200,13 +367,28 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     return { id: messageId, email_status: status, delivery: DELIVERY[status] };
   }
 
-  /** Refuses when the sender has used the day's messages. */
+  /** Refuses when the sender has used the day's 1-to-1 messages (excludes batch fan-outs). */
   async function overLimit(sender: { role: Role; id: string }): Promise<boolean> {
     const sent = await pool.query<{ n: number }>(
-      `SELECT COUNT(*)::int AS n FROM messages WHERE sender_role = $1 AND sender_id = $2 AND created_at >= CURRENT_DATE`,
+      `SELECT COUNT(*)::int AS n
+       FROM messages m
+       JOIN message_threads t ON t.id = m.thread_id
+       WHERE m.sender_role = $1 AND m.sender_id = $2
+         AND m.created_at >= CURRENT_DATE
+         AND t.batch_id IS NULL`,
       [sender.role, sender.id]
     );
     return sent.rows[0].n >= MESSAGES_PER_DAY;
+  }
+
+  async function overBatchLimit(sender: { role: Role; id: string }): Promise<boolean> {
+    const sent = await pool.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n
+       FROM message_batches
+       WHERE sender_role = $1 AND sender_id = $2 AND created_at >= CURRENT_DATE`,
+      [sender.role, sender.id]
+    );
+    return sent.rows[0].n >= MESSAGE_BATCHES_PER_DAY;
   }
 
   const readBody = (raw: unknown): { body: string } | { problem: string } => {
@@ -216,8 +398,506 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     return { body };
   };
 
+  /** Resolve group recipients using the unified filter engine + role-specific guards. */
+  async function resolveGroupRecipients(
+    auth: { role: Role; id: string; activeRole?: string },
+    registryName: GroupRegistry,
+    spec: FilterSpec,
+    opts: { teamId?: number | null; blockId?: number | null; excludeIds?: string[] }
+  ): Promise<{ recipients: Array<{ role: Role; id: string; name: string; subtitle?: string }>; description: string }> {
+    const isInstructor = auth.role === "coordinator" && auth.activeRole === "instructor";
+
+    if (auth.role === "supervisor" && registryName !== "trainees") {
+      throw new BadFilter("Supervisors can only send group messages to their own interns.");
+    }
+    if (isInstructor && registryName !== "trainees") {
+      throw new BadFilter("Instructors can only send group messages to students in their sections.");
+    }
+
+    const excludeSet = new Set((opts.excludeIds ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean));
+    const descriptionParts: string[] = [];
+
+    if (registryName === "coordinators") {
+      const qClause = spec.all.find((c) => c.dim === "q");
+      const qVal = qClause && typeof qClause.values?.[0] === "string" ? qClause.values[0].trim() : "";
+      const params: unknown[] = [auth.id];
+      let where = `COALESCE(c.is_active, TRUE) = TRUE AND LOWER(TRIM(c.coordinator_id)) <> LOWER(TRIM($1))`;
+      if (qVal) {
+        params.push(`%${qVal.replace(/[%_\\]/g, "\\$&")}%`);
+        where += ` AND (c.name ILIKE $${params.length} OR c.email ILIKE $${params.length} OR COALESCE(c.department, '') ILIKE $${params.length})`;
+        descriptionParts.push(`matching "${qVal}"`);
+      }
+      const rows = await pool.query(
+        `SELECT c.coordinator_id AS id, c.name, COALESCE(c.department, c.position, 'OJT Coordinator') AS subtitle
+         FROM coordinators c
+         WHERE ${where}
+         ORDER BY c.name ASC`,
+        params
+      );
+      const recipients = rows.rows
+        .filter((r) => !excludeSet.has(String(r.id).trim().toLowerCase()))
+        .map((r) => ({ role: "coordinator" as Role, id: String(r.id), name: String(r.name), subtitle: String(r.subtitle ?? "") }));
+      return {
+        recipients,
+        description: descriptionParts.length ? `Coordinators (${descriptionParts.join(", ")})` : "All active OJT coordinators",
+      };
+    }
+
+    const registry = getRegistry(registryName);
+    if (!registry) throw new BadFilter("Unsupported recipient group.");
+
+    // Apply optional teamId (supervisor) or blockId (instructor/staff)
+    const effectiveSpec: FilterSpec = {
+      all: [...spec.all],
+      any: [...spec.any],
+      not: [...spec.not],
+    };
+
+    if (opts.blockId && registryName === "trainees") {
+      effectiveSpec.all.push({ dim: "block_id", op: "in", values: [String(opts.blockId)] });
+    }
+
+    let teamMemberIds: Set<string> | null = null;
+    if (opts.teamId && auth.role === "supervisor" && registryName === "trainees") {
+      const teamRes = await pool.query(
+        `SELECT tg.name, tgm.student_id
+         FROM task_groups tg
+         LEFT JOIN task_group_members tgm ON tgm.group_id = tg.id
+         WHERE tg.id = $1 AND tg.supervisor_id = $2`,
+        [opts.teamId, auth.id]
+      );
+      if (teamRes.rows.length === 0) throw new BadFilter("Team not found.");
+      descriptionParts.push(`Team: ${teamRes.rows[0].name}`);
+      teamMemberIds = new Set(
+        teamRes.rows.map((r) => String(r.student_id ?? "").trim().toLowerCase()).filter(Boolean)
+      );
+    }
+
+    const scope = currentScope();
+    const built = buildQuery(registry, effectiveSpec, scope, { unpaged: true });
+    const result = await pool.query<Record<string, unknown>>(built.sql, built.values);
+    const idKey = registryName === "trainees" ? "student_id" : "supervisor_id";
+    const targetRole: Role = registryName === "trainees" ? "student" : "supervisor";
+
+    const seen = new Set<string>();
+    const recipients: Array<{ role: Role; id: string; name: string; subtitle?: string }> = [];
+    for (const row of result.rows) {
+      const id = String(row[idKey] ?? "").trim();
+      if (!id) continue;
+      const key = id.toLowerCase();
+      if (seen.has(key) || excludeSet.has(key)) continue;
+      if (teamMemberIds && !teamMemberIds.has(key)) continue;
+      seen.add(key);
+      const subtitle =
+        registryName === "trainees"
+          ? [row.program_code || row.program, row.company].filter(Boolean).join(" · ")
+          : String(row.company_name ?? row.company ?? "");
+      recipients.push({ role: targetRole, id, name: String(row.name ?? id), subtitle });
+    }
+
+    const specDesc = describeSpec(registry, effectiveSpec);
+    if (specDesc) descriptionParts.push(specDesc);
+    const baseLabel = registryName === "trainees" ? "Trainees" : "Supervisors";
+    return {
+      recipients,
+      description: descriptionParts.length ? `${baseLabel}: ${descriptionParts.join(" · ")}` : `All ${baseLabel.toLowerCase()} in scope`,
+    };
+  }
+
+  /**
+   * Role-aware recipient directory & group options for the Messaging FAB.
+   * Supports optional ?q= search across permitted individual recipients.
+   */
+  app.get("/api/messages/recipients/options", requireRole(ALL_MESSAGING_ROLES), async (req, res) => {
+    try {
+      const auth = (req as Authed).auth!;
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      const effectiveRole: "student" | "supervisor" | "instructor" | "coordinator" | "director" =
+        auth.role === "coordinator" && auth.activeRole === "instructor" ? "instructor" : auth.role;
+
+      const quickContacts: Array<{ role: Role; id: string; name: string; subtitle: string; badge: string }> = [];
+      let teams: Array<{ id: number; name: string; member_count: number }> = [];
+      let sections: Array<{ block_id: number; label: string; subject_code: string | null; student_count: number }> = [];
+      let savedViews: Array<{ id: number; name: string; registry: string; spec: FilterSpec }> = [];
+
+      if (effectiveRole === "student") {
+        const me = await person("student", auth.id);
+        if (!me) return res.status(401).json({ message: "Sign in again." });
+        if (me.supervisor_id) {
+          const sup = await person("supervisor", me.supervisor_id);
+          if (sup && sup.active) {
+            quickContacts.push({ role: "supervisor", id: sup.id, name: sup.name, subtitle: sup.email ?? "Your OJT supervisor", badge: "Supervisor" });
+          }
+        }
+        if (me.block_id != null) {
+          const instRows = await pool.query(
+            `SELECT DISTINCT c.coordinator_id AS id, c.name, c.email, isec.subject_code
+             FROM instructor_sections isec
+             JOIN coordinators c ON c.coordinator_id = isec.account_id
+             WHERE isec.block_id = $1 AND ($2::int IS NULL OR isec.term_id = $2::int)
+               AND COALESCE(c.is_active, TRUE) = TRUE
+             ORDER BY c.name ASC`,
+            [me.block_id, me.term_id ?? null]
+          );
+          for (const r of instRows.rows) {
+            quickContacts.push({
+              role: "coordinator",
+              id: String(r.id),
+              name: String(r.name),
+              subtitle: r.subject_code ? `Subject Instructor (${r.subject_code})` : "Subject Instructor",
+              badge: "Instructor",
+            });
+          }
+        }
+        const coordRows = await pool.query(
+          `SELECT c.coordinator_id AS id, c.name, c.department, c.position
+           FROM coordinators c
+           WHERE COALESCE(c.is_active, TRUE) = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}
+           ORDER BY c.name ASC LIMIT 20`
+        );
+        for (const r of coordRows.rows) {
+          if (quickContacts.some((c) => c.role === "coordinator" && sameId(c.id, r.id))) continue;
+          quickContacts.push({
+            role: "coordinator",
+            id: String(r.id),
+            name: String(r.name),
+            subtitle: r.department || r.position || "OJT Coordinator",
+            badge: "Coordinator",
+          });
+        }
+      } else if (effectiveRole === "supervisor") {
+        const [coordRows, teamRows, internRows] = await Promise.all([
+          pool.query(
+            `SELECT c.coordinator_id AS id, c.name, c.department
+             FROM coordinators c
+             WHERE COALESCE(c.is_active, TRUE) = TRUE AND ${liveCoordinatorSql("c.coordinator_id")}
+             ORDER BY c.name ASC LIMIT 20`
+          ),
+          pool.query(
+            `SELECT tg.id, tg.name, COUNT(tgm.student_id)::int AS member_count
+             FROM task_groups tg
+             LEFT JOIN task_group_members tgm ON tgm.group_id = tg.id
+             WHERE tg.supervisor_id = $1
+             GROUP BY tg.id, tg.name
+             ORDER BY tg.name ASC`,
+            [auth.id]
+          ),
+          pool.query(
+            `SELECT student_id AS id, name, program
+             FROM students
+             WHERE LOWER(TRIM(supervisor_id)) = LOWER(TRIM($1))
+               AND COALESCE(is_active, TRUE) = TRUE
+               ${q ? "AND (name ILIKE $2 OR student_id ILIKE $2)" : ""}
+             ORDER BY name ASC LIMIT 40`,
+            q ? [auth.id, `%${q.replace(/[%_\\]/g, "\\$&")}%`] : [auth.id]
+          ),
+        ]);
+        for (const r of coordRows.rows) {
+          quickContacts.push({ role: "coordinator", id: String(r.id), name: String(r.name), subtitle: r.department || "OJT Coordinator", badge: "Coordinator" });
+        }
+        for (const r of internRows.rows) {
+          quickContacts.push({ role: "student", id: String(r.id), name: String(r.name), subtitle: r.program || "Intern", badge: "Intern" });
+        }
+        teams = teamRows.rows;
+      } else {
+        // instructor, coordinator, director
+        if (effectiveRole === "instructor") {
+          const secRows = await pool.query(
+            `SELECT isec.block_id,
+                    CONCAT_WS(' ', p.short_code, CONCAT(b.year_level, b.section)) AS label,
+                    isec.subject_code,
+                    COUNT(DISTINCT s.student_id)::int AS student_count
+             FROM instructor_sections isec
+             JOIN blocks b ON b.id = isec.block_id
+             LEFT JOIN programs p ON p.id = b.program_id
+             LEFT JOIN students s ON s.block_id = b.id AND COALESCE(s.is_active, TRUE) = TRUE
+             WHERE isec.account_id = $1
+             GROUP BY isec.block_id, p.short_code, b.year_level, b.section, isec.subject_code
+             ORDER BY label ASC`,
+            [auth.id]
+          );
+          sections = secRows.rows;
+        }
+
+        // Individual search across scoped trainees, supervisors, coordinators, directors
+        const traineesReg = getRegistry("trainees");
+        const scope = currentScope();
+        if (traineesReg) {
+          const spec: FilterSpec = q
+            ? { all: [{ dim: "q", op: "text", values: [q] }], any: [], not: [] }
+            : { all: [], any: [], not: [] };
+          const built = buildQuery(traineesReg, spec, scope, { page: 1, size: 15 });
+          const resT = await pool.query<Record<string, unknown>>(built.sql, built.values);
+          for (const r of resT.rows) {
+            quickContacts.push({
+              role: "student",
+              id: String(r.student_id),
+              name: String(r.name ?? r.student_id),
+              subtitle: [r.program_code || r.program, r.company].filter(Boolean).join(" · ") || "Trainee",
+              badge: "Trainee",
+            });
+          }
+        }
+
+        if (effectiveRole === "coordinator" || effectiveRole === "director") {
+          const supReg = getRegistry("supervisors");
+          if (supReg) {
+            const spec: FilterSpec = q
+              ? { all: [{ dim: "q", op: "text", values: [q] }], any: [], not: [] }
+              : { all: [], any: [], not: [] };
+            const built = buildQuery(supReg, spec, scope, { page: 1, size: 10 });
+            const resS = await pool.query<Record<string, unknown>>(built.sql, built.values);
+            for (const r of resS.rows) {
+              quickContacts.push({
+                role: "supervisor",
+                id: String(r.supervisor_id),
+                name: String(r.name ?? r.supervisor_id),
+                subtitle: String(r.company_name ?? r.company ?? "Supervisor"),
+                badge: "Supervisor",
+              });
+            }
+          }
+
+          const [coordRows, dirRows, viewRows] = await Promise.all([
+            pool.query(
+              `SELECT coordinator_id AS id, name, department
+               FROM coordinators
+               WHERE COALESCE(is_active, TRUE) = TRUE
+                 AND LOWER(TRIM(coordinator_id)) <> LOWER(TRIM($1))
+                 ${q ? "AND (name ILIKE $2 OR email ILIKE $2)" : ""}
+               ORDER BY name ASC LIMIT 10`,
+              q ? [auth.id, `%${q.replace(/[%_\\]/g, "\\$&")}%`] : [auth.id]
+            ),
+            pool.query(
+              `SELECT director_id AS id, name, position
+               FROM directors
+               WHERE COALESCE(is_active, TRUE) = TRUE
+                 AND LOWER(TRIM(director_id)) <> LOWER(TRIM($1))
+                 ${q ? "AND (name ILIKE $2 OR email ILIKE $2)" : ""}
+               ORDER BY name ASC LIMIT 5`,
+              q ? [auth.id, `%${q.replace(/[%_\\]/g, "\\$&")}%`] : [auth.id]
+            ),
+            pool.query(
+              `SELECT id, name, registry, spec
+               FROM filter_views
+               WHERE registry IN ('trainees', 'supervisors')
+                 AND (owner_id = $1 OR shared_with IN ('campus', 'college'))
+               ORDER BY name ASC LIMIT 25`,
+              [auth.id]
+            ),
+          ]);
+          for (const r of coordRows.rows) {
+            quickContacts.push({ role: "coordinator", id: String(r.id), name: String(r.name), subtitle: r.department || "OJT Coordinator", badge: "Coordinator" });
+          }
+          for (const r of dirRows.rows) {
+            quickContacts.push({ role: "director", id: String(r.id), name: String(r.name), subtitle: r.position || "OJT Director", badge: "Director" });
+          }
+          savedViews = viewRows.rows;
+        }
+      }
+
+      const canGroup = effectiveRole !== "student";
+      const registries: GroupRegistry[] =
+        effectiveRole === "coordinator" || effectiveRole === "director"
+          ? ["trainees", "supervisors", "coordinators"]
+          : effectiveRole === "supervisor" || effectiveRole === "instructor"
+            ? ["trainees"]
+            : [];
+      const presets = canGroup
+        ? MESSAGE_GROUP_PRESETS.filter((p) => p.roles.includes(effectiveRole))
+        : [];
+
+      const filteredQuick = q && effectiveRole === "student"
+        ? quickContacts.filter((c) => `${c.name} ${c.subtitle} ${c.badge}`.toLowerCase().includes(q.toLowerCase()))
+        : quickContacts;
+
+      return res.json({
+        role: effectiveRole,
+        can_group: canGroup,
+        registries,
+        quick_contacts: filteredQuick,
+        teams,
+        sections,
+        presets,
+        saved_views: savedViews,
+      });
+    } catch (error) {
+      console.error("MESSAGE RECIPIENT OPTIONS ERROR:", error);
+      return res.status(500).json({ message: "Failed to load message recipients." });
+    }
+  });
+
+  /** Preview filtered group message audience & issue a 15-minute signed previewToken. */
+  app.post("/api/messages/group/preview", requireRole(GROUP_MESSAGING_ROLES), async (req, res) => {
+    try {
+      const auth = (req as Authed).auth!;
+      const registryName = req.body?.registry as GroupRegistry;
+      if (registryName !== "trainees" && registryName !== "supervisors" && registryName !== "coordinators") {
+        return res.status(400).json({ message: "Choose a valid recipient group." });
+      }
+      const spec = parseFilter(req.body?.spec ?? { all: [], any: [], not: [] });
+      const teamId = req.body?.teamId != null ? Number(req.body.teamId) : null;
+      const blockId = req.body?.blockId != null ? Number(req.body.blockId) : null;
+      const excludeIds = Array.isArray(req.body?.excludeIds)
+        ? req.body.excludeIds.filter((x: unknown): x is string => typeof x === "string")
+        : [];
+
+      const { recipients, description } = await resolveGroupRecipients(auth, registryName, spec, {
+        teamId: Number.isFinite(teamId) ? teamId : null,
+        blockId: Number.isFinite(blockId) ? blockId : null,
+        excludeIds,
+      });
+
+      const total = recipients.length;
+      const previewToken = signGroupPreviewToken({
+        actorId: auth.id,
+        actorRole: auth.role,
+        registry: registryName,
+        spec,
+        teamId: Number.isFinite(teamId) ? teamId : null,
+        blockId: Number.isFinite(blockId) ? blockId : null,
+        excludeIds,
+        total,
+        description,
+        exp: Date.now() + PREVIEW_TTL_MS,
+      });
+
+      return res.json({
+        registry: registryName,
+        total,
+        tier: total <= 15 ? "small" : total <= 50 ? "medium" : "large",
+        requiresConfirmCount: total > 50,
+        description,
+        sample: recipients.slice(0, 50),
+        previewToken,
+      });
+    } catch (error) {
+      if (error instanceof BadFilter) {
+        return res.status(400).json({ message: error.message });
+      }
+      console.error("GROUP MESSAGE PREVIEW ERROR:", error);
+      return res.status(500).json({ message: "Failed to preview recipients." });
+    }
+  });
+
+  /** Send a group message (private 1-to-1 fan-out linked by message_batches.id). */
+  app.post("/api/messages/group/send", requireRole(GROUP_MESSAGING_ROLES), async (req, res) => {
+    try {
+      const auth = (req as Authed).auth!;
+      const previewToken = typeof req.body?.previewToken === "string" ? req.body.previewToken : "";
+      const verified = verifyGroupPreviewToken(previewToken);
+      if (!verified || verified.actorRole !== auth.role || !sameId(verified.actorId, auth.id)) {
+        return res.status(400).json({ message: "Recipient preview expired. Preview the group again before sending." });
+      }
+      if (verified.total === 0) {
+        return res.status(400).json({ message: "No recipients match this filter." });
+      }
+      if (verified.total > 50 && Number(req.body?.confirmCount) !== verified.total) {
+        return res.status(400).json({
+          message: `Type ${verified.total} to confirm sending to this large group.`,
+        });
+      }
+
+      const subject = typeof req.body?.subject === "string" ? req.body.subject.trim() : "";
+      if (subject.length < 2 || subject.length > SUBJECT_MAX_LENGTH) {
+        return res.status(400).json({ message: `Give the message a subject (up to ${SUBJECT_MAX_LENGTH} characters).` });
+      }
+      const read = readBody(req.body?.body);
+      if ("problem" in read) return res.status(400).json({ message: read.problem });
+
+      const from = await person(auth.role, auth.id);
+      if (!from) return res.status(401).json({ message: "Sign in again." });
+      if (await overBatchLimit(from)) {
+        return res.status(429).json({
+          code: "MESSAGE_BATCH_LIMIT",
+          message: `You have sent ${MESSAGE_BATCHES_PER_DAY} group messages today. Try again tomorrow.`,
+        });
+      }
+
+      const { recipients, description } = await resolveGroupRecipients(auth, verified.registry, verified.spec, {
+        teamId: verified.teamId,
+        blockId: verified.blockId,
+        excludeIds: verified.excludeIds,
+      });
+      if (recipients.length === 0) {
+        return res.status(400).json({ message: "No active recipients match this filter." });
+      }
+
+      const batchInsert = await pool.query<{ id: number }>(
+        `INSERT INTO message_batches
+           (sender_role, sender_id, sender_name, registry, filter_spec, audience_description, subject, body, recipient_count, status)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, 'sending')
+         RETURNING id`,
+        [
+          from.role,
+          from.id,
+          from.name,
+          verified.registry,
+          JSON.stringify(verified.spec),
+          description,
+          subject,
+          read.body,
+          recipients.length,
+        ]
+      );
+      const batchId = batchInsert.rows[0].id;
+      const skipEmail = recipients.length > 25;
+
+      let deliveredCount = 0;
+      for (const r of recipients) {
+        const to = await person(r.role, r.id);
+        if (!to || !to.active) continue;
+        const thread = await pool.query<{ id: number }>(
+          `INSERT INTO message_threads
+             (subject, context_label, party_a_role, party_a_id, party_b_role, party_b_id, created_by_role, created_by_id, batch_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $3, $4, $7)
+           RETURNING id`,
+          [subject, description.slice(0, 120), from.role, from.id, to.role, to.id, batchId]
+        );
+        await deliver(thread.rows[0].id, subject, description.slice(0, 120), from, to, read.body, { skipEmail });
+        deliveredCount += 1;
+      }
+
+      await pool.query(
+        `UPDATE message_batches SET delivered_count = $2, status = 'sent', sent_at = NOW() WHERE id = $1`,
+        [batchId, deliveredCount]
+      );
+
+      return res.status(201).json({
+        batch_id: batchId,
+        recipient_count: recipients.length,
+        delivered_count: deliveredCount,
+        message: `Sent to ${deliveredCount} ${deliveredCount === 1 ? "person" : "people"}. Replies will appear privately in your inbox.`,
+      });
+    } catch (error) {
+      if (error instanceof BadFilter) return res.status(400).json({ message: error.message });
+      console.error("GROUP MESSAGE SEND ERROR:", error);
+      return res.status(500).json({ message: "Failed to send the group message." });
+    }
+  });
+
+  /** List recent group message batches sent by the signed-in user. */
+  app.get("/api/messages/batches", requireRole(GROUP_MESSAGING_ROLES), async (req, res) => {
+    try {
+      const auth = (req as Authed).auth!;
+      const rows = await pool.query(
+        `SELECT id, registry, audience_description, subject, LEFT(body, 90) AS preview,
+                recipient_count, delivered_count, status, created_at, sent_at
+         FROM message_batches
+         WHERE sender_role = $1 AND LOWER(TRIM(sender_id)) = LOWER(TRIM($2))
+         ORDER BY created_at DESC, id DESC
+         LIMIT 30`,
+        [auth.role, auth.id]
+      );
+      return res.json({ batches: rows.rows });
+    } catch (error) {
+      console.error("LIST MESSAGE BATCHES ERROR:", error);
+      return res.status(500).json({ message: "Failed to load group messages." });
+    }
+  });
+
   /** The To line of the composer: who someone is, if the signed-in person may write to them. */
-  app.get("/api/messages/recipient/:role/:id", requireRole(["student", "supervisor", "coordinator"]), async (req, res) => {
+  app.get("/api/messages/recipient/:role/:id", requireRole(ALL_MESSAGING_ROLES), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
       if (!isRole(req.params.role)) return res.status(404).json({ message: "That person was not found." });
@@ -232,7 +912,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     }
   });
 
-  app.post("/api/messages", requireRole(["student", "supervisor", "coordinator"]), async (req, res) => {
+  app.post("/api/messages", requireRole(ALL_MESSAGING_ROLES), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
       if (!isRole(req.body?.to_role) || typeof req.body?.to_id !== "string" || !req.body.to_id.trim()) {
@@ -289,16 +969,11 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     return { thread, other };
   }
 
-  /**
-   * PSU redesign: the signed-in person's threads, newest first, for the
-   * Messages page (More, Messages). Each with the other person, the last
-   * message's first words and how many are unread. Fifty at most.
-   */
-  app.get("/api/messages/threads", requireRole(["student", "supervisor", "coordinator"]), async (req, res) => {
+  app.get("/api/messages/threads", requireRole(ALL_MESSAGING_ROLES), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
       const threads = await pool.query(
-        `SELECT t.id, t.subject, t.context_label, t.last_message_at,
+        `SELECT t.id, t.subject, t.context_label, t.last_message_at, t.batch_id,
                 t.party_a_role, t.party_a_id, t.party_b_role, t.party_b_id,
                 (SELECT LEFT(m.body, 90) FROM messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_body,
                 (SELECT COUNT(*)::int FROM messages m
@@ -320,6 +995,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
             id: row.id,
             subject: row.subject,
             context_label: row.context_label,
+            batch_id: row.batch_id ?? null,
             last_message_at: row.last_message_at,
             last_body: row.last_body,
             unread: row.unread,
@@ -334,7 +1010,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     }
   });
 
-  app.get("/api/messages/threads/:id", requireRole(["student", "supervisor", "coordinator"]), async (req, res) => {
+  app.get("/api/messages/threads/:id", requireRole(ALL_MESSAGING_ROLES), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
       const found = await threadFor(String(req.params.id), auth);
@@ -345,7 +1021,6 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
          FROM messages WHERE thread_id = $1 ORDER BY created_at, id`,
         [found.thread.id]
       );
-      // Opening it reads what was sent to this person.
       await pool.query(
         `UPDATE messages SET read_at = NOW() WHERE thread_id = $1 AND recipient_role = $2 AND recipient_id = $3 AND read_at IS NULL`,
         [found.thread.id, auth.role, auth.id]
@@ -369,7 +1044,6 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
             sender_name: row.sender_name,
             body: row.body,
             created_at: row.created_at,
-            // How a message of one's own was delivered; not shown for the other person's.
             ...(mine ? { delivery: DELIVERY[row.email_status] } : {}),
           };
         }),
@@ -380,7 +1054,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
     }
   });
 
-  app.post("/api/messages/threads/:id", requireRole(["student", "supervisor", "coordinator"]), async (req, res) => {
+  app.post("/api/messages/threads/:id", requireRole(ALL_MESSAGING_ROLES), async (req, res) => {
     try {
       const auth = (req as Authed).auth!;
       const found = await threadFor(String(req.params.id), auth);
@@ -390,7 +1064,6 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       const [from, to] = await Promise.all([person(auth.role, auth.id), person(found.other.role, found.other.id)]);
       if (!from) return res.status(401).json({ message: "Sign in again." });
       if (!to || !to.active) return res.status(409).json({ message: "That account is no longer active, so the reply was not sent." });
-      // The same rule as a new message: an intern moved to another supervisor is no longer written to by the old one.
       const refused = await refusal(from, to);
       if (refused) return res.status(refused.status).json({ message: refused.message });
       if (await overLimit(from)) {

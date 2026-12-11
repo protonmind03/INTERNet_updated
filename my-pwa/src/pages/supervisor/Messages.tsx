@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ComposeMessage from "../../components/ComposeMessage";
+import MessageFab from "../../components/MessageFab";
 import MessagesList from "../../components/MessagesList";
 import { Button } from "../../components/ui";
 import SupervisorLayout from "../../layouts/SupervisorLayout";
@@ -23,6 +24,7 @@ export default function SupervisorMessages() {
       }
     >
       <MessagesList role="supervisor" />
+      <MessageFab role="supervisor" />
       {writing && coordinator && (
         <ComposeMessage
           role="supervisor"

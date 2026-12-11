@@ -131,6 +131,7 @@ import { registerConsoleRoutes } from "./routes/console";
 import { registerOfflineTimeInRoutes } from "./routes/offlineTimeIn";
 import { registerAppealRoutes } from "./routes/appeals";
 import { registerMessageRoutes } from "./routes/messages";
+import { composeFullName, composePhilippineAddress, computeAgeFromDateOfBirth, registerFormPrefillRoutes } from "./routes/formPrefill";
 import { registerAccountDetailRoutes } from "./routes/accountDetails";
 import { registerProjectionRoutes } from "./routes/projections";
 import { registerAttachmentRoutes } from "./routes/attachments";
@@ -6419,14 +6420,39 @@ app.get(
     const result = await pool.query(
       `
       SELECT
-        s.company AS name,
+        COALESCE(c.name, s.company, '') AS name,
         COALESCE(sup.name, '') AS supervisor,
-        COALESCE(supervisor_department_name(sup), '') AS department,
-        ''::text AS address
+        COALESCE(
+          CASE WHEN dep.is_unassigned THEN NULL ELSE dep.name END,
+          supervisor_department_name(sup),
+          ''
+        ) AS department,
+        COALESCE(
+          NULLIF(TRIM(br.address), ''),
+          NULLIF(TRIM(c.address), ''),
+          NULLIF(TRIM(CONCAT_WS(', ', NULLIF(TRIM(br.municipality), ''), NULLIF(TRIM(br.province), ''))), ''),
+          NULLIF(TRIM(CONCAT_WS(', ', NULLIF(TRIM(c.municipality), ''), NULLIF(TRIM(c.province), ''))), ''),
+          ''
+        ) AS address,
+        COALESCE(c.contact_person, '') AS contact_person,
+        COALESCE(c.contact_phone, '') AS contact_phone,
+        COALESCE(c.contact_email, '') AS contact_email,
+        TO_CHAR(d.start_date, 'YYYY-MM-DD') AS start_date,
+        TO_CHAR(d.end_date, 'YYYY-MM-DD') AS end_date,
+        COALESCE(d.role_task, '') AS role_task
       FROM students s
+      LEFT JOIN deployments d
+        ON d.student_id::text = s.student_id::text AND d.end_date IS NULL
+      LEFT JOIN companies c
+        ON c.id = COALESCE(d.company_id, s.company_id)
+      LEFT JOIN branches br
+        ON br.id = d.branch_id
+      LEFT JOIN departments dep
+        ON dep.id = d.department_id
       LEFT JOIN supervisors sup
-        ON sup.supervisor_id::text = s.supervisor_id::text
+        ON sup.supervisor_id::text = COALESCE(d.supervisor_id, s.supervisor_id)::text
       WHERE s.student_id::text = $1::text
+      LIMIT 1
       `,
       [studentId]
     );
@@ -9295,9 +9321,21 @@ app.get(
       `
       SELECT s.student_id, s.email, s.name, s.program, s.company, s.supervisor_id,
         s.required_hours, s.is_active,
-        s.phone, s.emergency_contact_name, s.emergency_contact_phone,
+        s.phone, s.home_phone, s.emergency_contact_name, s.emergency_contact_phone, s.emergency_contact_address,
         -- Migration 078: optional, the student's own.
         s.sex, s.sss_number, s.pagibig_number,
+        -- Migration 115: PSU Student Master File structured life data for pre-filled, locked forms.
+        s.first_name, s.middle_name, s.last_name, s.suffix,
+        s.student_batch, s.student_class, s.province_origin, s.nationality, s.religion,
+        TO_CHAR(s.date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+        s.place_of_birth, s.civil_status, s.birth_order, s.lrn, s.mother_tongue,
+        s.address_region, s.address_province, s.address_city, s.address_zip, s.address_barangay, s.address_street,
+        s.current_address, s.home_address,
+        s.guardian_name, s.guardian_phone, s.guardian_relationship, s.guardian_job,
+        s.guardian_address_region, s.guardian_address_province, s.guardian_address_city,
+        s.guardian_address_zip, s.guardian_address_barangay, s.guardian_address_street,
+        s.financial_source,
+        b.year_level, b.section,
         -- PSU redesign (migration 071): the program's or major's organisation mark for Profile.
         p.short_code AS program_code, m.name AS major,
         COALESCE(m.mark_key, p.mark_key) AS org_mark_key,
@@ -9307,6 +9345,7 @@ app.get(
       LEFT JOIN programs p ON p.id = s.program_id
       LEFT JOIN majors m ON m.id = s.major_id
       LEFT JOIN colleges c ON c.id = p.college_id
+      LEFT JOIN blocks b ON b.id = s.block_id
       WHERE s.student_id = $1
       `,
       [studentId]
@@ -9356,8 +9395,13 @@ app.get(
       [studentId]
     );
 
+    const studentRow = {
+      ...result.rows[0],
+      age: computeAgeFromDateOfBirth(result.rows[0].date_of_birth),
+    };
+
     return res.json({
-      student: result.rows[0],
+      student: studentRow,
       coordinator: coordinator.rows[0] ?? null,
       supervisor: supervisorCard?.rows[0] ?? null,
       term: term.rows[0] ?? null,
@@ -9456,12 +9500,14 @@ app.put(
         return value.length > max ? null : { sent: true, value: value || null };
       };
       const phone = read("phone", 20);
+      const homePhone = read("home_phone", 20);
       const contactName = read("emergency_contact_name", 150);
       const contactPhone = read("emergency_contact_phone", 20);
-      if (!phone || !contactName || !contactPhone) {
+      const contactAddress = read("emergency_contact_address", 300);
+      if (!phone || !homePhone || !contactName || !contactPhone || !contactAddress) {
         return res.status(400).json({ message: "Those contact details are not readable." });
       }
-      for (const number of [phone.value, contactPhone.value]) {
+      for (const number of [phone.value, homePhone.value, contactPhone.value]) {
         if (number && !PHONE_PATTERN.test(number)) {
           return res.status(400).json({
             message: "Write phone numbers with 7 to 20 digits. Spaces, +, - and brackets are fine.",
@@ -9476,16 +9522,20 @@ app.put(
         `
         UPDATE students SET
           phone = CASE WHEN $2 THEN $3 ELSE phone END,
-          emergency_contact_name = CASE WHEN $4 THEN $5 ELSE emergency_contact_name END,
-          emergency_contact_phone = CASE WHEN $6 THEN $7 ELSE emergency_contact_phone END
+          home_phone = CASE WHEN $4 THEN $5 ELSE home_phone END,
+          emergency_contact_name = CASE WHEN $6 THEN $7 ELSE emergency_contact_name END,
+          emergency_contact_phone = CASE WHEN $8 THEN $9 ELSE emergency_contact_phone END,
+          emergency_contact_address = CASE WHEN $10 THEN $11 ELSE emergency_contact_address END
         WHERE student_id = $1
-        RETURNING phone, emergency_contact_name, emergency_contact_phone
+        RETURNING phone, home_phone, emergency_contact_name, emergency_contact_phone, emergency_contact_address
         `,
         [
           studentId,
           phone.sent, phone.value,
+          homePhone.sent, homePhone.value,
           contactName.sent, contactName.value,
           contactPhone.sent, contactPhone.value,
+          contactAddress.sent, contactAddress.value,
         ]
       );
       if (result.rows.length === 0) {
@@ -9538,6 +9588,77 @@ app.put(
       if (sent("sex") && sex !== null && sex !== "female" && sex !== "male") {
         return res.status(400).json({ message: "Choose female or male, or leave it empty." });
       }
+      const civilStatus = body.civil_status === null || body.civil_status === "" ? null : body.civil_status;
+      if (
+        sent("civil_status") &&
+        civilStatus !== null &&
+        !["single", "married", "widowed", "separated"].includes(String(civilStatus))
+      ) {
+        return res.status(400).json({ message: "Choose a valid civil status, or leave it empty." });
+      }
+      const dateOfBirth = body.date_of_birth === null || body.date_of_birth === "" ? null : body.date_of_birth;
+      if (sent("date_of_birth") && dateOfBirth !== null) {
+        if (typeof dateOfBirth !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
+          return res.status(400).json({ message: "Enter your date of birth in YYYY-MM-DD format." });
+        }
+        const computedAge = computeAgeFromDateOfBirth(dateOfBirth);
+        if (computedAge === null || computedAge < 14 || computedAge > 90) {
+          return res.status(400).json({ message: "Check your date of birth and save again." });
+        }
+      }
+      const readText = (key: string, max: number): { sent: boolean; value: string | null } | "bad" => {
+        if (!sent(key)) return { sent: false, value: null };
+        if (body[key] === null || body[key] === "") return { sent: true, value: null };
+        if (typeof body[key] !== "string") return "bad";
+        const trimmed = (body[key] as string).trim();
+        if (trimmed.length > max) return "bad";
+        return { sent: true, value: trimmed || null };
+      };
+      const TEXT_LIMITS: Record<string, number> = {
+        first_name: 80,
+        middle_name: 80,
+        last_name: 80,
+        suffix: 20,
+        student_batch: 20,
+        student_class: 40,
+        province_origin: 100,
+        nationality: 80,
+        religion: 100,
+        place_of_birth: 150,
+        birth_order: 30,
+        lrn: 30,
+        mother_tongue: 80,
+        address_region: 80,
+        address_province: 100,
+        address_city: 100,
+        address_zip: 15,
+        address_barangay: 100,
+        address_street: 200,
+        current_address: 300,
+        home_address: 300,
+        home_phone: 30,
+        guardian_name: 150,
+        guardian_phone: 30,
+        guardian_relationship: 60,
+        guardian_job: 120,
+        guardian_address_region: 80,
+        guardian_address_province: 100,
+        guardian_address_city: 100,
+        guardian_address_zip: 15,
+        guardian_address_barangay: 100,
+        guardian_address_street: 200,
+        emergency_contact_address: 300,
+        financial_source: 100,
+      };
+      const textUpdates: Record<string, string | null> = {};
+      for (const [col, max] of Object.entries(TEXT_LIMITS)) {
+        const parsed = readText(col, max);
+        if (parsed === "bad") {
+          return res.status(400).json({ message: "One or more personal details are too long or not readable." });
+        }
+        if (parsed.sent) textUpdates[col] = parsed.value;
+      }
+
       const numbers: Record<string, string | null> = {};
       for (const kind of Object.keys(GOVERNMENT_NUMBERS) as (keyof typeof GOVERNMENT_NUMBERS)[]) {
         if (!sent(kind)) continue;
@@ -9545,26 +9666,100 @@ app.put(
         if (value === "bad") return res.status(400).json({ message: `${GOVERNMENT_NUMBERS[kind].label} Check it and save again.` });
         numbers[kind] = value;
       }
-      const changed = ["sex", ...Object.keys(numbers)].filter(sent);
+
+      const updates: Array<{ col: string; val: unknown; cast?: string }> = [];
+      if (sent("sex")) updates.push({ col: "sex", val: sex });
+      if (sent("civil_status")) updates.push({ col: "civil_status", val: civilStatus });
+      if (sent("date_of_birth")) updates.push({ col: "date_of_birth", val: dateOfBirth, cast: "::date" });
+      for (const [col, val] of Object.entries(numbers)) updates.push({ col, val });
+      for (const [col, val] of Object.entries(textUpdates)) updates.push({ col, val });
+
+      const changed = updates.map((u) => u.col);
       if (changed.length === 0) return res.status(400).json({ message: "Nothing to save." });
 
+      const setSql = updates.map((u, i) => `${u.col} = $${i + 2}${u.cast ?? ""}`).join(", ");
       const result = await pool.query(
-        `UPDATE students SET
-           sex = CASE WHEN $2 THEN $3 ELSE sex END,
-           sss_number = CASE WHEN $4 THEN $5 ELSE sss_number END,
-           pagibig_number = CASE WHEN $6 THEN $7 ELSE pagibig_number END
+        `UPDATE students SET ${setSql}
          WHERE student_id = $1
-         RETURNING sex, sss_number, pagibig_number`,
-        [
-          studentId,
-          sent("sex"), sex,
-          sent("sss_number"), numbers.sss_number ?? null,
-          sent("pagibig_number"), numbers.pagibig_number ?? null,
-        ]
+         RETURNING name, sex, sss_number, pagibig_number,
+                   first_name, middle_name, last_name, suffix,
+                   student_batch, student_class, province_origin, nationality, religion,
+                   TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth,
+                   place_of_birth, civil_status, birth_order, lrn, mother_tongue,
+                   address_region, address_province, address_city, address_zip, address_barangay, address_street,
+                   current_address, home_address, home_phone,
+                   guardian_name, guardian_phone, guardian_relationship, guardian_job,
+                   guardian_address_region, guardian_address_province, guardian_address_city,
+                   guardian_address_zip, guardian_address_barangay, guardian_address_street,
+                   emergency_contact_address, financial_source`,
+        [studentId, ...updates.map((u) => u.val)]
       );
       if (result.rows.length === 0) return res.status(404).json({ message: "Student not found." });
+
+      // Keep legacy `name`, `current_address`, and `home_address` synchronized
+      let personal = result.rows[0];
+      const syncCols: string[] = [];
+      const syncVals: unknown[] = [studentId];
+      if (sent("first_name") || sent("middle_name") || sent("last_name") || sent("suffix")) {
+        const syncedName = composeFullName(personal);
+        if (syncedName && syncedName !== personal.name) {
+          syncVals.push(syncedName);
+          syncCols.push(`name = $${syncVals.length}`);
+          personal = { ...personal, name: syncedName };
+        }
+      }
+      if (
+        sent("address_street") ||
+        sent("address_barangay") ||
+        sent("address_city") ||
+        sent("address_province") ||
+        sent("address_zip") ||
+        sent("address_region")
+      ) {
+        const composedCur = composePhilippineAddress({
+          street: personal.address_street,
+          barangay: personal.address_barangay,
+          city: personal.address_city,
+          province: personal.address_province,
+          zip: personal.address_zip,
+          region: personal.address_region,
+          fallback: personal.current_address,
+        });
+        if (composedCur !== (personal.current_address ?? "")) {
+          syncVals.push(composedCur || null);
+          syncCols.push(`current_address = $${syncVals.length}`);
+          personal = { ...personal, current_address: composedCur || null };
+        }
+      }
+      if (
+        sent("guardian_address_street") ||
+        sent("guardian_address_barangay") ||
+        sent("guardian_address_city") ||
+        sent("guardian_address_province") ||
+        sent("guardian_address_zip") ||
+        sent("guardian_address_region")
+      ) {
+        const composedHome = composePhilippineAddress({
+          street: personal.guardian_address_street,
+          barangay: personal.guardian_address_barangay,
+          city: personal.guardian_address_city,
+          province: personal.guardian_address_province,
+          zip: personal.guardian_address_zip,
+          region: personal.guardian_address_region,
+          fallback: personal.home_address,
+        });
+        if (composedHome !== (personal.home_address ?? "")) {
+          syncVals.push(composedHome || null);
+          syncCols.push(`home_address = $${syncVals.length}`);
+          personal = { ...personal, home_address: composedHome || null };
+        }
+      }
+      if (syncCols.length > 0) {
+        await pool.query(`UPDATE students SET ${syncCols.join(", ")} WHERE student_id = $1`, syncVals);
+      }
+      personal = { ...personal, age: computeAgeFromDateOfBirth(personal.date_of_birth) };
       // `changed` names the fields for the audit log, never their values.
-      return res.json({ message: "Details saved.", personal: result.rows[0], changed });
+      return res.json({ message: "Details saved.", personal, changed });
     } catch (error) {
       console.error("UPDATE STUDENT PERSONAL ERROR:", error);
       return res.status(500).json({ message: "Failed to save your details." });
@@ -11165,6 +11360,7 @@ app.get(
 
 registerAppealRoutes(app, { pool, requireRole, createNotification, notifyCoordinators, syncCompletion });
 registerMessageRoutes(app, { pool, requireRole, createNotification });
+registerFormPrefillRoutes(app, { pool, requireRole });
 registerAccountDetailRoutes(app, { pool, requireRole, requireCoordinator });
 registerSupervisorProfileRoutes(app, { pool, requireRole, requireCoordinator, savePrivateFile, deletePrivateFile });
 registerProjectionRoutes(app, { pool, requireRole });

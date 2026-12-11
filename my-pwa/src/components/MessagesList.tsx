@@ -24,7 +24,12 @@ type ThreadRow = {
   with: { role: string; name: string };
 };
 
-const ROLE_WORD: Record<string, string> = { student: "Trainee", supervisor: "Supervisor", coordinator: "Coordinator" };
+const ROLE_WORD: Record<string, string> = {
+  student: "Trainee",
+  supervisor: "Supervisor",
+  coordinator: "Coordinator",
+  director: "OJT Director",
+};
 
 export default function MessagesList({ role }: { role: SessionRole }) {
   const [threads, setThreads] = useState<ThreadRow[] | null>(null);
@@ -44,13 +49,17 @@ export default function MessagesList({ role }: { role: SessionRole }) {
     }
   }, [role]);
 
-  // Load again when a thread closes (its messages are now read) and when a notification arrives.
+  // Load again when a thread closes (its messages are now read) and when a notification or new message arrives.
   useEffect(() => {
     if (openId) return;
     const refresh = () => void load();
     refresh();
     window.addEventListener("internet-notification", refresh);
-    return () => window.removeEventListener("internet-notification", refresh);
+    window.addEventListener("internet-messages-changed", refresh);
+    return () => {
+      window.removeEventListener("internet-notification", refresh);
+      window.removeEventListener("internet-messages-changed", refresh);
+    };
   }, [load, openId]);
 
   if (error) return <ErrorNotice message={error} onRetry={() => void load()} />;

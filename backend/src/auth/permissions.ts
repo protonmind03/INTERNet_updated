@@ -239,6 +239,7 @@ export type RoutePermission = Permission & { byRole?: Partial<Record<Role, Permi
 export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   // trainee profile
   "GET /api/students/:studentId/profile": { resource: "trainee", action: "read" },
+  "GET /api/students/:studentId/form-prefill": { resource: "trainee", action: "read" },
   "PUT /api/students/:studentId/profile": { resource: "trainee", action: "update" },
   "GET /api/student/:studentId": { resource: "trainee", action: "read" },
   "GET /api/coordinator/students": { resource: "trainee", action: "read" },
@@ -350,6 +351,10 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   // announcement / message
   "GET /api/announcements": { resource: "announcement", action: "read" },
   "POST /api/messages": { resource: "announcement", action: "send" },
+  "GET /api/messages/recipients/options": { resource: "announcement", action: "read" },
+  "POST /api/messages/group/preview": { resource: "announcement", action: "send" },
+  "POST /api/messages/group/send": { resource: "announcement", action: "send" },
+  "GET /api/messages/batches": { resource: "announcement", action: "read" },
   "GET /api/coordinator/announcements": { resource: "announcement", action: "read" },
   "POST /api/coordinator/announcements": { resource: "announcement", action: "send" },
   "PUT /api/admin/notice": { resource: "announcement", action: "send" },

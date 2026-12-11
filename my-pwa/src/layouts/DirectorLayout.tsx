@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useRoleTheme } from "../brand/useRoleTheme";
+import MessageThreadHost from "../components/MessageThreadHost";
 import NotificationBell from "../components/NotificationBell";
 import RoleShell, { type SideItem } from "../components/RoleShell";
 import type { DockGroup, DockItem } from "../components/RoleDock";
@@ -55,6 +56,7 @@ const MORE: DockGroup[] = [
   {
     label: "You",
     items: [
+      { label: "Messages", path: "/director/messages", icon: "chat" },
       { label: "Notifications", path: "/director/notifications", icon: "bell" },
       { label: "Help", path: "/director/help", icon: "help" },
     ],
@@ -71,7 +73,8 @@ const SIDE: SideItem[] = [
   { label: "Evaluation form", path: "/director/evaluation-form", icon: "clipboard" },
   { label: "Rules", path: "/director/rules", icon: "sliders" },
   { label: "Reports", path: "/director/reports", icon: "chart", section: "Reports" },
-  { label: "Notifications", path: "/director/notifications", icon: "bell", section: "You" },
+  { label: "Messages", path: "/director/messages", icon: "chat", section: "You" },
+  { label: "Notifications", path: "/director/notifications", icon: "bell" },
   { label: "Help", path: "/director/help", icon: "help" },
 ];
 
@@ -135,6 +138,7 @@ export default function DirectorLayout({
         </div>
       </RoleShell>
 
+      <MessageThreadHost role="director" />
       <ConfirmDialog
         open={confirmSignOut}
         title="Sign out?"

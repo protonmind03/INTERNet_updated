@@ -23,7 +23,7 @@ import { ProgramMark } from "../../brand/MarkImages";
 import { programCodeOf } from "../../brand/psuMarks";
 import SignatureCard from "./SignatureCard";
 import { resolutionPath } from "./resolutionTabs";
-import { GovernmentNumbersCard, SexCard, type Personal } from "./PersonalDetails";
+import { GovernmentNumbersCard, LifeDataCard, type Personal } from "./PersonalDetails";
 
 type StudentProfile = {
   student_id: string;
@@ -98,8 +98,23 @@ export default function StudentProfilePage() {
     void Promise.resolve().then(load);
   }, [load]);
 
-  // The header ring: how much of the profile is filled in (mobile, emergency contact, signature).
-  const checks = [Boolean(profile?.phone), Boolean(profile?.emergency_contact_name && profile?.emergency_contact_phone), signatureHint.startsWith("Saved")];
+  // The header ring: how much of the profile is filled in (life data, mobile, emergency contact, signature).
+  const lifeDataDone = Boolean(
+    profile?.first_name &&
+      profile?.last_name &&
+      profile?.date_of_birth &&
+      profile?.sex &&
+      profile?.civil_status &&
+      profile?.current_address &&
+      profile?.home_address &&
+      (profile?.guardian_name || profile?.emergency_contact_name)
+  );
+  const checks = [
+    lifeDataDone,
+    Boolean(profile?.phone),
+    Boolean(profile?.emergency_contact_name && profile?.emergency_contact_phone),
+    signatureHint.startsWith("Saved"),
+  ];
   const done = checks.filter(Boolean).length;
 
   const profileChanged =
@@ -178,11 +193,15 @@ export default function StudentProfilePage() {
             </form>
           </Card>
           {studentId && profile && (
-            <SexCard
-              key={`sex-${studentId}`}
+            <LifeDataCard
+              key={`life-${studentId}`}
               studentId={studentId}
               personal={profile}
-              onSaved={(personal) => setProfile((current) => (current ? { ...current, ...personal } : current))}
+              emergencyContactName={profile.emergency_contact_name}
+              onSaved={(personal) => {
+                setProfile((current) => (current ? { ...current, ...personal } : current));
+                if (personal.name) setName(personal.name);
+              }}
             />
           )}
           {studentId && <PasswordForm role="student" accountId={studentId} />}

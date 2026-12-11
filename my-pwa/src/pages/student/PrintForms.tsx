@@ -101,7 +101,7 @@ function PrintFormsBody() {
   const asked = params.get("form");
   const key: Key = (FORMS.find((item) => item.key === asked)?.key ?? RECORD.find((item) => item.key === asked)?.key ?? "application") as Key;
   const record = RECORD.find((item) => item.key === key);
-  const { fields, change } = usePrintFields();
+  const { fields, change, lockedFields, missingProfileFields, prefillContacts } = usePrintFields();
   const { attendance } = useTimeIn();
   const header = useTimeRecordHeader("student", student?.student_id, null);
   const journals = useJournals(key === "weekly");
@@ -114,7 +114,13 @@ function PrintFormsBody() {
   const weekly = fields && key === "weekly" ? weeklyFrom(journals ?? [], attendance.logs, header, fields) : null;
   const blocks = !fields ? [] : timeframe ? timeframeBlocks(timeframe) : weekly ? weeklyBlocks(weekly) : blocksFor(key as FormKey, fields);
   // The answers for the form's official file, when its template has a version in force (FormButtons).
-  const library = !fields ? undefined : timeframe ? timeframeData(timeframe, campus) : weekly ? weeklyData(weekly, campus) : fieldsData(fields, campus);
+  const library = !fields
+    ? undefined
+    : timeframe
+      ? timeframeData(timeframe, campus, prefillContacts.instructorName || fields.instructor || undefined)
+      : weekly
+        ? weeklyData(weekly, campus)
+        : fieldsData(fields, campus, prefillContacts);
   // The Weekly Report prints on the version its newest week was started on; the other forms have no submission yet.
   const pinned = weekly ? weeklyPin(journals ?? []) : undefined;
   const verifiedDays = attendance.logs.filter((log) => log.time_in && log.status === "Verified").length;
@@ -170,7 +176,20 @@ function PrintFormsBody() {
           <h2 id="form-fields" className="text-[16px] font-extrabold text-slate-900">
             {meta.title}
           </h2>
-          <p className="mt-0.5 text-[13px] text-slate-600">{record ? record.line : FORMS.find((item) => item.key === key)?.line}. What you type stays on this device.</p>
+          <p className="mt-0.5 text-[13px] text-slate-600">
+            {record ? record.line : FORMS.find((item) => item.key === key)?.line}. Locked fields come from your profile and official records.
+          </p>
+          {missingProfileFields.length > 0 && (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950">
+              <p className="font-semibold">Complete your profile to auto-fill locked fields</p>
+              <p className="mt-0.5 text-amber-900">
+                Missing: {missingProfileFields.map((f) => f.label).join(", ")}.{" "}
+                <Link to="/profile" className="font-bold text-psu-800 underline">
+                  Update in Account Settings →
+                </Link>
+              </p>
+            </div>
+          )}
           {key === "timeframe" && (
             <p className="mt-3 rounded-xl bg-psu-50 px-3 py-2 text-[13px] text-psu-900">
               <b>{verifiedDays}</b> verified {verifiedDays === 1 ? "day" : "days"} so far. A day shows here once your supervisor verifies it.
@@ -190,12 +209,33 @@ function PrintFormsBody() {
               <fieldset key={group.title} className="mt-4">
                 <legend className="eyebrow mb-2 text-psu-800">{group.title}</legend>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                  {group.keys.map((field: keyof Fields) => (
-                    <label key={field} className={WIDE.includes(field) ? "sm:col-span-2 lg:col-span-1 xl:col-span-2" : ""}>
-                      <span className="mb-1 block text-[12.5px] font-bold text-slate-700">{LABELS[field]}</span>
-                      <input value={fields[field]} onChange={(event) => change(field, event.target.value)} className="field" />
-                    </label>
-                  ))}
+                  {group.keys.map((field: keyof Fields) => {
+                    const lock = lockedFields[field];
+                    return (
+                      <label key={field} className={WIDE.includes(field) ? "sm:col-span-2 lg:col-span-1 xl:col-span-2" : ""}>
+                        <span className="mb-1 flex items-center justify-between gap-2 text-[12.5px] font-bold text-slate-700">
+                          <span>{LABELS[field]}</span>
+                          {lock && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600"
+                              title={lock === "profile" ? "Pre-filled from your Account Settings" : "Pre-filled from official placement & academic records"}
+                            >
+                              <Icon name="lock" size={11} />
+                              {lock === "profile" ? "Profile" : "Record"}
+                            </span>
+                          )}
+                        </span>
+                        <input
+                          value={fields[field]}
+                          readOnly={Boolean(lock)}
+                          aria-readonly={Boolean(lock)}
+                          placeholder={lock === "profile" && !fields[field] ? "Fill in Account Settings" : undefined}
+                          onChange={(event) => !lock && change(field, event.target.value)}
+                          className={`field ${lock ? "cursor-not-allowed bg-slate-50 text-slate-700" : ""}`}
+                        />
+                      </label>
+                    );
+                  })}
                 </div>
               </fieldset>
             ))}

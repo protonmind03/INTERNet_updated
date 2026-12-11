@@ -196,6 +196,7 @@ const CoordinatorInstructors = page("coordinator", () => import("./pages/coordin
 // Plan B Task 6: the Subject Instructor's portal (a faculty account acting as one).
 const InstructorHome = page("coordinator", () => import("./pages/instructor/Home"));
 const InstructorTrainees = page("coordinator", () => import("./pages/instructor/Trainees"));
+const InstructorMessages = page("coordinator", () => import("./pages/instructor/Messages"));
 const InstructorProfile = page("coordinator", () => import("./pages/instructor/Profile"));
 const CoordinatorSiteVisits = page("coordinator", () => import("./pages/coordinator/SiteVisits"));
 const CoordinatorSystemStatus = page("coordinator", () => import("./pages/coordinator/SystemStatusPage"));
@@ -218,6 +219,7 @@ const DirectorRequirements = page("director", () => import("./pages/director/Req
 const DirectorEvaluationForm = page("director", () => import("./pages/director/EvaluationForm"));
 const DirectorReports = page("director", () => import("./pages/director/Reports"));
 const DirectorNotifications = page("director", () => import("./pages/director/Notifications"));
+const DirectorMessages = page("director", () => import("./pages/director/Messages"));
 const DirectorProfile = page("director", () => import("./pages/director/Profile"));
 // Plan A Task 9: approving new versions of the official forms.
 const DirectorTemplateApprovals = page("director", () => import("./pages/director/TemplateApprovals"));
@@ -598,6 +600,7 @@ function App() {
         <Route path="/director/evaluation-form" element={<DirectorEvaluationForm />} />
         <Route path="/director/reports" element={<DirectorReports />} />
         <Route path="/director/notifications" element={<DirectorNotifications />} />
+        <Route path="/director/messages" element={<DirectorMessages />} />
         <Route path="/director/profile" element={<DirectorProfile />} />
         <Route path="/director/help" element={<DirectorHelp />} />
         <Route path="/director/templates" element={<DirectorTemplateApprovals />} />
@@ -667,6 +670,7 @@ function App() {
         {/* Plan B Task 6: the Subject Instructor's portal. */}
         <Route path="/instructor/home" element={<InstructorHome />} />
         <Route path="/instructor/trainees" element={<InstructorTrainees />} />
+        <Route path="/instructor/messages" element={<InstructorMessages />} />
         <Route path="/instructor/profile" element={<InstructorProfile />} />
 
         <Route

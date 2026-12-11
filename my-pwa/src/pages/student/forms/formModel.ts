@@ -88,6 +88,48 @@ export const EMPTY: Fields = {
   jobDescription: "",
 };
 
+export type LockSource = "profile" | "system" | "editable";
+
+/**
+ * Field provenance for every student fill-out form:
+ * - "profile": Student life data edited in Account Settings; always locked on forms.
+ * - "system": Academic, deployment, agency, or public role data; locked whenever populated by the system.
+ * - "editable": Per-form transactional inputs (e.g. cedula, signed place, release date).
+ */
+export const LOCK_SOURCE: Record<keyof Fields, LockSource> = {
+  lastName: "profile",
+  firstName: "profile",
+  middleName: "profile",
+  age: "profile",
+  sex: "profile",
+  civilStatus: "profile",
+  contact: "profile",
+  guardian: "profile",
+  currentAddress: "profile",
+  homeAddress: "profile",
+  course: "system",
+  major: "system",
+  yearSection: "system",
+  hours: "system",
+  company: "system",
+  companyAddress: "system",
+  companyHead: "system",
+  companyContact: "system",
+  companyRep: "system",
+  from: "system",
+  to: "system",
+  instructor: "system",
+  jobDescription: "system",
+  releaseDate: "editable",
+  signedPlace: "editable",
+  resCertNo: "editable",
+  resCertDate: "editable",
+  resCertPlace: "editable",
+  guardianCertNo: "editable",
+  guardianCertDate: "editable",
+  guardianCertPlace: "editable",
+};
+
 export const LABELS: Record<keyof Fields, string> = {
   lastName: "Last name",
   firstName: "First name",

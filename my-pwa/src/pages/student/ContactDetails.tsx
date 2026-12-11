@@ -7,8 +7,10 @@ import { errorText, toast } from "../../lib/toast";
 
 export type Contact = {
   phone: string | null;
+  home_phone?: string | null;
   emergency_contact_name: string | null;
   emergency_contact_phone: string | null;
+  emergency_contact_address?: string | null;
 };
 
 export type Coordinator = {
@@ -63,19 +65,23 @@ export default function ContactDetails({
   onSaved: (contact: Contact) => void;
 }) {
   const [phone, setPhone] = useState(contact.phone || "");
+  const [homePhone, setHomePhone] = useState(contact.home_phone || "");
   const [name, setName] = useState(contact.emergency_contact_name || "");
   const [contactPhone, setContactPhone] = useState(contact.emergency_contact_phone || "");
+  const [contactAddress, setContactAddress] = useState(contact.emergency_contact_address || "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const changed =
     phone.trim() !== (contact.phone || "") ||
+    homePhone.trim() !== (contact.home_phone || "") ||
     name.trim() !== (contact.emergency_contact_name || "") ||
-    contactPhone.trim() !== (contact.emergency_contact_phone || "");
+    contactPhone.trim() !== (contact.emergency_contact_phone || "") ||
+    contactAddress.trim() !== (contact.emergency_contact_address || "");
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    for (const number of [phone.trim(), contactPhone.trim()]) {
+    for (const number of [phone.trim(), homePhone.trim(), contactPhone.trim()]) {
       if (number && !PHONE.test(number)) {
         return setError("Write phone numbers with 7 to 20 digits. Spaces, +, - and brackets are fine.");
       }
@@ -93,8 +99,10 @@ export default function ContactDetails({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phone: phone.trim(),
+            home_phone: homePhone.trim(),
             emergency_contact_name: name.trim(),
             emergency_contact_phone: contactPhone.trim(),
+            emergency_contact_address: contactAddress.trim(),
           }),
         })
       );
@@ -118,7 +126,7 @@ export default function ContactDetails({
           close to you if something happens at work.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <FormField label="Your mobile number" htmlFor="contact-phone" optional className="sm:col-span-2">
+          <FormField label="Mobile Phone No." htmlFor="contact-phone" optional>
             <input
               id="contact-phone"
               type="tel"
@@ -129,7 +137,17 @@ export default function ContactDetails({
               className="field"
             />
           </FormField>
-          <FormField label="Emergency contact" htmlFor="contact-name" optional hint="A parent, guardian or relative">
+          <FormField label="Home Phone No." htmlFor="contact-home-phone" optional>
+            <input
+              id="contact-home-phone"
+              type="tel"
+              maxLength={20}
+              value={homePhone}
+              onChange={(event) => setHomePhone(event.target.value)}
+              className="field"
+            />
+          </FormField>
+          <FormField label="In case of emergency — Contact Person" htmlFor="contact-name" optional hint="A parent, guardian or relative">
             <input
               id="contact-name"
               type="text"
@@ -139,13 +157,24 @@ export default function ContactDetails({
               className="field"
             />
           </FormField>
-          <FormField label="Their phone number" htmlFor="contact-emergency-phone" optional>
+          <FormField label="Contact Person's Number" htmlFor="contact-emergency-phone" optional>
             <input
               id="contact-emergency-phone"
               type="tel"
               maxLength={20}
               value={contactPhone}
               onChange={(event) => setContactPhone(event.target.value)}
+              className="field"
+            />
+          </FormField>
+          <FormField label="Contact Person's Address" htmlFor="contact-emergency-address" optional className="sm:col-span-2">
+            <input
+              id="contact-emergency-address"
+              type="text"
+              maxLength={300}
+              placeholder="Street, Barangay, Municipality/City, Province, Region"
+              value={contactAddress}
+              onChange={(event) => setContactAddress(event.target.value)}
               className="field"
             />
           </FormField>

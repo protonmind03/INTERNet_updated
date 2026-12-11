@@ -7,6 +7,7 @@ import { PH_PG_OPTIONS } from "../services/phTime";
 import { PRIVACY_NOTICE } from "../services/privacy";
 import { applyPlacement } from "../services/placementService";
 import { currentRemoteStore, deletePrivateFile, newStoredFileName, savePrivateFile } from "../services/privateFileStore";
+import { backfillDemoLifeData } from "./backfill-demo-life-data";
 
 const demoSupervisor = {
   id: "DEMO-SUP-0001",
@@ -525,6 +526,7 @@ async function seedDemoData() {
     }
 
     await seedAgencyDemo(client, written, { supervisor: supervisorPassword, student: studentPassword });
+    await backfillDemoLifeData(client);
 
     await client.query("COMMIT");
   } catch (error) {

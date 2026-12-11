@@ -25,9 +25,17 @@ function fullName(f: Pick<Fields, "firstName" | "middleName" | "lastName">): str
 }
 
 /** The pre-OJT forms (FM-AA-INT-01, 02, 03, 18 and the release form): the answers of Fill and print. */
-export function fieldsData(f: Fields, campus?: string): FillData {
+export function fieldsData(
+  f: Fields,
+  campus?: string,
+  contacts?: { coordinatorName?: string; directorName?: string }
+): FillData {
   return {
-    campus: { name: campusOf(campus) },
+    campus: {
+      name: campusOf(campus),
+      ...(contacts?.coordinatorName ? { coordinator_name: contacts.coordinatorName } : {}),
+      ...(contacts?.directorName ? { ced_name: contacts.directorName } : {}),
+    },
     student: {
       name: fullName(f),
       first_name: f.firstName,
@@ -61,11 +69,11 @@ export function fieldsData(f: Fields, campus?: string): FillData {
 }
 
 /** FM-AA-INT-17: every verified day, with the total. */
-export function timeframeData(d: TimeframeData, campus?: string): FillData {
+export function timeframeData(d: TimeframeData, campus?: string, instructorName?: string): FillData {
   const total = Math.round(d.days.reduce((sum, item) => sum + item.hours, 0) * 100) / 100;
   return {
     campus: { name: campusOf(campus) },
-    student: { name: d.name, year_course: d.yearCourse },
+    student: { name: d.name, year_course: d.yearCourse, ...(instructorName ? { instructor_name: instructorName } : {}) },
     company: { name: d.company, address: d.companyAddress },
     deployment: { required_hours: d.hours, hours_rendered: total },
     supervisor: { name: d.representative ?? "" },

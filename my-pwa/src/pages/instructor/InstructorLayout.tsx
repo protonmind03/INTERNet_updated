@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useRoleTheme } from "../../brand/useRoleTheme";
+import MessageThreadHost from "../../components/MessageThreadHost";
 import RoleShell, { type SideItem } from "../../components/RoleShell";
 import RoleSwitcher from "../../components/RoleSwitcher";
 import SavedDataNotice from "../../components/SavedDataNotice";
@@ -29,11 +30,13 @@ const HOME = "/instructor/home";
 const DOCK: DockItem[] = [
   { label: "Home", path: HOME, icon: "home" },
   { label: "Trainees", path: "/instructor/trainees", icon: "users" },
+  { label: "Messages", path: "/instructor/messages", icon: "chat" },
 ];
 
 const SIDE: SideItem[] = [
   { label: "Home", path: HOME, icon: "home" },
   { label: "Trainees", path: "/instructor/trainees", icon: "users" },
+  { label: "Messages", path: "/instructor/messages", icon: "chat" },
 ];
 
 export default function InstructorLayout({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
@@ -85,6 +88,7 @@ export default function InstructorLayout({ title, subtitle, children }: { title:
           {children}
         </div>
       </RoleShell>
+      <MessageThreadHost role="coordinator" />
       <ConfirmDialog
         open={confirmSignOut}
         title="Sign out?"
