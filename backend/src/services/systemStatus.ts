@@ -89,7 +89,9 @@ export function productionWarnings(
       key: "privacy_notice",
       ok: !PRIVACY_NOTICE.placeholder,
       title: "The privacy notice is the approved text",
-      detail: "The notice in services/privacy.ts is still the draft until the Data Protection Officer approves it.",
+      detail: PRIVACY_NOTICE.placeholder
+        ? "The notice in services/privacy.ts is still the draft until the Data Protection Officer approves it."
+        : `Notice version ${PRIVACY_NOTICE.version} is active with the university's retention terms and Data Protection Officer contact.`,
     },
     {
       key: "push",

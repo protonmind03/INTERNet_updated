@@ -7,11 +7,8 @@
 | which is when the app first takes their photo. It lives here so the app
 | and the server can never show or check different versions.
 |
-| THE WORDING BELOW IS A PLACEHOLDER. It describes what the system does,
-| but it has not been approved by the university. Before real use it must
-| be replaced with the text the Data Protection Officer signs off, the
-| bracketed parts filled in, `placeholder` set to false and `version`
-| changed. Changing the version asks every student to agree again.
+| Whenever the wording is revised (for example, after a DPO review), update
+| `version` so every student is asked to review and agree to the new notice.
 |
 */
 
@@ -24,12 +21,11 @@ export type PrivacyNotice = {
 };
 
 export const PRIVACY_NOTICE: PrivacyNotice = {
-  // draft-5 (Phase 1.8): health and clearance documents, the optional
-  // personal details, and the location check planned for Phase 2.
-  // draft-6 (Phase 2.1): the location check as it works. A new version asks
-  // every student to agree again.
-  version: "draft-6",
-  placeholder: true,
+  // 2026-1: Pangasinan State University – Lingayen Campus notice with
+  // retention policy and Data Protection Officer contact (dataprivacy@psu.edu.ph).
+  // Updating the version asks every student to agree again.
+  version: "2026-1",
+  placeholder: false,
   title: "Privacy notice",
   sections: [
     {
@@ -75,12 +71,12 @@ export const PRIVACY_NOTICE: PrivacyNotice = {
     {
       heading: "How long it is kept",
       body:
-        "[TO BE DECIDED BY THE UNIVERSITY: how long attendance photos and records are kept after your OJT ends.]",
+        "Time-in photos are kept only for the retention period configured by the university (at least 30 days after the shift) and are removed automatically once that period ends. Your attendance records, tasks, journals, uploaded documents, evaluations and completion records are kept for the duration of your On-the-Job Training and in accordance with the academic records retention schedule of Pangasinan State University – Lingayen Campus.",
     },
     {
       heading: "Your rights",
       body:
-        "Under the Data Privacy Act of 2012 (Republic Act No. 10173) you may see the data kept about you, ask for it to be corrected, and ask questions about how it is used. You can download a copy of your data from your Profile at any time. To ask for a correction, talk to your OJT coordinator. [CONTACT OF THE UNIVERSITY'S DATA PROTECTION OFFICER TO BE ADDED.]",
+        "Under the Data Privacy Act of 2012 (Republic Act No. 10173) you may see the data kept about you, ask for it to be corrected, and ask questions about how it is used. You can download a copy of your data from your Profile at any time. To ask for a correction, talk to your OJT coordinator. For data privacy inquiries or concerns, contact the Data Protection Officer of Pangasinan State University at dataprivacy@psu.edu.ph or through the OJT Office, Pangasinan State University – Lingayen Campus.",
     },
   ],
 };

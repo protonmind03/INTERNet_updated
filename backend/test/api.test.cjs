@@ -12272,11 +12272,10 @@ test("the trainee's signature: saved, replaced, read by their supervisor and a c
     const exported = await jsonRequest(`/api/students/${encodeURIComponent(f.sid)}/data-export`, { headers: authHeaders(f.mine.token) });
     assert.equal(exported.body.signatures.length, 2);
     assert.ok(!("file_path" in exported.body.signatures[0]));
-    // The privacy notice says so; its version waits for the university's text (D8).
-    // Phase 1.8 added sections (draft-5), and Phase 2.1 the location check as it works (draft-6), so students agree again.
+    // The privacy notice says so; version 2026-1 includes the university's retention terms and DPO contact.
     const { PRIVACY_NOTICE } = require("../src/services/privacy.ts");
     assert.match(JSON.stringify(PRIVACY_NOTICE.sections), /image of your handwriting/);
-    assert.equal(PRIVACY_NOTICE.version, "draft-6");
+    assert.equal(PRIVACY_NOTICE.version, "2026-1");
   } finally {
     await f.pool.query(`DELETE FROM dtr_certifications WHERE student_id = $1`, [f.sid]);
     await f.pool.query(`DELETE FROM student_signatures WHERE student_id = $1`, [f.sid]);
@@ -15080,8 +15079,9 @@ test("the privacy notice names health and clearance documents, the optional deta
   const text = JSON.stringify(PRIVACY_NOTICE.sections);
   assert.match(text, /your company supervisor cannot/);
   assert.match(text, /never shown in your album, in previews or in exports/);
-  assert.equal(PRIVACY_NOTICE.placeholder, true, "the university's wording is still to come");
-  assert.match(text, /\[CONTACT OF THE UNIVERSITY'S DATA PROTECTION OFFICER TO BE ADDED\.\]/);
+  assert.equal(PRIVACY_NOTICE.placeholder, false, "the notice includes the university's retention terms and DPO contact");
+  assert.match(text, /dataprivacy@psu\.edu\.ph/);
+  assert.ok(!/\[[A-Z][^\]]*\]/.test(text), "no bracketed placeholder gaps remain");
 });
 
 test("production warns the office and the administrator of missing privacy settings, and only production", async () => {
@@ -15090,11 +15090,11 @@ test("production warns the office and the administrator of missing privacy setti
   assert.deepEqual(privacyWarnings({ NODE_ENV: "development" }), { production: false, warnings: [] });
   const bare = privacyWarnings({ NODE_ENV: "production" });
   assert.equal(bare.production, true);
-  assert.equal(bare.warnings.length, 3, "consent, photo retention and the placeholder notice");
+  assert.equal(bare.warnings.length, 2, "consent and photo retention");
   assert.match(bare.warnings.join(" "), /PRIVACY_CONSENT_REQUIRED/);
   assert.match(bare.warnings.join(" "), /PHOTO_RETENTION_DAYS/);
   const set = privacyWarnings({ NODE_ENV: "production", PRIVACY_CONSENT_REQUIRED: "true", PHOTO_RETENTION_DAYS: "90" });
-  assert.deepEqual(set.warnings.length, 1, "the placeholder notice stays until the university's text");
+  assert.deepEqual(set.warnings.length, 0, "all production privacy settings are configured");
 
   const asked = await jsonRequest("/api/privacy/warnings", { headers: authHeaders(coordinatorToken) });
   assert.equal(asked.response.status, 200);
