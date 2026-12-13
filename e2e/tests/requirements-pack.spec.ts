@@ -30,7 +30,8 @@ test("a student gives the optional sex on Account and the SSS and Pag-IBIG numbe
   await openProfileGroup(page, "Account");
   const sex = page.getByLabel(/^Sex/);
   await expect(sex).toBeVisible();
-  await expect(page.getByText("Used only to choose which medical requirements you are asked for.")).toBeVisible();
+  // Since 1af33f9 the sex is part of the life-data card (Account), with its own hint.
+  await expect(page.getByText("Also used for medical requirements")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await openProfileGroup(page, "Contact");

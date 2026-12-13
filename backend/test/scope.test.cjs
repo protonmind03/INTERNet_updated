@@ -319,7 +319,9 @@ test("a Director or administrator made by createStaffAccount holds a system gran
       const made = await createStaffAccount(db, kind, `b-fx-${kind}-${stamp}@internet.test`, `${PREFIX}Made ${kind}`, { code: "LN", name: "Lingayen", coordinatorFrom: 600 }, { role: "admin", id: "B-FX-ACTOR" });
       const grants = (await db.query(`SELECT role, scope_kind, granted_by FROM role_grants WHERE account_kind = $1 AND account_id = $2 AND revoked_at IS NULL`, [kind, made.id])).rows;
       assert.deepEqual(grants, [{ role: kind, scope_kind: "system", granted_by: "B-FX-ACTOR" }], kind);
-      const audited = (await db.query(`SELECT 1 FROM audit_log WHERE action = 'grant.create' AND details->>'account_id' = $1`, [made.id])).rows;
+      // Only this transaction's rows: an id is the next free number, so one an earlier run made and
+      // removed can come back, and its old audit rows are kept (the log is append-only).
+      const audited = (await db.query(`SELECT 1 FROM audit_log WHERE action = 'grant.create' AND details->>'account_id' = $1 AND created_at >= NOW()`, [made.id])).rows;
       assert.equal(audited.length, 1, kind);
     }
   } finally {

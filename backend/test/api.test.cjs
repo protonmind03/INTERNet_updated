@@ -14397,7 +14397,10 @@ test("a temporary password goes to its owner by email only, and the old password
     );
     assert.ok((await login("coordinator", coordinator.email, coordinator.password)).token, "the old password still works");
     await pool.query(
-      `INSERT INTO login_attempts (key_hash, window_start, failures, locked_until) VALUES ($1, NOW(), 9, NOW() + INTERVAL '15 minutes')`,
+      // The sign-in just above counts an attempt and clears it after its answer has gone out,
+      // so the row may still be there: overwrite it rather than collide with it.
+      `INSERT INTO login_attempts (key_hash, window_start, failures, locked_until) VALUES ($1, NOW(), 9, NOW() + INTERVAL '15 minutes')
+       ON CONFLICT (key_hash) DO UPDATE SET window_start = EXCLUDED.window_start, failures = EXCLUDED.failures, locked_until = EXCLUDED.locked_until`,
       [attemptKey("coordinator", coordinator.id)]
     );
 
