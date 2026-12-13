@@ -87,7 +87,10 @@ test("push subscriptions and password reset reject anonymous or invalid requests
 
 test("optional delivery endpoints report unconfigured services explicitly", async () => {
   const pushKey = await jsonRequest("/api/push/vapid-public-key");
-  assert.equal(pushKey.response.status, 503);
+  // An answer, not a fault (audit F-35): no key, and it says push is off.
+  assert.equal(pushKey.response.status, 200);
+  assert.equal(pushKey.body.publicKey, null);
+  assert.equal(pushKey.body.configured, false);
 
   const reset = await jsonRequest("/api/auth/password-reset/request", {
     method: "POST",

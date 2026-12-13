@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /*
 |--------------------------------------------------------------------------
@@ -148,24 +148,55 @@ export type Station = { key: string; initials: string; name: string; hours: numb
  * a sample of stations is drawn, spread along the line; the counts are the
  * caller's text.
  */
+const STATION_PX = 34;
+const STATION_GAP_PX = 6;
+const PRIORITY: Record<Station["state"], number> = { behind: 0, "almost-done": 1, "on-the-way": 2 };
+
+/**
+ * Stations never overlap (WCAG 2.2 target size, audit Y-5): at the line's width, a station
+ * closer than one station and a gap to one already drawn is left out, the trainees behind
+ * kept first. The counts beside the line still cover everyone.
+ */
+function spacedStations(stations: Station[], required: number, trackPx: number): Array<Station & { share: number }> {
+  const minShare = trackPx > 0 ? (STATION_PX + STATION_GAP_PX) / trackPx : 0;
+  const kept: Array<Station & { share: number }> = [];
+  const ordered = stations
+    .map((station) => ({ ...station, share: required > 0 ? Math.max(0, Math.min(1, station.hours / required)) : 0 }))
+    .sort((a, b) => PRIORITY[a.state] - PRIORITY[b.state] || a.share - b.share);
+  for (const station of ordered) {
+    if (kept.every((other) => Math.abs(other.share - station.share) >= minShare)) kept.push(station);
+  }
+  return kept.sort((a, b) => a.share - b.share);
+}
+
 export function RouteLine({ stations, required, onOpen }: { stations: Station[]; required: number; onOpen?: (key: string) => void }) {
+  const line = useRef<HTMLDivElement | null>(null);
+  // A phone's width until measured; absolutely placed stations, so a re-measure moves nothing else.
+  const [trackPx, setTrackPx] = useState(320);
+  useEffect(() => {
+    const element = line.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setTrackPx(Math.max(0, entry.contentRect.width - 32)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const shown = spacedStations(stations, required, trackPx);
   return (
-    <div className="route-line" role="list" aria-label="Trainees along the required hours">
+    // Buttons cannot be list items (ARIA, audit F-36): open-able stations are a labelled group of buttons.
+    <div ref={line} className="route-line" role={onOpen ? "group" : "list"} aria-label="Trainees along the required hours">
       <div className="route-line-track" aria-hidden="true" />
-      {stations.map((station) => {
-        const share = required > 0 ? Math.max(0, Math.min(1, station.hours / required)) : 0;
+      {shown.map((station) => {
+        const share = station.share;
         const ring = station.state === "behind" ? "route-station--behind" : station.state === "almost-done" ? "route-station--done" : "";
         const words = station.state === "behind" ? "behind" : station.state === "almost-done" ? "almost done" : "on the way";
         const style = { left: `calc(16px + (100% - 32px) * ${share})` };
         const name = `${station.name}, ${Math.round(station.hours)} of ${required} hours, ${words}`;
         return onOpen ? (
-          <button key={station.key} type="button" role="listitem" aria-label={name} className={`route-station ${ring}`} style={style} onClick={() => onOpen(station.key)}>
-            <span aria-hidden="true">{station.initials}</span>
-          </button>
+          // The initials are drawn by CSS (data-initials) so the button's only name is the sentence:
+          // visible text missing from the name fails "label in name" (WCAG 2.5.3, audit Y-5).
+          <button key={station.key} type="button" aria-label={name} data-initials={station.initials} className={`route-station ${ring}`} style={style} onClick={() => onOpen(station.key)} />
         ) : (
-          <span key={station.key} role="listitem" aria-label={name} className={`route-station ${ring}`} style={style}>
-            <span aria-hidden="true">{station.initials}</span>
-          </span>
+          <span key={station.key} role="listitem" aria-label={name} data-initials={station.initials} className={`route-station ${ring}`} style={style} />
         );
       })}
     </div>

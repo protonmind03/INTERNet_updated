@@ -1837,12 +1837,16 @@ app.post(
 );
 
 app.get("/api/push/vapid-public-key", (_request, response) => {
+  // Push switched off is an answer, not a server fault: a 503 here put an error in every
+  // page's console where push is not set up (audit F-35). The app reads a null key as "off".
   if (!vapidPublicKey) {
-    return response.status(503).json({
+    return response.json({
+      publicKey: null,
+      configured: false,
       message: "Browser push notifications are not configured.",
     });
   }
-  return response.json({ publicKey: vapidPublicKey });
+  return response.json({ publicKey: vapidPublicKey, configured: true });
 });
 
 app.post(
