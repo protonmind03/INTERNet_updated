@@ -68,6 +68,16 @@ const DECISION_TONE: Record<Screening["decision"], "good" | "waiting" | "bad"> =
 const saveMoaFile = (companyId: number) =>
   saveFile(`${API_URL}/api/coordinator/company-records/${companyId}/moa`, withCoordinatorAuth(), "agreement");
 
+/** A signed agreement that a renewal replaced: kept, never deleted (audit Y-3). */
+type MoaVersion = { id: number; file_name: string | null; notarized: boolean; notarized_on: string | null; replaced_at: string };
+
+const saveMoaVersion = (companyId: number, version: MoaVersion) =>
+  saveFile(
+    `${API_URL}/api/coordinator/company-records/${companyId}/moa/history/${version.id}`,
+    withCoordinatorAuth(),
+    version.file_name || "earlier-agreement"
+  );
+
 /** On a company's page: its status, its MOA and its screenings. */
 export function HteSection({ company, onChanged }: { company: HteCompany; onChanged: () => void }) {
   const [nextStatus, setNextStatus] = useState<HteStatus | null>(null);
@@ -78,7 +88,22 @@ export function HteSection({ company, onChanged }: { company: HteCompany; onChan
   const [notarizing, setNotarizing] = useState(false);
   const [notarizedOn, setNotarizedOn] = useState(company.moa_notarized_on ?? "");
   const [moaError, setMoaError] = useState("");
+  const [moaVersions, setMoaVersions] = useState<MoaVersion[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
+
+  const loadMoaVersions = useCallback(async () => {
+    try {
+      const data = await coordinatorRequest<{ versions: MoaVersion[] }>(`/api/coordinator/company-records/${company.id}/moa/history`);
+      setMoaVersions(data.versions);
+    } catch {
+      // The current agreement still shows; the earlier ones are extra.
+      setMoaVersions([]);
+    }
+  }, [company.id]);
+
+  useEffect(() => {
+    void Promise.resolve().then(loadMoaVersions);
+  }, [loadMoaVersions]);
 
   const loadScreenings = useCallback(async () => {
     try {
@@ -127,6 +152,7 @@ export function HteSection({ company, onChanged }: { company: HteCompany; onChan
       if (!response.ok) throw new Error(data.message || "The agreement could not be uploaded.");
       toast.success(data.message);
       onChanged();
+      void loadMoaVersions();
     } catch (uploadError) {
       setMoaError(errorText(uploadError, "The agreement could not be uploaded."));
     }
@@ -215,6 +241,35 @@ export function HteSection({ company, onChanged }: { company: HteCompany; onChan
               </Button>
             </div>
             <div className="mt-2"><FormError message={moaError} /></div>
+            {company.moa_file && (
+              <p className="mt-2 text-xs text-slate-500">A replaced copy is kept below with its notarization.</p>
+            )}
+            {moaVersions.length > 0 && (
+              <div className="mt-3">
+                <h4 className="text-sm font-semibold text-slate-900">Earlier agreements</h4>
+                <ul className="mt-1 divide-y divide-slate-100">
+                  {moaVersions.map((version) => (
+                    <li key={version.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span className="min-w-0 text-sm text-slate-700">
+                        <span className="break-all">{version.file_name || "Signed copy"}</span>
+                        <span className="block text-xs text-slate-500">
+                          Replaced {formatDate(version.replaced_at)}
+                          {version.notarized ? ` · notarized${version.notarized_on ? ` ${formatDate(version.notarized_on)}` : ""}` : " · not notarized"}
+                        </span>
+                      </span>
+                      <Button
+                        variant="secondary"
+                        icon="download"
+                        aria-label={`Download ${version.file_name || "earlier agreement"}`}
+                        onClick={() => void saveMoaVersion(company.id, version).catch((error) => toast.error(errorText(error, "The agreement could not be opened.")))}
+                      >
+                        Download
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
       </Card>

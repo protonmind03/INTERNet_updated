@@ -651,6 +651,8 @@ const COMPANY_ROUTES: Record<string, string> = {
   "/api/coordinator/company-records/:id/screenings": "id",
   "/api/coordinator/company-records/:id/moa": "id",
   "/api/coordinator/company-records/:id/moa-notarized": "id",
+  "/api/coordinator/company-records/:id/moa/history": "id",
+  "/api/coordinator/company-records/:id/moa/history/:versionId": "id",
   "/api/coordinator/company-records/:id/programs": "id",
   "/api/coordinator/company-records/:id/geofence": "id",
 };

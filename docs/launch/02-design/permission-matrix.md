@@ -134,6 +134,8 @@ A representative route for every cell the API reaches today, and the routes Plan
 | `GET /api/coordinator/company-records/:id/page` | company.read |  |
 | `POST /api/coordinator/company-records` | company.create |  |
 | `POST /api/coordinator/company-records/:id/screenings` | company.update |  |
+| `GET /api/coordinator/company-records/:id/moa/history` | company.read |  |
+| `GET /api/coordinator/company-records/:id/moa/history/:versionId` | company.read |  |
 | `GET /api/coordinator/companies/:id/departments` | company.read |  |
 | `POST /api/coordinator/companies/:id/departments` | company.update |  |
 | `PUT /api/coordinator/companies/:id/departments/:departmentId` | company.update |  |

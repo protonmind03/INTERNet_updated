@@ -14831,6 +14831,28 @@ test("a private company is approved only after a passed screening, and only appr
     assert.equal((await jsonRequest(`/api/coordinator/company-records/${company.id}/moa-notarized`, jsonBody(coordinatorToken, "PUT", { notarized: true, notarized_on: "2026-11-18" }))).response.status, 200);
     const record = (await jsonRequest(`/api/coordinator/company-records/${company.id}/page`, { headers: authHeaders(coordinatorToken) })).body.company;
     assert.deepEqual([record.moa_notarized, record.moa_notarized_on, record.moa_file, record.status], [true, "2026-11-18", "moa.pdf", "suspended"]);
+
+    // A renewed MOA (audit Y-3): the one it replaces is kept with its notarization, still opens,
+    // and the new one starts un-notarized.
+    const history = () => jsonRequest(`/api/coordinator/company-records/${company.id}/moa/history`, { headers: authHeaders(coordinatorToken) });
+    assert.deepEqual((await history()).body.versions, []);
+    const renewal = new FormData();
+    renewal.set("file", new Blob([sampleFiles.png], { type: "image/png" }), "moa-2027.png");
+    const renewed = await fetch(new URL(`/api/coordinator/company-records/${company.id}/moa`, apiBaseUrl), { method: "POST", headers: authHeaders(coordinatorToken), body: renewal });
+    assert.equal(renewed.status, 201, await renewed.clone().text());
+    assert.equal((await renewed.json()).archived_previous, true);
+    const versions = (await history()).body.versions;
+    assert.equal(versions.length, 1);
+    assert.deepEqual([versions[0].file_name, versions[0].notarized, versions[0].notarized_on], ["moa.pdf", true, "2026-11-18"]);
+    const earlier = await fetch(new URL(`/api/coordinator/company-records/${company.id}/moa/history/${versions[0].id}`, apiBaseUrl), { headers: authHeaders(coordinatorToken) });
+    assert.equal(earlier.status, 200);
+    assert.match(Buffer.from(await earlier.arrayBuffer()).toString("latin1"), /^%PDF/, "the replaced file was not deleted");
+    const current = (await jsonRequest(`/api/coordinator/company-records/${company.id}/page`, { headers: authHeaders(coordinatorToken) })).body.company;
+    assert.deepEqual([current.moa_file, current.moa_notarized, current.moa_notarized_on], ["moa-2027.png", false, null]);
+    // Another company's version id, and anyone but a coordinator: not found / refused.
+    assert.equal((await jsonRequest(`/api/coordinator/company-records/${company.id}/moa/history/999999999`, { headers: authHeaders(coordinatorToken) })).response.status, 404);
+    assert.equal((await jsonRequest(`/api/coordinator/company-records/${company.id}/moa/history`, { headers: authHeaders(studentToken) })).response.status, 403);
+    assert.equal((await jsonRequest(`/api/coordinator/company-records/${company.id}/moa/history/${versions[0].id}`, { headers: authHeaders(studentToken) })).response.status, 403);
     // The screening is removed; the audit log has every step.
     assert.equal((await jsonRequest(`/api/coordinator/company-screenings/${failed.body.screening.id}`, { method: "DELETE", headers: authHeaders(coordinatorToken) })).response.status, 200);
     const actions = (await pool.query(`SELECT action FROM audit_log WHERE entity_id = $1 AND entity_type = 'company'`, [String(company.id)])).rows.map((row) => row.action);

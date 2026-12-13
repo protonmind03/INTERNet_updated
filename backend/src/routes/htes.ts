@@ -249,24 +249,93 @@ export function registerHteRoutes(app: express.Express, deps: Dependencies): voi
     const extension = path.extname(file.originalname).toLowerCase();
     if (MOA_TYPES[extension] !== file.mimetype) return res.status(400).json({ message: "The agreement is a PDF, JPG or PNG." });
     let stored: string | null = null;
+    const client = await pool.connect();
     try {
       stored = await deps.savePrivateFile(file);
-      const previous = await pool.query<{ moa_document_path: string | null }>(`SELECT moa_document_path FROM companies WHERE id = $1`, [id]);
+      await client.query("BEGIN");
+      // Locked, so two uploads at once each archive what they replace.
+      const previous = await client.query<{
+        moa_document_path: string | null;
+        moa_document_name: string | null;
+        moa_document_type: string | null;
+        moa_notarized: boolean;
+        moa_notarized_on: string | null;
+      }>(
+        `SELECT moa_document_path, moa_document_name, moa_document_type, moa_notarized,
+                TO_CHAR(moa_notarized_on, 'YYYY-MM-DD') AS moa_notarized_on
+         FROM companies WHERE id = $1 FOR UPDATE`,
+        [id]
+      );
       if (previous.rows.length === 0) {
+        await client.query("ROLLBACK");
         await deps.deletePrivateFile(stored).catch(() => undefined);
         return res.status(404).json({ message: "Company not found." });
       }
-      await pool.query(
-        `UPDATE companies SET moa_document_path = $2, moa_document_name = $3, moa_document_type = $4, updated_at = NOW() WHERE id = $1`,
+      // Audit Y-3 (F-11): the agreement being replaced is kept, never deleted (migration 117).
+      const old = previous.rows[0];
+      if (old.moa_document_path) {
+        await client.query(
+          `INSERT INTO company_moa_versions (company_id, file_path, file_name, file_type, notarized, notarized_on, replaced_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [id, old.moa_document_path, old.moa_document_name, old.moa_document_type, old.moa_notarized, old.moa_notarized_on, (req as Authed).auth?.id ?? null]
+        );
+      }
+      // A new agreement starts un-notarized: the office records its notarization separately.
+      await client.query(
+        `UPDATE companies SET moa_document_path = $2, moa_document_name = $3, moa_document_type = $4,
+                moa_notarized = FALSE, moa_notarized_on = NULL, updated_at = NOW()
+         WHERE id = $1`,
         [id, stored, file.originalname.replace(/[\r\n"]/g, "_").slice(0, 200), file.mimetype]
       );
-      const old = previous.rows[0].moa_document_path;
-      if (old) await deps.deletePrivateFile(old).catch((error) => console.error("REMOVE OLD MOA ERROR:", error));
-      return res.status(201).json({ message: "Agreement uploaded.", moa_file: file.originalname });
+      await client.query("COMMIT");
+      return res.status(201).json({ message: "Agreement uploaded.", moa_file: file.originalname, archived_previous: Boolean(old.moa_document_path) });
     } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
       if (stored) await deps.deletePrivateFile(stored).catch(() => undefined);
       console.error("UPLOAD MOA ERROR:", error);
       return res.status(500).json({ message: "Failed to upload the agreement." });
+    } finally {
+      client.release();
+    }
+  });
+
+  /* Earlier signed agreements, newest first (audit Y-3): coordinators only, like the current one. */
+  app.get("/api/coordinator/company-records/:id/moa/history", requireCoordinator, async (req, res) => {
+    try {
+      const id = idOf(req.params.id);
+      if (id === null) return res.status(404).json({ message: "Company not found." });
+      const rows = await pool.query(
+        `SELECT id, file_name, file_type, notarized, TO_CHAR(notarized_on, 'YYYY-MM-DD') AS notarized_on, replaced_at
+         FROM company_moa_versions WHERE company_id = $1
+         ORDER BY replaced_at DESC, id DESC`,
+        [id]
+      );
+      return res.json({ versions: rows.rows });
+    } catch (error) {
+      console.error("LIST MOA HISTORY ERROR:", error);
+      return res.status(500).json({ message: "Failed to load earlier agreements." });
+    }
+  });
+
+  app.get("/api/coordinator/company-records/:id/moa/history/:versionId", requireCoordinator, async (req, res) => {
+    try {
+      const id = idOf(req.params.id);
+      const versionId = idOf(req.params.versionId);
+      if (id === null || versionId === null) return res.status(404).json({ message: "That agreement was not found." });
+      const found = await pool.query<{ file_path: string; file_name: string | null; file_type: string | null }>(
+        `SELECT file_path, file_name, file_type FROM company_moa_versions WHERE id = $1 AND company_id = $2`,
+        [versionId, id]
+      );
+      const row = found.rows[0];
+      if (!row) return res.status(404).json({ message: "That agreement was not found." });
+      const stored = await deps.readPrivateFile(path.basename(row.file_path));
+      return res
+        .type(row.file_type || stored.contentType || "application/octet-stream")
+        .attachment(row.file_name || "agreement")
+        .send(stored.buffer);
+    } catch (error) {
+      console.error("GET MOA VERSION ERROR:", error);
+      return res.status(500).json({ message: "Failed to open the agreement." });
     }
   });
 

@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-459 routes in 43 files; 78 services in use.
+461 routes in 43 files; 78 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -41,7 +41,7 @@ flowchart LR
     routes_formPrefill["routes/formPrefill.ts<br/>1 routes: /api/students"]
     routes_geofence["routes/geofence.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_hardCopies["routes/hardCopies.ts<br/>4 routes: /api/coordinator"]
-    routes_htes["routes/htes.ts<br/>12 routes: /api/coordinator, /api/company-requests, /api/students"]
+    routes_htes["routes/htes.ts<br/>14 routes: /api/coordinator, /api/company-requests, /api/students"]
     routes_imports["routes/imports.ts<br/>5 routes: /api/imports"]
     routes_institution["routes/institution.ts<br/>3 routes: /api/coordinator"]
     routes_instructor["routes/instructor.ts<br/>11 routes: /api/instructor"]
@@ -573,7 +573,7 @@ flowchart LR
 | `routes/formPrefill.ts` | 1 | `/api/students` |
 | `routes/geofence.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/hardCopies.ts` | 4 | `/api/coordinator` |
-| `routes/htes.ts` | 12 | `/api/coordinator`, `/api/company-requests`, `/api/students` |
+| `routes/htes.ts` | 14 | `/api/coordinator`, `/api/company-requests`, `/api/students` |
 | `routes/imports.ts` | 5 | `/api/imports` |
 | `routes/institution.ts` | 3 | `/api/coordinator` |
 | `routes/instructor.ts` | 11 | `/api/instructor` |

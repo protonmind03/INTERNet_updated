@@ -304,6 +304,8 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/coordinator/company-records/:id/page": { resource: "company", action: "read" },
   "POST /api/coordinator/company-records": { resource: "company", action: "create" },
   "POST /api/coordinator/company-records/:id/screenings": { resource: "company", action: "update" },
+  "GET /api/coordinator/company-records/:id/moa/history": { resource: "company", action: "read" },
+  "GET /api/coordinator/company-records/:id/moa/history/:versionId": { resource: "company", action: "read" },
   // Branches and departments of a company (Plan B Task 7).
   "GET /api/coordinator/companies/:id/departments": { resource: "company", action: "read" },
   "POST /api/coordinator/companies/:id/departments": { resource: "company", action: "update" },

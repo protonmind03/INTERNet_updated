@@ -215,6 +215,8 @@ test("HTE MOA/status/screening refuse other campus companies with 404", async ()
     await sameAsMissing(coordinator, "POST", (id) => `/api/coordinator/company-records/${id}/screenings`, idorLn.id, MISSING_RECORD, 404, {});
     await sameAsMissing(coordinator, "GET", (id) => `/api/coordinator/company-records/${id}/screenings`, idorLn.id, MISSING_RECORD, 404);
     await sameAsMissing(coordinator, "GET", (id) => `/api/coordinator/company-records/${id}/moa`, idorLn.id, MISSING_RECORD, 404);
+    await sameAsMissing(coordinator, "GET", (id) => `/api/coordinator/company-records/${id}/moa/history`, idorLn.id, MISSING_RECORD, 404);
+    await sameAsMissing(coordinator, "GET", (id) => `/api/coordinator/company-records/${id}/moa/history/1`, idorLn.id, MISSING_RECORD, 404);
     await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/company-records/${id}/moa-notarized`, idorLn.id, MISSING_RECORD, 404, { notarized: false });
     await sameAsMissing(coordinator, "PUT", (id) => `/api/coordinator/company-records/${id}/geofence`, idorLn.id, MISSING_RECORD, 404, {});
     // A screening of a company outside the scope: as one that does not exist.

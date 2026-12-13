@@ -217,6 +217,14 @@ export const AUDIT_RULES: Rule[] = [
     quietMinutes: READ_QUIET_MINUTES,
   },
   {
+    method: "GET",
+    path: "/api/coordinator/company-records/:id/moa/history/:versionId",
+    action: "company.moa_version_view",
+    entityType: "company",
+    entityId: param("id"),
+    quietMinutes: READ_QUIET_MINUTES,
+  },
+  {
     method: "PUT",
     path: "/api/coordinator/company-records/:id/moa-notarized",
     action: "company.moa_notarized",
