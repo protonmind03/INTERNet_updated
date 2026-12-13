@@ -6,7 +6,7 @@ packages that reach outside systems. **Do not edit by hand**: run
 `npm run docs:architecture` in `backend` after a change. CI runs it with
 `--check` and fails when this file no longer matches the code.
 
-461 routes in 43 files; 78 services in use.
+461 routes in 58 files; 80 services in use.
 Solid arrows are imports; dotted arrows reach a system outside the code.
 
 ```mermaid
@@ -21,21 +21,25 @@ flowchart LR
   doors --> pwa
   apps --> doors
   subgraph api["backend, the Express API"]
-    server["server.ts<br/>117 routes: /api/coordinator, /api/attendance, /api/notifications"]
+    server["server.ts<br/>15 routes: /api/__test, /api/push, /api/auth"]
     routes_academics["routes/academics.ts<br/>11 routes: /api/coordinator"]
     routes_accountDetails["routes/accountDetails.ts<br/>7 routes: /api/coordinator, /api/me"]
     routes_admin["routes/admin.ts<br/>15 routes: /api/admin, /api/system-notice"]
     routes_announcements["routes/announcements.ts<br/>4 routes: /api/announcements"]
     routes_appeals["routes/appeals.ts<br/>4 routes: /api/appeals, /api/coordinator"]
     routes_attachments["routes/attachments.ts<br/>5 routes: /api/attachments"]
+    routes_attendanceFixes["routes/attendanceFixes.ts<br/>5 routes: /api/attendance"]
     routes_clearance["routes/clearance.ts<br/>8 routes: /api/coordinator, /api/students"]
     routes_companyChoices["routes/companyChoices.ts<br/>6 routes: /api/coordinator, /api/students"]
     routes_completionDecision["routes/completionDecision.ts<br/>2 routes: /api/coordinator"]
     routes_console["routes/console.ts<br/>18 routes: /api/coordinator, /api/admin, /api/privacy"]
+    routes_coordinatorAccounts["routes/coordinatorAccounts.ts<br/>21 routes: /api/coordinator, /api/me, /api/login"]
+    routes_coordinatorOversight["routes/coordinatorOversight.ts<br/>7 routes: /api/coordinator"]
     routes_deliverables["routes/deliverables.ts<br/>2 routes: /api/coordinator, /api/students"]
     routes_departments["routes/departments.ts<br/>5 routes: /api/coordinator"]
     routes_director["routes/director.ts<br/>4 routes: /api/director"]
     routes_evaluationForm["routes/evaluationForm.ts<br/>2 routes: /api/coordinator, /api/evaluation-form"]
+    routes_evaluations["routes/evaluations.ts<br/>5 routes: /api/evaluations, /api/notifications, /api/coordinator"]
     routes_extensions["routes/extensions.ts<br/>69 routes: /api/coordinator, /api/absences, /api/students"]
     routes_finalGrades["routes/finalGrades.ts<br/>7 routes: /api/coordinator, /api/students"]
     routes_formPrefill["routes/formPrefill.ts<br/>1 routes: /api/students"]
@@ -46,22 +50,33 @@ flowchart LR
     routes_institution["routes/institution.ts<br/>3 routes: /api/coordinator"]
     routes_instructor["routes/instructor.ts<br/>11 routes: /api/instructor"]
     routes_instructorAccounts["routes/instructorAccounts.ts<br/>6 routes: /api/coordinator, /api/director"]
+    routes_logins["routes/logins.ts<br/>3 routes: /api/login, /api/test-db"]
     routes_messages["routes/messages.ts<br/>9 routes: /api/messages"]
     routes_monitoringPlan["routes/monitoringPlan.ts<br/>4 routes: /api/coordinator"]
+    routes_notificationInbox["routes/notificationInbox.ts<br/>6 routes: /api/notifications"]
     routes_offlineReports["routes/offlineReports.ts<br/>2 routes: /api/offline"]
     routes_offlineTimeIn["routes/offlineTimeIn.ts<br/>4 routes: /api/attendance, /api/offline"]
+    routes_ojtSettings["routes/ojtSettings.ts<br/>9 routes: /api/documents, /api/coordinator, /api/uploads"]
     routes_opsCenter["routes/opsCenter.ts<br/>11 routes: /api/admin, /api/feedback, /api/whats-new"]
     routes_overtime["routes/overtime.ts<br/>7 routes: /api/students, /api/overtime, /api/supervisor"]
     routes_passkeys["routes/passkeys.ts<br/>5 routes: /api/passkeys"]
+    routes_profiles["routes/profiles.ts<br/>20 routes: /api/students, /api/admins, /api/coordinators"]
     routes_programme["routes/programme.ts<br/>9 routes: /api/coordinator"]
     routes_projections["routes/projections.ts<br/>1 routes: /api/students"]
     routes_query["routes/query.ts<br/>10 routes: /api/filter-views, /api/q"]
     routes_requirements["routes/requirements.ts<br/>3 routes: /api/coordinator, /api/ojt-requirements"]
     routes_roles["routes/roles.ts<br/>2 routes: /api/me"]
+    routes_scheduleView["routes/scheduleView.ts<br/>2 routes: /api/company, /api/ojt-schedule"]
     routes_semesters["routes/semesters.ts<br/>4 routes: /api/coordinator"]
+    routes_studentBasics["routes/studentBasics.ts<br/>3 routes: /api/attendance, /api/student, /api/tasks"]
+    routes_studentHome["routes/studentHome.ts<br/>3 routes: /api/complaints, /api/dashboard"]
+    routes_supervisorAttendance["routes/supervisorAttendance.ts<br/>6 routes: /api/supervisor, /api/attendance"]
     routes_supervisorDesk["routes/supervisorDesk.ts<br/>13 routes: /api/supervisor, /api/tasks, /api/student-notes"]
+    routes_supervisorInterns["routes/supervisorInterns.ts<br/>3 routes: /api/complaints, /api/supervisor"]
     routes_supervisorProfile["routes/supervisorProfile.ts<br/>2 routes: /api/coordinator, /api/supervisors"]
+    routes_tasks["routes/tasks.ts<br/>4 routes: /api/tasks"]
     routes_templates["routes/templates.ts<br/>26 routes: /api/templates, /api/forms"]
+    routes_timeClock["routes/timeClock.ts<br/>5 routes: /api/attendance"]
     routes_timeRecord["routes/timeRecord.ts<br/>5 routes: /api/student, /api/students, /api/time-record"]
     routes_traineeRecord["routes/traineeRecord.ts<br/>12 routes: /api/students"]
   end
@@ -70,6 +85,7 @@ flowchart LR
     services_accountRoles["accountRoles.ts"]
     services_adminAccounts["adminAccounts.ts"]
     services_analyticsRange["analyticsRange.ts"]
+    services_attendanceColumns["attendanceColumns.ts"]
     services_audit["audit.ts"]
     services_auditScope["auditScope.ts"]
     services_autoCount["autoCount.ts"]
@@ -109,6 +125,7 @@ flowchart LR
     services_loopLock["loopLock.ts"]
     services_mailer["mailer.ts"]
     services_monitoringPlan["monitoringPlan.ts"]
+    services_notificationBatch["notificationBatch.ts"]
     services_notificationKinds["notificationKinds.ts"]
     services_notificationLinks["notificationLinks.ts"]
     services_notificationPreferences["notificationPreferences.ts"]
@@ -172,6 +189,8 @@ flowchart LR
   routes_admin --> services_privateFileStore
   routes_admin --> services_staffIds
   routes_admin --> services_systemStatus
+  routes_announcements --> services_accountRoles
+  routes_announcements --> services_notificationBatch
   routes_appeals --> services_coordinatorScope
   routes_appeals --> services_creditedHours
   routes_appeals --> services_liveness
@@ -183,6 +202,13 @@ flowchart LR
   routes_attachments --> services_offlineActions
   routes_attachments --> services_privateFileStore
   routes_attachments --> services_uploadQuota
+  routes_attendanceFixes --> services_attendanceColumns
+  routes_attendanceFixes --> services_creditedHours
+  routes_attendanceFixes --> services_liveness
+  routes_attendanceFixes --> services_notificationKinds
+  routes_attendanceFixes --> services_photoRedo
+  routes_attendanceFixes --> services_privateFileStore
+  routes_attendanceFixes --> services_versions
   routes_clearance --> services_coordinatorScope
   routes_clearance --> services_deploymentClearance
   routes_clearance --> services_ids
@@ -204,11 +230,22 @@ flowchart LR
   routes_console --> services_studentScope
   routes_console --> services_systemStatus
   routes_console --> services_uploadQuota
+  routes_coordinatorAccounts --> services_academics
+  routes_coordinatorAccounts --> services_campuses
+  routes_coordinatorAccounts --> services_departments
+  routes_coordinatorAccounts --> services_ids
+  routes_coordinatorAccounts --> services_placementService
+  routes_coordinatorOversight --> services_analyticsRange
+  routes_coordinatorOversight --> services_ids
+  routes_coordinatorOversight --> services_phTime
+  routes_coordinatorOversight --> services_studentScope
+  routes_coordinatorOversight --> services_taskRelease
   routes_deliverables --> services_deliverables
   routes_deliverables --> services_ids
   routes_deliverables --> services_requirementScope
   routes_departments --> services_departments
   routes_evaluationForm --> services_evaluationGrade
+  routes_evaluations --> services_ids
   routes_extensions --> services_academics
   routes_extensions --> services_auditScope
   routes_extensions --> services_campuses
@@ -251,6 +288,7 @@ flowchart LR
   routes_instructor --> services_logger
   routes_instructorAccounts --> services_logger
   routes_instructorAccounts --> services_staffIds
+  routes_logins --> services_phTime
   routes_messages --> services_emailBudget
   routes_messages --> services_ids
   routes_messages --> services_mailer
@@ -261,6 +299,8 @@ flowchart LR
   routes_monitoringPlan --> services_monitoringPlan
   routes_monitoringPlan --> services_phTime
   routes_monitoringPlan --> services_traineeRecord
+  routes_notificationInbox --> services_accountRoles
+  routes_notificationInbox --> services_ids
   routes_offlineTimeIn --> services_dayRules
   routes_offlineTimeIn --> services_deploymentClearance
   routes_offlineTimeIn --> services_geofence
@@ -270,6 +310,14 @@ flowchart LR
   routes_offlineTimeIn --> services_passkeys
   routes_offlineTimeIn --> services_phTime
   routes_offlineTimeIn --> services_privacy
+  routes_ojtSettings --> services_deliverables
+  routes_ojtSettings --> services_notificationKinds
+  routes_ojtSettings --> services_privateFileStore
+  routes_ojtSettings --> services_projection
+  routes_ojtSettings --> services_schedules
+  routes_ojtSettings --> services_taskRelease
+  routes_ojtSettings --> services_uploadQuota
+  routes_ojtSettings --> services_versions
   routes_opsCenter --> services_ojtSettings
   routes_opsCenter --> services_passwordHash
   routes_overtime --> services_creditedHours
@@ -279,6 +327,8 @@ flowchart LR
   routes_overtime --> services_uploadQuota
   routes_overtime --> services_versions
   routes_passkeys --> services_passkeys
+  routes_profiles --> services_departments
+  routes_profiles --> services_ids
   routes_programme --> services_academics
   routes_programme --> services_deliverables
   routes_programme --> services_documentZip
@@ -297,17 +347,67 @@ flowchart LR
   routes_requirements --> services_deliverables
   routes_requirements --> services_requirementScope
   routes_roles --> services_logger
+  routes_scheduleView --> services_ids
   routes_semesters --> services_coordinatorScope
   routes_semesters --> services_semesters
+  routes_studentBasics --> services_attendanceColumns
+  routes_studentBasics --> services_autoCount
+  routes_studentBasics --> services_dayRules
+  routes_studentBasics --> services_ids
+  routes_studentBasics --> services_phTime
+  routes_studentBasics --> services_privateFileStore
+  routes_studentBasics --> services_taskRelease
+  routes_studentHome --> services_ids
+  routes_studentHome --> services_privateFileStore
+  routes_studentHome --> services_taskRelease
+  routes_studentHome --> services_uploadQuota
+  routes_supervisorAttendance --> services_attendanceColumns
+  routes_supervisorAttendance --> services_autoCount
+  routes_supervisorAttendance --> services_creditedHours
+  routes_supervisorAttendance --> services_dayRules
+  routes_supervisorAttendance --> services_deliverables
+  routes_supervisorAttendance --> services_deploymentClearance
+  routes_supervisorAttendance --> services_ids
+  routes_supervisorAttendance --> services_liveness
+  routes_supervisorAttendance --> services_phTime
+  routes_supervisorAttendance --> services_photoRedo
+  routes_supervisorAttendance --> services_privateFileStore
+  routes_supervisorAttendance --> services_taskRelease
+  routes_supervisorAttendance --> services_versions
   routes_supervisorDesk --> services_deliverables
   routes_supervisorDesk --> services_ids
   routes_supervisorDesk --> services_insights
   routes_supervisorDesk --> services_phTime
   routes_supervisorDesk --> services_removedRecords
   routes_supervisorDesk --> services_taskRelease
+  routes_supervisorInterns --> services_ids
+  routes_supervisorInterns --> services_privateFileStore
+  routes_supervisorInterns --> services_taskRelease
+  routes_supervisorInterns --> services_uploadQuota
   routes_supervisorProfile --> services_privacy
   routes_supervisorProfile --> services_profileCompleteness
+  routes_tasks --> services_ids
+  routes_tasks --> services_notificationKinds
+  routes_tasks --> services_phTime
+  routes_tasks --> services_privateFileStore
+  routes_tasks --> services_taskRelease
+  routes_tasks --> services_uploadQuota
+  routes_tasks --> services_versions
   routes_templates --> services_clientErrors
+  routes_timeClock --> services_attendanceColumns
+  routes_timeClock --> services_creditedHours
+  routes_timeClock --> services_dayRules
+  routes_timeClock --> services_deploymentClearance
+  routes_timeClock --> services_geofence
+  routes_timeClock --> services_ids
+  routes_timeClock --> services_liveness
+  routes_timeClock --> services_notificationKinds
+  routes_timeClock --> services_offlineActions
+  routes_timeClock --> services_passkeys
+  routes_timeClock --> services_phTime
+  routes_timeClock --> services_privacy
+  routes_timeClock --> services_privateFileStore
+  routes_timeClock --> services_taskRelease
   routes_timeRecord --> services_ids
   routes_timeRecord --> services_uploadQuota
   routes_traineeRecord --> services_deliverables
@@ -315,28 +415,20 @@ flowchart LR
   routes_traineeRecord --> services_phTime
   routes_traineeRecord --> services_traineeRecord
   scripts_backup_cron --> services_backups
-  server --> services_academics
+  scripts_backup_cron --> services_db
   server --> services_accountRoles
-  server --> services_analyticsRange
+  server --> services_attendanceColumns
   server --> services_audit
   server --> services_autoCount
   server --> services_backups
-  server --> services_campuses
   server --> services_clientErrors
   server --> services_corsOrigins
-  server --> services_creditedHours
-  server --> services_dayRules
   server --> services_db
   server --> services_deadlineReminders
-  server --> services_deliverables
-  server --> services_departments
-  server --> services_deploymentClearance
   server --> services_digests
   server --> services_emailBudget
-  server --> services_geofence
   server --> services_httpError
   server --> services_httpTimeouts
-  server --> services_ids
   server --> services_imageMetadata
   server --> services_insights
   server --> services_listQuery
@@ -347,25 +439,16 @@ flowchart LR
   server --> services_notificationKinds
   server --> services_notificationLinks
   server --> services_notificationPreferences
-  server --> services_offlineActions
-  server --> services_passkeys
   server --> services_passwordHash
   server --> services_phTime
   server --> services_photoPurge
-  server --> services_photoRedo
-  server --> services_placementService
-  server --> services_privacy
   server --> services_privateFileStore
   server --> services_problems
   server --> services_profileCompleteness
   server --> services_projection
-  server --> services_schedules
   server --> services_studentScope
   server --> services_supervisorDigest
-  server --> services_taskRelease
   server --> services_timeOutReminders
-  server --> services_uploadQuota
-  server --> services_versions
   services_adminAccounts --> services_accountRoles
   services_adminAccounts --> services_mailer
   services_adminAccounts --> services_passwordHash
@@ -424,6 +507,9 @@ flowchart LR
   services_monitoringPlan --> services_kpis
   services_monitoringPlan --> services_phTime
   services_monitoringPlan --> services_traineeRecord
+  services_notificationBatch --> services_accountRoles
+  services_notificationBatch --> services_notificationKinds
+  services_notificationBatch --> services_notificationLinks
   services_notificationKinds --> services_accountRoles
   services_notificationLinks --> services_accountRoles
   services_notificationPreferences --> services_accountRoles
@@ -464,6 +550,7 @@ flowchart LR
   routes_companyChoices -.-> ext_postgres
   routes_completionDecision -.-> ext_postgres
   routes_console -.-> ext_postgres
+  routes_coordinatorOversight -.-> ext_postgres
   routes_deliverables -.-> ext_postgres
   routes_departments -.-> ext_postgres
   routes_director -.-> ext_postgres
@@ -526,6 +613,7 @@ flowchart LR
   services_mailer -.-> ext_email_api
   services_mailer -.-> ext_smtp
   services_monitoringPlan -.-> ext_postgres
+  services_notificationBatch -.-> ext_postgres
   services_notificationPreferences -.-> ext_postgres
   services_ojtSettings -.-> ext_postgres
   services_passkeys -.-> ext_postgres
@@ -553,21 +641,25 @@ flowchart LR
 
 | File | Routes | Address families (most routes first) |
 |---|---|---|
-| `server.ts` | 117 | `/api/coordinator`, `/api/attendance`, `/api/notifications`, `/api/documents`, `/api/login`, `/api/me`, `/api/students`, `/api/supervisor` |
+| `server.ts` | 15 | `/api/__test`, `/api/push`, `/api/auth`, `/api/health`, `/api/client-errors`, `/api/events`, `/api/logout` |
 | `routes/academics.ts` | 11 | `/api/coordinator` |
 | `routes/accountDetails.ts` | 7 | `/api/coordinator`, `/api/me` |
 | `routes/admin.ts` | 15 | `/api/admin`, `/api/system-notice` |
 | `routes/announcements.ts` | 4 | `/api/announcements` |
 | `routes/appeals.ts` | 4 | `/api/appeals`, `/api/coordinator` |
 | `routes/attachments.ts` | 5 | `/api/attachments` |
+| `routes/attendanceFixes.ts` | 5 | `/api/attendance` |
 | `routes/clearance.ts` | 8 | `/api/coordinator`, `/api/students` |
 | `routes/companyChoices.ts` | 6 | `/api/coordinator`, `/api/students` |
 | `routes/completionDecision.ts` | 2 | `/api/coordinator` |
 | `routes/console.ts` | 18 | `/api/coordinator`, `/api/admin`, `/api/privacy`, `/api/problem-reports` |
+| `routes/coordinatorAccounts.ts` | 21 | `/api/coordinator`, `/api/me`, `/api/login`, `/api/view-as`, `/api/auth` |
+| `routes/coordinatorOversight.ts` | 7 | `/api/coordinator` |
 | `routes/deliverables.ts` | 2 | `/api/coordinator`, `/api/students` |
 | `routes/departments.ts` | 5 | `/api/coordinator` |
 | `routes/director.ts` | 4 | `/api/director` |
 | `routes/evaluationForm.ts` | 2 | `/api/coordinator`, `/api/evaluation-form` |
+| `routes/evaluations.ts` | 5 | `/api/evaluations`, `/api/notifications`, `/api/coordinator` |
 | `routes/extensions.ts` | 69 | `/api/coordinator`, `/api/absences`, `/api/students`, `/api/journals`, `/api/dtr-certifications`, `/api/tasks`, `/api/complaints`, `/api/evaluations` |
 | `routes/finalGrades.ts` | 7 | `/api/coordinator`, `/api/students` |
 | `routes/formPrefill.ts` | 1 | `/api/students` |
@@ -578,22 +670,33 @@ flowchart LR
 | `routes/institution.ts` | 3 | `/api/coordinator` |
 | `routes/instructor.ts` | 11 | `/api/instructor` |
 | `routes/instructorAccounts.ts` | 6 | `/api/coordinator`, `/api/director` |
+| `routes/logins.ts` | 3 | `/api/login`, `/api/test-db` |
 | `routes/messages.ts` | 9 | `/api/messages` |
 | `routes/monitoringPlan.ts` | 4 | `/api/coordinator` |
+| `routes/notificationInbox.ts` | 6 | `/api/notifications` |
 | `routes/offlineReports.ts` | 2 | `/api/offline` |
 | `routes/offlineTimeIn.ts` | 4 | `/api/attendance`, `/api/offline` |
+| `routes/ojtSettings.ts` | 9 | `/api/documents`, `/api/coordinator`, `/api/uploads` |
 | `routes/opsCenter.ts` | 11 | `/api/admin`, `/api/feedback`, `/api/whats-new` |
 | `routes/overtime.ts` | 7 | `/api/students`, `/api/overtime`, `/api/supervisor` |
 | `routes/passkeys.ts` | 5 | `/api/passkeys` |
+| `routes/profiles.ts` | 20 | `/api/students`, `/api/admins`, `/api/coordinators`, `/api/directors`, `/api/supervisors`, `/api/notifications`, `/api/coordinator` |
 | `routes/programme.ts` | 9 | `/api/coordinator` |
 | `routes/projections.ts` | 1 | `/api/students` |
 | `routes/query.ts` | 10 | `/api/filter-views`, `/api/q` |
 | `routes/requirements.ts` | 3 | `/api/coordinator`, `/api/ojt-requirements` |
 | `routes/roles.ts` | 2 | `/api/me` |
+| `routes/scheduleView.ts` | 2 | `/api/company`, `/api/ojt-schedule` |
 | `routes/semesters.ts` | 4 | `/api/coordinator` |
+| `routes/studentBasics.ts` | 3 | `/api/attendance`, `/api/student`, `/api/tasks` |
+| `routes/studentHome.ts` | 3 | `/api/complaints`, `/api/dashboard` |
+| `routes/supervisorAttendance.ts` | 6 | `/api/supervisor`, `/api/attendance` |
 | `routes/supervisorDesk.ts` | 13 | `/api/supervisor`, `/api/tasks`, `/api/student-notes`, `/api/coordinator` |
+| `routes/supervisorInterns.ts` | 3 | `/api/complaints`, `/api/supervisor` |
 | `routes/supervisorProfile.ts` | 2 | `/api/coordinator`, `/api/supervisors` |
+| `routes/tasks.ts` | 4 | `/api/tasks` |
 | `routes/templates.ts` | 26 | `/api/templates`, `/api/forms` |
+| `routes/timeClock.ts` | 5 | `/api/attendance` |
 | `routes/timeRecord.ts` | 5 | `/api/student`, `/api/students`, `/api/time-record` |
 | `routes/traineeRecord.ts` | 12 | `/api/students` |
 
@@ -614,15 +717,16 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 
 | Service | Imported by |
 |---|---|
-| `academics.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/programme.ts`, `server.ts` |
-| `accountRoles.ts` | `server.ts`, `services/adminAccounts.ts`, `services/liveNotifications.ts`, `services/notificationKinds.ts`, `services/notificationLinks.ts`, `services/notificationPreferences.ts` |
+| `academics.ts` | `routes/academics.ts`, `routes/coordinatorAccounts.ts`, `routes/extensions.ts`, `routes/programme.ts` |
+| `accountRoles.ts` | `routes/announcements.ts`, `routes/notificationInbox.ts`, `server.ts`, `services/adminAccounts.ts`, `services/liveNotifications.ts`, `services/notificationBatch.ts`, `services/notificationKinds.ts`, `services/notificationLinks.ts`, `services/notificationPreferences.ts` |
 | `adminAccounts.ts` | `routes/admin.ts` |
-| `analyticsRange.ts` | `server.ts` |
+| `analyticsRange.ts` | `routes/coordinatorOversight.ts` |
+| `attendanceColumns.ts` | `routes/attendanceFixes.ts`, `routes/studentBasics.ts`, `routes/supervisorAttendance.ts`, `routes/timeClock.ts`, `server.ts` |
 | `audit.ts` | `routes/admin.ts`, `server.ts` |
 | `auditScope.ts` | `routes/extensions.ts` |
-| `autoCount.ts` | `server.ts` |
+| `autoCount.ts` | `routes/studentBasics.ts`, `routes/supervisorAttendance.ts`, `server.ts` |
 | `backups.ts` | `routes/admin.ts`, `scripts/backup-cron.ts`, `server.ts`, `services/systemStatus.ts` |
-| `campuses.ts` | `routes/academics.ts`, `routes/extensions.ts`, `routes/htes.ts`, `routes/institution.ts`, `server.ts` |
+| `campuses.ts` | `routes/academics.ts`, `routes/coordinatorAccounts.ts`, `routes/extensions.ts`, `routes/htes.ts`, `routes/institution.ts` |
 | `clientErrors.ts` | `routes/templates.ts`, `server.ts` |
 | `companyProfile.ts` | `routes/accountDetails.ts`, `routes/extensions.ts` |
 | `coordinatorActions.ts` | `routes/console.ts` |
@@ -630,65 +734,66 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `coordinatorName.ts` | `routes/completionDecision.ts`, `routes/monitoringPlan.ts` |
 | `coordinatorScope.ts` | `routes/accountDetails.ts`, `routes/appeals.ts`, `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/monitoringPlan.ts`, `routes/semesters.ts` |
 | `corsOrigins.ts` | `server.ts`, `services/systemStatus.ts` |
-| `creditedHours.ts` | `routes/appeals.ts`, `routes/overtime.ts`, `server.ts` |
-| `dayRules.ts` | `routes/offlineTimeIn.ts`, `server.ts` |
-| `db.ts` | `server.ts` |
+| `creditedHours.ts` | `routes/appeals.ts`, `routes/attendanceFixes.ts`, `routes/overtime.ts`, `routes/supervisorAttendance.ts`, `routes/timeClock.ts` |
+| `dayRules.ts` | `routes/offlineTimeIn.ts`, `routes/studentBasics.ts`, `routes/supervisorAttendance.ts`, `routes/timeClock.ts` |
+| `db.ts` | `scripts/backup-cron.ts`, `server.ts` |
 | `deadlineReminders.ts` | `server.ts` |
-| `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/programme.ts`, `routes/requirements.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts`, `services/requirementScope.ts` |
-| `departments.ts` | `routes/accountDetails.ts`, `routes/departments.ts`, `routes/extensions.ts`, `server.ts` |
-| `deploymentClearance.ts` | `routes/clearance.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `deliverables.ts` | `routes/deliverables.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/ojtSettings.ts`, `routes/programme.ts`, `routes/requirements.ts`, `routes/supervisorAttendance.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `services/deadlineReminders.ts`, `services/deploymentClearance.ts`, `services/digests.ts`, `services/insights.ts`, `services/performance.ts`, `services/requirementScope.ts` |
+| `departments.ts` | `routes/accountDetails.ts`, `routes/coordinatorAccounts.ts`, `routes/departments.ts`, `routes/extensions.ts`, `routes/profiles.ts` |
+| `deploymentClearance.ts` | `routes/clearance.ts`, `routes/offlineTimeIn.ts`, `routes/supervisorAttendance.ts`, `routes/timeClock.ts` |
 | `digests.ts` | `server.ts`, `services/insights.ts` |
 | `documentZip.ts` | `routes/programme.ts` |
 | `emailBudget.ts` | `routes/admin.ts`, `routes/console.ts`, `routes/messages.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/mailer.ts`, `services/systemStatus.ts` |
 | `evaluationGrade.ts` | `routes/evaluationForm.ts`, `routes/extensions.ts` |
 | `finalGrade.ts` | `routes/finalGrades.ts` |
-| `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `geofence.ts` | `routes/geofence.ts`, `routes/offlineTimeIn.ts`, `routes/timeClock.ts` |
 | `httpError.ts` | `server.ts`, `services/campuses.ts` |
 | `httpTimeouts.ts` | `server.ts` |
-| `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/deliverables.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/formPrefill.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/supervisorDesk.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/coordinatorActions.ts` |
+| `ids.ts` | `routes/attachments.ts`, `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/coordinatorAccounts.ts`, `routes/coordinatorOversight.ts`, `routes/deliverables.ts`, `routes/evaluations.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/formPrefill.ts`, `routes/geofence.ts`, `routes/htes.ts`, `routes/messages.ts`, `routes/notificationInbox.ts`, `routes/overtime.ts`, `routes/profiles.ts`, `routes/programme.ts`, `routes/projections.ts`, `routes/scheduleView.ts`, `routes/studentBasics.ts`, `routes/studentHome.ts`, `routes/supervisorAttendance.ts`, `routes/supervisorDesk.ts`, `routes/supervisorInterns.ts`, `routes/tasks.ts`, `routes/timeClock.ts`, `routes/timeRecord.ts`, `routes/traineeRecord.ts`, `services/coordinatorActions.ts` |
 | `imageMetadata.ts` | `routes/attachments.ts`, `server.ts` |
 | `insights.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/kpis.ts`, `services/performance.ts`, `services/projection.ts` |
 | `kpiDefinitions.ts` | `routes/accountDetails.ts`, `services/kpis.ts` |
 | `kpis.ts` | `routes/console.ts`, `routes/monitoringPlan.ts`, `services/monitoringPlan.ts` |
 | `listQuery.ts` | `server.ts` |
 | `liveNotifications.ts` | `server.ts` |
-| `liveness.ts` | `routes/appeals.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `liveness.ts` | `routes/appeals.ts`, `routes/attendanceFixes.ts`, `routes/offlineTimeIn.ts`, `routes/supervisorAttendance.ts`, `routes/timeClock.ts`, `server.ts` |
 | `logger.ts` | `routes/instructor.ts`, `routes/instructorAccounts.ts`, `routes/roles.ts`, `server.ts` |
 | `loopLock.ts` | `services/autoCount.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts` |
 | `mailer.ts` | `routes/console.ts`, `routes/messages.ts`, `server.ts`, `services/adminAccounts.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts`, `services/systemStatus.ts` |
 | `monitoringPlan.ts` | `routes/monitoringPlan.ts`, `services/deadlineReminders.ts` |
-| `notificationKinds.ts` | `routes/extensions.ts`, `routes/messages.ts`, `server.ts` |
-| `notificationLinks.ts` | `server.ts` |
+| `notificationBatch.ts` | `routes/announcements.ts` |
+| `notificationKinds.ts` | `routes/attendanceFixes.ts`, `routes/extensions.ts`, `routes/messages.ts`, `routes/ojtSettings.ts`, `routes/tasks.ts`, `routes/timeClock.ts`, `server.ts`, `services/notificationBatch.ts` |
+| `notificationLinks.ts` | `server.ts`, `services/notificationBatch.ts` |
 | `notificationPreferences.ts` | `routes/extensions.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts` |
-| `offlineActions.ts` | `routes/attachments.ts`, `routes/offlineTimeIn.ts`, `server.ts` |
+| `offlineActions.ts` | `routes/attachments.ts`, `routes/offlineTimeIn.ts`, `routes/timeClock.ts` |
 | `offlineAttestation.ts` | `routes/offlineTimeIn.ts` |
 | `ojtSettings.ts` | `routes/clearance.ts`, `routes/geofence.ts`, `routes/opsCenter.ts`, `routes/overtime.ts`, `services/deploymentClearance.ts`, `services/finalGrade.ts`, `services/geofence.ts` |
-| `passkeys.ts` | `routes/offlineTimeIn.ts`, `routes/passkeys.ts`, `server.ts` |
+| `passkeys.ts` | `routes/offlineTimeIn.ts`, `routes/passkeys.ts`, `routes/timeClock.ts` |
 | `passwordHash.ts` | `routes/opsCenter.ts`, `server.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
 | `performance.ts` | `routes/programme.ts`, `services/insights.ts` |
-| `phTime.ts` | `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/monitoringPlan.ts`, `routes/offlineTimeIn.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/supervisorDesk.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/autoCount.ts`, `services/backups.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/dayRules.ts`, `services/db.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/finalGrade.ts`, `services/insights.ts`, `services/kpis.ts`, `services/monitoringPlan.ts`, `services/photoPurge.ts`, `services/projection.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts`, `services/uploadQuota.ts` |
+| `phTime.ts` | `routes/coordinatorOversight.ts`, `routes/extensions.ts`, `routes/hardCopies.ts`, `routes/logins.ts`, `routes/monitoringPlan.ts`, `routes/offlineTimeIn.ts`, `routes/overtime.ts`, `routes/programme.ts`, `routes/studentBasics.ts`, `routes/supervisorAttendance.ts`, `routes/supervisorDesk.ts`, `routes/tasks.ts`, `routes/timeClock.ts`, `routes/traineeRecord.ts`, `server.ts`, `services/autoCount.ts`, `services/backups.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/dayRules.ts`, `services/db.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/finalGrade.ts`, `services/insights.ts`, `services/kpis.ts`, `services/monitoringPlan.ts`, `services/photoPurge.ts`, `services/projection.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts`, `services/uploadQuota.ts` |
 | `photoPurge.ts` | `server.ts`, `services/systemStatus.ts` |
-| `photoRedo.ts` | `routes/appeals.ts`, `server.ts`, `services/deadlineReminders.ts` |
-| `placementService.ts` | `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/completionDecision.ts`, `routes/extensions.ts`, `server.ts` |
-| `privacy.ts` | `routes/extensions.ts`, `routes/offlineTimeIn.ts`, `routes/supervisorProfile.ts`, `server.ts`, `services/photoPurge.ts`, `services/profileCompleteness.ts`, `services/systemStatus.ts` |
-| `privateFileStore.ts` | `routes/admin.ts`, `routes/attachments.ts`, `routes/console.ts`, `routes/programme.ts`, `routes/query.ts`, `server.ts`, `services/backups.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
+| `photoRedo.ts` | `routes/appeals.ts`, `routes/attendanceFixes.ts`, `routes/supervisorAttendance.ts`, `services/deadlineReminders.ts` |
+| `placementService.ts` | `routes/clearance.ts`, `routes/companyChoices.ts`, `routes/completionDecision.ts`, `routes/coordinatorAccounts.ts`, `routes/extensions.ts` |
+| `privacy.ts` | `routes/extensions.ts`, `routes/offlineTimeIn.ts`, `routes/supervisorProfile.ts`, `routes/timeClock.ts`, `services/photoPurge.ts`, `services/profileCompleteness.ts`, `services/systemStatus.ts` |
+| `privateFileStore.ts` | `routes/admin.ts`, `routes/attachments.ts`, `routes/attendanceFixes.ts`, `routes/console.ts`, `routes/ojtSettings.ts`, `routes/programme.ts`, `routes/query.ts`, `routes/studentBasics.ts`, `routes/studentHome.ts`, `routes/supervisorAttendance.ts`, `routes/supervisorInterns.ts`, `routes/tasks.ts`, `routes/timeClock.ts`, `server.ts`, `services/backups.ts`, `services/photoPurge.ts`, `services/systemStatus.ts` |
 | `problems.ts` | `routes/console.ts`, `server.ts`, `services/systemStatus.ts` |
 | `profileCompleteness.ts` | `routes/extensions.ts`, `routes/supervisorProfile.ts`, `server.ts` |
-| `projection.ts` | `routes/extensions.ts`, `routes/programme.ts`, `routes/projections.ts`, `server.ts`, `services/coordinatorHome.ts`, `services/deadlineReminders.ts` |
+| `projection.ts` | `routes/extensions.ts`, `routes/ojtSettings.ts`, `routes/programme.ts`, `routes/projections.ts`, `server.ts`, `services/coordinatorHome.ts`, `services/deadlineReminders.ts` |
 | `psuMarks.ts` | `routes/academics.ts`, `routes/institution.ts` |
 | `removedRecords.ts` | `routes/extensions.ts`, `routes/supervisorDesk.ts` |
 | `requirementScope.ts` | `routes/deliverables.ts`, `routes/requirements.ts` |
 | `schedulePattern.ts` | `services/insights.ts`, `services/kpis.ts`, `services/performance.ts` |
-| `schedules.ts` | `routes/programme.ts`, `server.ts` |
+| `schedules.ts` | `routes/ojtSettings.ts`, `routes/programme.ts` |
 | `semesters.ts` | `routes/extensions.ts`, `routes/semesters.ts` |
 | `staffAccounts.ts` | `services/adminAccounts.ts` |
 | `staffIds.ts` | `routes/admin.ts`, `routes/extensions.ts`, `routes/instructorAccounts.ts`, `services/adminAccounts.ts`, `services/staffAccounts.ts` |
-| `studentScope.ts` | `routes/clearance.ts`, `routes/console.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/programme.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/insights.ts`, `services/kpis.ts`, `services/projection.ts` |
+| `studentScope.ts` | `routes/clearance.ts`, `routes/console.ts`, `routes/coordinatorOversight.ts`, `routes/extensions.ts`, `routes/finalGrades.ts`, `routes/programme.ts`, `server.ts`, `services/coordinatorActions.ts`, `services/coordinatorHome.ts`, `services/insights.ts`, `services/kpis.ts`, `services/projection.ts` |
 | `supervisorDigest.ts` | `server.ts` |
 | `systemStatus.ts` | `routes/admin.ts`, `routes/console.ts` |
-| `taskRelease.ts` | `routes/extensions.ts`, `routes/supervisorDesk.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/performance.ts` |
+| `taskRelease.ts` | `routes/coordinatorOversight.ts`, `routes/extensions.ts`, `routes/ojtSettings.ts`, `routes/studentBasics.ts`, `routes/studentHome.ts`, `routes/supervisorAttendance.ts`, `routes/supervisorDesk.ts`, `routes/supervisorInterns.ts`, `routes/tasks.ts`, `routes/timeClock.ts`, `services/deadlineReminders.ts`, `services/performance.ts` |
 | `termSetup.ts` | `routes/programme.ts` |
 | `timeOutReminders.ts` | `server.ts` |
 | `traineeRecord.ts` | `routes/hardCopies.ts`, `routes/monitoringPlan.ts`, `routes/traineeRecord.ts`, `services/monitoringPlan.ts` |
-| `uploadQuota.ts` | `routes/attachments.ts`, `routes/console.ts`, `routes/extensions.ts`, `routes/overtime.ts`, `routes/timeRecord.ts`, `server.ts` |
-| `versions.ts` | `routes/appeals.ts`, `routes/extensions.ts`, `routes/overtime.ts`, `server.ts` |
+| `uploadQuota.ts` | `routes/attachments.ts`, `routes/console.ts`, `routes/extensions.ts`, `routes/ojtSettings.ts`, `routes/overtime.ts`, `routes/studentHome.ts`, `routes/supervisorInterns.ts`, `routes/tasks.ts`, `routes/timeRecord.ts` |
+| `versions.ts` | `routes/appeals.ts`, `routes/attendanceFixes.ts`, `routes/extensions.ts`, `routes/ojtSettings.ts`, `routes/overtime.ts`, `routes/supervisorAttendance.ts`, `routes/tasks.ts` |
