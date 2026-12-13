@@ -387,10 +387,18 @@ async function spawnApi(env) {
 }
 
 test("Task 3: shared rate limit resets cleanly after the window", async () => {
-  const bucket = `d3:reset:${process.pid}:${Date.now()}`;
-  const r1 = await consumeLimit(pool, bucket, 1, 2);
-  const r2 = await consumeLimit(pool, bucket, 1, 2);
-  const r3 = await consumeLimit(pool, bucket, 1, 2);
+  // The window is one fixed second; under a loaded runner the three calls
+  // can straddle its edge (the third then counts 1 in a new window). Try
+  // again with a fresh bucket when that happens, never more than five times.
+  let bucket, r1, r2, r3;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    bucket = `d3:reset:${process.pid}:${Date.now()}:${attempt}`;
+    r1 = await consumeLimit(pool, bucket, 1, 2);
+    r2 = await consumeLimit(pool, bucket, 1, 2);
+    r3 = await consumeLimit(pool, bucket, 1, 2);
+    if (r3.hits === 3) break;
+  }
+  assert.equal(r3.hits, 3, "three calls landed in one window");
   assert.equal(r1.allowed, true);
   assert.equal(r2.allowed, true);
   assert.equal(r3.allowed, false);
