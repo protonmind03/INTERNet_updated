@@ -1777,7 +1777,7 @@ const PUBLIC_ROUTES = new Set([
 
 function readRoutes() {
   const routes = [];
-  for (const file of ["server.ts", "routes/extensions.ts", "routes/console.ts", "routes/academics.ts", "routes/supervisorDesk.ts", "routes/offlineTimeIn.ts", "routes/attachments.ts", "routes/programme.ts", "routes/deliverables.ts", "routes/requirements.ts", "routes/evaluationForm.ts", "routes/appeals.ts", "routes/messages.ts", "routes/accountDetails.ts", "routes/projections.ts", "routes/institution.ts", "routes/timeRecord.ts", "routes/passkeys.ts", "routes/traineeRecord.ts", "routes/clearance.ts", "routes/director.ts", "routes/admin.ts", "routes/finalGrades.ts", "routes/htes.ts", "routes/overtime.ts", "routes/geofence.ts", "routes/companyChoices.ts", "routes/monitoringPlan.ts", "routes/hardCopies.ts", "routes/completionDecision.ts", "routes/semesters.ts", "routes/roles.ts", "routes/instructor.ts", "routes/instructorAccounts.ts", "routes/departments.ts", "routes/supervisorProfile.ts", "routes/templates.ts", "routes/imports.ts", "routes/opsCenter.ts", "routes/query.ts", "routes/announcements.ts", "routes/offlineReports.ts"]) {
+  for (const file of ["server.ts", "routes/extensions.ts", "routes/console.ts", "routes/academics.ts", "routes/supervisorDesk.ts", "routes/offlineTimeIn.ts", "routes/attachments.ts", "routes/programme.ts", "routes/deliverables.ts", "routes/requirements.ts", "routes/evaluationForm.ts", "routes/appeals.ts", "routes/messages.ts", "routes/formPrefill.ts", "routes/accountDetails.ts", "routes/projections.ts", "routes/institution.ts", "routes/timeRecord.ts", "routes/passkeys.ts", "routes/traineeRecord.ts", "routes/clearance.ts", "routes/director.ts", "routes/admin.ts", "routes/finalGrades.ts", "routes/htes.ts", "routes/overtime.ts", "routes/geofence.ts", "routes/companyChoices.ts", "routes/monitoringPlan.ts", "routes/hardCopies.ts", "routes/completionDecision.ts", "routes/semesters.ts", "routes/roles.ts", "routes/instructor.ts", "routes/instructorAccounts.ts", "routes/departments.ts", "routes/supervisorProfile.ts", "routes/templates.ts", "routes/imports.ts", "routes/opsCenter.ts", "routes/query.ts", "routes/announcements.ts", "routes/offlineReports.ts"]) {
     const text = fs.readFileSync(
       nodePath.join(__dirname, "..", "src", file),
       "utf8"
@@ -1785,6 +1785,13 @@ function readRoutes() {
     const pattern =
       /\bapp\.(get|post|put|patch|delete)\(\s*(["'`])([^"'`]+)\2/g;
     const starts = [...text.matchAll(pattern)];
+    // Role lists kept in a constant, e.g. `const ALL_MESSAGING_ROLES: Role[] = ["student", ...]`.
+    const roleLists = new Map(
+      [...text.matchAll(/\bconst\s+(\w+)\s*(?::\s*[\w<>\[\]\s]+)?=\s*\[([^\]]*)\]/g)].map((m) => [
+        m[1],
+        [...m[2].matchAll(/"(\w+)"/g)].map((r) => r[1]),
+      ])
+    );
     starts.forEach((match, index) => {
       const end =
         index + 1 < starts.length ? starts[index + 1].index : text.length;
@@ -1796,7 +1803,13 @@ function readRoutes() {
       );
       let roles = null;
       const roleCall = head.match(/requireRole\(([^)]*)\)/);
-      if (roleCall) roles = [...roleCall[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+      if (roleCall) {
+        const named = roleCall[1].trim();
+        if (/^\w+$/.test(named)) {
+          assert.ok(roleLists.has(named), `${file}: requireRole(${named}) names a role list the sweep cannot find`);
+          roles = roleLists.get(named);
+        } else roles = [...roleCall[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+      }
       else if (/requireCoordinator/.test(head)) roles = ["coordinator"];
       // Phase 1.6: the Director's guards (server.ts).
       else if (/requireDirector/.test(head)) roles = ["director"];
@@ -2543,10 +2556,10 @@ test("the audit log is for the office and the administrator only (never a studen
   const times = first.body.entries.map((row) => new Date(row.created_at).getTime());
   assert.deepEqual(times, [...times].sort((a, b) => b - a));
 
-  // Past the end: no rows, the same total.
+  // Past the end: no rows, and the total never shrinks (other test files run at the same time and may add rows).
   const beyond = await jsonRequest(`${path}?limit=5&offset=1000000`, { headers });
   assert.equal(beyond.body.entries.length, 0);
-  assert.equal(beyond.body.total, first.body.total);
+  assert.ok(beyond.body.total >= first.body.total, `${beyond.body.total} < ${first.body.total}`);
   // Limits are kept within bounds.
   assert.equal((await jsonRequest(`${path}?limit=99999`, { headers })).body.limit, 200);
   assert.equal((await jsonRequest(`${path}?limit=-3&offset=-9`, { headers })).body.offset, 0);
@@ -3013,14 +3026,16 @@ test("a student keeps their own contact details; only their staff can read them"
 
   const before = (await profile()).body.student;
   for (const key of ["phone", "emergency_contact_name", "emergency_contact_phone"]) assert.ok(key in before, key);
+  // The answer also carries home_phone and emergency_contact_address; these checks are about the three sent here.
+  const sent = (contact) => ({ phone: contact.phone, emergency_contact_name: contact.emergency_contact_name, emergency_contact_phone: contact.emergency_contact_phone });
 
   // Save, read back, then put everything back as it was.
   const saved = await put({ phone: " +63 917 123 4567 ", emergency_contact_name: "Maria Santos", emergency_contact_phone: "(075) 123-4567" });
   assert.equal(saved.response.status, 200, JSON.stringify(saved.body));
-  assert.deepEqual(saved.body.contact, { phone: "+63 917 123 4567", emergency_contact_name: "Maria Santos", emergency_contact_phone: "(075) 123-4567" });
+  assert.deepEqual(sent(saved.body.contact), { phone: "+63 917 123 4567", emergency_contact_name: "Maria Santos", emergency_contact_phone: "(075) 123-4567" });
   // A field that is not sent is left alone; an empty one is cleared.
   const partial = await put({ phone: "" });
-  assert.deepEqual(partial.body.contact, { phone: null, emergency_contact_name: "Maria Santos", emergency_contact_phone: "(075) 123-4567" });
+  assert.deepEqual(sent(partial.body.contact), { phone: null, emergency_contact_name: "Maria Santos", emergency_contact_phone: "(075) 123-4567" });
   // The name-and-email route still answers as it did, and does not touch these.
   const unchanged = await jsonRequest(`/api/students/${id}/profile`, jsonBody(studentToken, "PUT", { name: before.name, email: before.email }));
   assert.equal(unchanged.response.status, 200);
@@ -3039,7 +3054,7 @@ test("a student keeps their own contact details; only their staff can read them"
   });
   assert.equal(restore.response.status, 200);
   assert.deepEqual(
-    restore.body.contact,
+    sent(restore.body.contact),
     { phone: before.phone, emergency_contact_name: before.emergency_contact_name, emergency_contact_phone: before.emergency_contact_phone }
   );
 });
