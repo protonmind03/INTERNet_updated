@@ -12244,9 +12244,10 @@ test("the trainee's signature: saved, replaced, read by their supervisor and a c
     const path = `/api/students/${encodeURIComponent(f.sid)}/signature`;
     assert.equal((await jsonRequest(path, { headers: authHeaders(f.supervisor.token) })).body.signature.svg_paths, "M1 1 L50 50");
     assert.equal((await jsonRequest(path, { headers: authHeaders(studentToken) })).response.status, 403);
-    assert.equal((await jsonRequest(path, { headers: authHeaders(coordinatorToken) })).response.status, 200);
-    await jsonRequest(path, { headers: authHeaders(coordinatorToken) });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // Two reads at the same moment still make one audit row (services/audit.ts takes a lock for quiet entries).
+    const both = await Promise.all([1, 2, 3].map(() => jsonRequest(path, { headers: authHeaders(coordinatorToken) })));
+    assert.deepEqual(both.map((read) => read.response.status), [200, 200, 200]);
+    await new Promise((resolve) => setTimeout(resolve, 600));
     const audit = await f.pool.query(`SELECT COUNT(*)::int AS n FROM audit_log WHERE action = 'signature.view' AND entity_id = $1`, [f.sid]);
     assert.equal(audit.rows[0].n, 1, "a coordinator's read is audited, once in ten minutes");
 

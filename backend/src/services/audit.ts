@@ -1428,9 +1428,7 @@ export function auditMiddleware(pool: Pool, secret: string) {
         .digest("hex")
         .slice(0, 32);
 
-      pool
-        .query(
-          `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details, ip_hash)
+      const insertSql = `INSERT INTO audit_log (actor_role, actor_id, action, entity_type, entity_id, details, ip_hash)
            SELECT $1, $2, $3, $4, $5, $6, $7
            WHERE $8::int IS NULL OR NOT EXISTS (
              SELECT 1 FROM audit_log recent
@@ -1438,19 +1436,40 @@ export function auditMiddleware(pool: Pool, secret: string) {
                AND recent.entity_type IS NOT DISTINCT FROM $4
                AND recent.entity_id IS NOT DISTINCT FROM $5
                AND recent.created_at > NOW() - make_interval(mins => $8::int)
-           )`,
-          [
-            actor.role,
-            actor.id,
-            entry.action,
-            entry.entityType,
-            entry.entityId,
-            JSON.stringify(entry.details),
-            ipHash,
-            entry.quietMinutes ?? null,
-          ]
-        )
-        .catch((error) => console.error("AUDIT LOG WRITE ERROR:", error));
+           )`;
+      const values = [
+        actor.role,
+        actor.id,
+        entry.action,
+        entry.entityType,
+        entry.entityId,
+        JSON.stringify(entry.details),
+        ipHash,
+        entry.quietMinutes ?? null,
+      ];
+      if (entry.quietMinutes == null) {
+        pool.query(insertSql, values).catch((error) => console.error("AUDIT LOG WRITE ERROR:", error));
+        return;
+      }
+      // "Once in N minutes": two reads at the same moment would both find no recent row and both
+      // write one. A transaction lock on (who, what, which record) makes the second wait, then see
+      // the first's row (READ COMMITTED: its INSERT takes a fresh snapshot after the lock).
+      void (async () => {
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+            `audit-quiet|${actor.role}|${actor.id}|${entry.action}|${entry.entityType ?? ""}|${entry.entityId ?? ""}`,
+          ]);
+          await client.query(insertSql, values);
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          console.error("AUDIT LOG WRITE ERROR:", error);
+        } finally {
+          client.release();
+        }
+      })().catch((error) => console.error("AUDIT LOG WRITE ERROR:", error));
     });
     next();
   };
