@@ -4,7 +4,8 @@ import type { Clause, FilterSpec } from "../../lib/useQueryFilter";
 export type DimensionLabelMap = Record<string, string>;
 
 function formatClauseValue(clause: Clause, valueLabels?: Record<string, string>): string {
-  if (clause.op === "isEmpty") return "empty";
+  // A dimension may name its "none" choice (FilterPanel noneLabel), keyed "__none__".
+  if (clause.op === "isEmpty") return valueLabels?.["__none__"] || "empty";
   if (clause.op === "notEmpty") return "has value";
   if (clause.op === "between") {
     const a = clause.from ?? "…";

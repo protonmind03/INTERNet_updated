@@ -31,7 +31,12 @@ export type FilterDimensionConfig = {
   allLabel?: string;
   /** Optional static options (used when the dimension is an enum like hours_band). */
   staticOptions?: Array<{ id: string; label: string }>;
+  /** G-1: adds a last choice for records with no value ("No block"), sent as isEmpty. */
+  noneLabel?: string;
 };
+
+/** The select value that stands for a dimension's "none" choice. */
+const NONE = "__none__";
 
 export type SortOption = {
   value: string;
@@ -131,7 +136,8 @@ function DimensionControl({
     );
   }
 
-  const currentVal = clause?.values?.[0] !== undefined ? String(clause.values[0]) : "";
+  const currentVal =
+    clause?.op === "isEmpty" ? NONE : clause?.values?.[0] !== undefined ? String(clause.values[0]) : "";
   const list = config.staticOptions
     ? config.staticOptions.map((o) => ({ id: o.id, label: o.label, count: -1 }))
     : options;
@@ -149,6 +155,7 @@ function DimensionControl({
         onChange={(e) => {
           const v = e.target.value;
           if (!v) onClear();
+          else if (v === NONE) onChange({ dim: config.dim, op: "isEmpty" });
           else onChange({ dim: config.dim, op: "in", values: [v] });
         }}
         className={`min-h-11 w-full rounded-xl border bg-white px-3 text-sm text-slate-800 focus:border-psu-600 focus:outline-none focus:ring-2 focus:ring-psu-600/20 ${
@@ -161,6 +168,7 @@ function DimensionControl({
             {opt.count >= 0 ? `${opt.label} (${opt.count})` : opt.label}
           </option>
         ))}
+        {config.noneLabel && <option value={NONE}>{config.noneLabel}</option>}
       </select>
     </div>
   );
@@ -175,6 +183,9 @@ export default function FilterPanel<Row = Record<string, unknown>>({
   showExport = false,
   exportColumns,
   showAsOf = false,
+  showCount = true,
+  label = "Filters",
+  note,
   actions,
 }: {
   filter: QueryFilterHandle<Row>;
@@ -186,6 +197,12 @@ export default function FilterPanel<Row = Record<string, unknown>>({
   exportColumns?: string[];
   /** Show plain "as of <time>" text (analytics only; never a blinking live indicator). */
   showAsOf?: boolean;
+  /** G-1: off where the panel only narrows another list (no rows of its own to count). */
+  showCount?: boolean;
+  /** The panel's accessible name. */
+  label?: string;
+  /** G-1: one line saying what the choices narrow on this page. */
+  note?: ReactNode;
   actions?: ReactNode;
 }) {
   const wide = useMediaQuery("(min-width: 768px)");
@@ -211,8 +228,9 @@ export default function FilterPanel<Row = Record<string, unknown>>({
       if (d.staticOptions) {
         for (const o of d.staticOptions) entries[o.id] = o.label;
       } else {
-        for (const o of options(d.dim).values) entries[o.id] = o.label;
+        for (const o of options(d.dim).values) entries[String(o.id)] = o.label;
       }
+      if (d.noneLabel) entries[NONE] = d.noneLabel;
       map[d.dim] = entries;
     }
     return map;
@@ -234,7 +252,7 @@ export default function FilterPanel<Row = Record<string, unknown>>({
   });
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4" aria-label="Filters">
+    <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4" aria-label={label}>
       {/* Offline cached-results banner */}
       {query.fromCache && (
         <div
@@ -387,9 +405,12 @@ export default function FilterPanel<Row = Record<string, unknown>>({
 
       {/* Footer count + optional plain asOf */}
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-        <span>
-          {query.loading ? "Loading…" : `${query.total.toLocaleString()} matching`}
-        </span>
+        {note && <p className="text-slate-600">{note}</p>}
+        {showCount && (
+          <span>
+            {query.loading ? "Loading…" : `${query.total.toLocaleString()} matching`}
+          </span>
+        )}
         {showAsOf && query.asOf && (
           <span>as of {formatSavedTime(query.asOf)}</span>
         )}

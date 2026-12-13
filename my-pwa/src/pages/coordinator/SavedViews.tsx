@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { errorText, toast } from "../../lib/toast";
 import { coordinatorRequest } from "./request";
-import { FILTER_KEYS, type StudentFilterState, type StudentFilters } from "./useStudentFilters";
+import { FILTER_KEYS, type CoordinatorFilterState, type StudentFilters } from "./useCoordinatorFilter";
 import { sameId } from "../../lib/ids";
 
 /*
@@ -17,7 +17,7 @@ type View = { id: number; name: string; filters: Partial<StudentFilters> };
 const same = (view: View, filters: StudentFilters) =>
   FILTER_KEYS.every((key) => (view.filters[key] || "") === (filters[key] || ""));
 
-export default function SavedViews({ state }: { state: StudentFilterState }) {
+export default function SavedViews({ state }: { state: CoordinatorFilterState }) {
   const [views, setViews] = useState<View[]>([]);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");

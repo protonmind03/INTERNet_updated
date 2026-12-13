@@ -23,7 +23,7 @@ import { coordinatorRequest } from "./request";
 import ProgramSemesters from "./ProgramSemesters";
 import type { Semester } from "../../lib/semesters";
 import BlockScheduleDialog from "./BlockScheduleDialog";
-import { refreshFilterOptions } from "./useStudentFilters";
+import { refreshFilterOptions } from "./coordinatorFilterOptions";
 import { sameId } from "../../lib/ids";
 import { FALLBACK_REQUIRED_HOURS, isWholeHours, MAX_REQUIRED_HOURS } from "../../lib/requiredHours";
 
@@ -135,7 +135,7 @@ export default function CoordinatorPrograms() {
     try {
       const result = await coordinatorRequest<{ message?: string }>(path, { method, body });
       toast.success(result.message || "Saved.");
-      // The filter bar on the other pages reads the same lists.
+      // The filters on the other pages read the same lists.
       refreshFilterOptions();
       await load();
       return true;

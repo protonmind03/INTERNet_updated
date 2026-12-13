@@ -19,10 +19,10 @@ import CoordinatorLayout from "../../layouts/CoordinatorLayout";
 import { saveCsv } from "../../lib/csv";
 import { formatDate } from "../../lib/format";
 import { errorText, toast } from "../../lib/toast";
-import FilterBar from "./FilterBar";
+import CoordinatorFilters from "./CoordinatorFilters";
 import DepartmentSelect from "./DepartmentSelect";
 import { coordinatorRequest } from "./request";
-import { useStudentFilters } from "./useStudentFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 
 /*
 |--------------------------------------------------------------------------
@@ -77,7 +77,7 @@ const ELIGIBILITY_WORD: Record<Eligibility, string> = { unchecked: "Not checked"
 const ELIGIBILITY_TONE: Record<Eligibility, "good" | "bad" | "neutral"> = { unchecked: "neutral", eligible: "good", deficient: "bad" };
 
 export default function CoordinatorClearance() {
-  const studentFilters = useStudentFilters();
+  const studentFilters = useCoordinatorFilter();
   const chosen = studentFilters.query;
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState("");
@@ -233,7 +233,7 @@ export default function CoordinatorClearance() {
         </Card>
       )}
 
-      <FilterBar state={studentFilters} />
+      <CoordinatorFilters state={studentFilters} />
 
       {error && (
         <div className="my-4">

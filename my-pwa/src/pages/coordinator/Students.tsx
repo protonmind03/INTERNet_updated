@@ -27,9 +27,9 @@ import ImportAccounts from "./ImportAccounts";
 import CompanyPicker from "./CompanyPicker";
 import DepartmentSelect from "./DepartmentSelect";
 import { coordinatorRequest } from "./request";
-import FilterBar from "./FilterBar";
+import CoordinatorFilters from "./CoordinatorFilters";
 import BlockScheduleDialog from "./BlockScheduleDialog";
-import { useStudentFilters } from "./useStudentFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 import ResetPassword from "./ResetPassword";
 import { sameId } from "../../lib/ids";
 import { FALLBACK_REQUIRED_HOURS, isWholeHours, MAX_REQUIRED_HOURS } from "../../lib/requiredHours";
@@ -113,7 +113,7 @@ export default function CoordinatorStudents() {
   const [sortBy, setSortBy] = useState<SortBy>("name");
   // Term, college, program, block, company and supervisor, shared with the
   // other coordinator pages. The server does the filtering.
-  const studentFilters = useStudentFilters();
+  const studentFilters = useCoordinatorFilter();
   const term = studentFilters.query;
 
   const [editing, setEditing] = useState<Student | "new" | null>(null);
@@ -225,7 +225,7 @@ export default function CoordinatorStudents() {
       }
     >
       <div className="space-y-5">
-        <FilterBar state={studentFilters} />
+        <CoordinatorFilters state={studentFilters} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
         <Card>

@@ -22,10 +22,10 @@ import { formatFileSize } from "../../lib/files";
 import { formatDate, phDateKey } from "../../lib/format";
 import { errorText, toast } from "../../lib/toast";
 import { usePagination } from "../../lib/usePagination";
-import FilterBar from "./FilterBar";
+import CoordinatorFilters from "./CoordinatorFilters";
 import { changedByOthers, coordinatorRequest, downloadDocumentsZip, downloadSubmittedDocument } from "./request";
 import DocumentGroups from "./DocumentGroups";
-import { useStudentFilters } from "./useStudentFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 
 type DocumentStatus = "Pending" | "Approved" | "Rejected";
 
@@ -120,7 +120,7 @@ export default function CoordinatorDocuments() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
-  const studentFilters = useStudentFilters();
+  const studentFilters = useCoordinatorFilter();
   const chosen = studentFilters.query;
 
   const load = useCallback(async () => {
@@ -300,7 +300,7 @@ export default function CoordinatorDocuments() {
       subtitle="Which OJT requirements each student has completed, and every file submitted. Supervisors do the reviewing, except for requirements set to be reviewed by you."
     >
       <div className="space-y-6">
-        <FilterBar state={studentFilters} />
+        <CoordinatorFilters state={studentFilters} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
         <SearchField

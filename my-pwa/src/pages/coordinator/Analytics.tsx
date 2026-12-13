@@ -31,8 +31,8 @@ import KpiCards from "./KpiCards";
 import { fetchProgrammeReport, programmeSections } from "./programmeReport";
 import StudentPerformance from "./StudentPerformance";
 import { coordinatorRequest } from "./request";
-import FilterBar from "./FilterBar";
-import { describeFilters, useStudentFilters } from "./useStudentFilters";
+import CoordinatorFilters from "./CoordinatorFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 import { formatPh, phCalendarDate, phStamp, phToday } from "../../lib/phTime";
 
 type TrendDay = { day: string; logs: number; hours: number; students: number };
@@ -289,9 +289,9 @@ export default function CoordinatorAnalytics() {
   const [error, setError] = useState("");
   const [buildingPdf, setBuildingPdf] = useState(false);
   // Shared with the other coordinator pages.
-  const studentFilters = useStudentFilters();
+  const studentFilters = useCoordinatorFilter();
   const term = studentFilters.query;
-  const termName = describeFilters(studentFilters);
+  const termName = studentFilters.describe();
 
   const rangeQuery =
     ("days" in range ? `days=${range.days}` : `from=${range.from}&to=${range.to}`) +
@@ -409,7 +409,7 @@ export default function CoordinatorAnalytics() {
       }
     >
       <div className="mb-5">
-        <FilterBar state={studentFilters} />
+        <CoordinatorFilters state={studentFilters} />
       </div>
       {data && studentFilters.active && (
         <p className="mb-4 hidden text-sm text-slate-600 print:block">Students covered: {termName}.</p>

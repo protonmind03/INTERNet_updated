@@ -35,11 +35,11 @@ import { usePagination } from "../../lib/usePagination";
 import AbsenceList from "./AbsenceList";
 import MonitoringPlan from "./MonitoringPlan";
 import { coordinatorRequest } from "./request";
-import FilterBar from "./FilterBar";
+import CoordinatorFilters from "./CoordinatorFilters";
 import ProjectionLine from "../../components/ProjectionLine";
 import { useProjections } from "../../lib/useProjections";
 import { downloadSectionsCsv, fetchProgrammeReport, programmeSections } from "./programmeReport";
-import { describeFilters, useStudentFilters } from "./useStudentFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 import { phStamp, phToday } from "../../lib/phTime";
 import { sameId } from "../../lib/ids";
 
@@ -119,7 +119,7 @@ export default function CoordinatorMonitoring() {
   const [dateTo, setDateTo] = useState("");
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   // Shared with the other coordinator pages, so the choice carries between them.
-  const studentFilters = useStudentFilters();
+  const studentFilters = useCoordinatorFilter();
   const term = studentFilters.query;
   const projections = useProjections("coordinator", term);
 
@@ -214,7 +214,7 @@ export default function CoordinatorMonitoring() {
     setExporting(true);
     try {
       const report = await fetchProgrammeReport(term);
-      const termName = describeFilters(studentFilters);
+      const termName = studentFilters.describe();
       downloadSectionsCsv(
         `internet-monitoring-${phToday()}.csv`,
         [
@@ -249,7 +249,7 @@ export default function CoordinatorMonitoring() {
       }
     >
       <div className="space-y-6">
-        <FilterBar state={studentFilters} />
+        <CoordinatorFilters state={studentFilters} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
         {/* Phase 2.3: planned visits, calls and message check-ins. */}
         {scope !== "attention" && <MonitoringPlan />}

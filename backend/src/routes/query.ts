@@ -155,7 +155,10 @@ export function registerQueryRoutes(
       const fRaw = typeof req.query.f === "string" ? req.query.f : undefined;
       const spec = parseFilter(registry, fRaw);
       const scope = effectiveScope(auth.role, currentScope(), registry);
-      const { whereSql, values } = buildWhere(registry, spec, scope);
+      // G-1: a dimension's choices ignore its own choice, so a chosen program
+      // can be changed to another without clearing it first.
+      const facet = { ...spec, all: spec.all.filter((clause) => clause.dim !== dimName) };
+      const { whereSql, values } = buildWhere(registry, facet, scope);
 
       const labelExpr = dim.optionLabelExpr ?? `${dim.expr}::text`;
       const extraJoin = dim.optionJoin ?? "";

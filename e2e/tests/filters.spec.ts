@@ -16,10 +16,16 @@ import { expectAccessible, signIn } from "./helpers";
 test.describe("Unified filter panel", () => {
   test("filter survives refresh via URL", async ({ page }) => {
     await signIn(page, "coordinator");
+    // An older address (?term=none) opens with that choice, now held as ?f=.
     await page.goto("/coordinator/students?term=none");
-    await expect(page).toHaveURL(/term=none/);
+    await expect(page).toHaveURL(/[?&]f=/);
+    await expect(page).not.toHaveURL(/term=none/);
+    const bar = page.getByRole("region", { name: "Which students" });
+    // The chip says it at any width (on a phone the choices are behind a Filters button).
+    await expect(bar.getByText("Term: No term")).toBeVisible();
     await page.reload();
-    await expect(page).toHaveURL(/term=none/);
+    await expect(page).toHaveURL(/[?&]f=/);
+    await expect(bar.getByText("Term: No term")).toBeVisible();
   });
 
   test("phone filter sheet is keyboard operable and axe clean", async ({ page }) => {

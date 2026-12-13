@@ -15,9 +15,9 @@ import { API_URL, withCoordinatorAuth } from "../../lib/api";
 import { formatDateTime, phDateKey } from "../../lib/format";
 import { errorText, toast, withWorkingToast } from "../../lib/toast";
 import { serverPagination } from "../../lib/usePagination";
-import FilterBar from "./FilterBar";
+import CoordinatorFilters from "./CoordinatorFilters";
 import { coordinatorRequest } from "./request";
-import { FILTER_KEYS as STUDENT_KEYS, useStudentFilters } from "./useStudentFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 import { AUDIT_GROUPS as GROUPS, RECORD_KINDS, describeAction, detailText, ACTOR_NAMES as ROLE_NAMES, type AuditEntry as Entry } from "../../lib/auditWords";
 
 /*
@@ -135,7 +135,7 @@ export default function CoordinatorAudit() {
   const [exporting, setExporting] = useState(false);
   // Entries about some of the students. From the address only: a filter
   // left over from another page would hide most of the log without saying so.
-  const subject = useStudentFilters({ remember: false });
+  const subject = useCoordinatorFilter({ remember: false });
   // The term "This term" means: the one today falls in, else the newest still open.
   const [term, setTerm] = useState<TermDates | null>(null);
 
@@ -276,7 +276,7 @@ export default function CoordinatorAudit() {
   const pager = serverPagination(entries, total, page, PAGE_SIZE, (next) =>
     change({ page: next > 1 ? String(next) : "" })
   );
-  const filtered = [...FILTER_KEYS, ...STUDENT_KEYS].some((key) => params.get(key));
+  const filtered = FILTER_KEYS.some((key) => params.get(key)) || subject.active;
 
   return (
     <CoordinatorLayout
@@ -297,7 +297,7 @@ export default function CoordinatorAudit() {
       <div className="space-y-6">
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
-        <FilterBar
+        <CoordinatorFilters
           state={subject}
           note={
             subject.active

@@ -17,8 +17,8 @@ import { useAccount } from "../../lib/session";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { errorText, toast } from "../../lib/toast";
 import { coordinatorRequest } from "./request";
-import FilterBar from "./FilterBar";
-import { useStudentFilters } from "./useStudentFilters";
+import CoordinatorFilters from "./CoordinatorFilters";
+import { useCoordinatorFilter } from "./useCoordinatorFilter";
 
 /*
 |--------------------------------------------------------------------------
@@ -114,7 +114,7 @@ export default function CoordinatorDashboard() {
   const navigate = useNavigate();
   const wide = useMediaQuery("(min-width: 1024px)");
   useLaunchReady(!loading);
-  const studentFilters = useStudentFilters();
+  const studentFilters = useCoordinatorFilter();
   const query = studentFilters.query ? `?${studentFilters.query}` : "";
 
   const load = useCallback(async () => {
@@ -170,7 +170,7 @@ export default function CoordinatorDashboard() {
       }
     >
       <div className="space-y-4">
-        <FilterBar state={studentFilters} />
+        <CoordinatorFilters state={studentFilters} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
         <CohortCard home={home} loading={loading} onOpen={(id) => navigate(`/coordinator/students/${encodeURIComponent(id)}`)} />

@@ -468,24 +468,25 @@ test.describe("programs, blocks and the filter bar", () => {
     await expect(form).toBeHidden();
     await expect(page.getByRole("cell", { name: new RegExp(blockName) })).toBeVisible();
 
-    // The filter bar: the choice goes into the address and narrows the list.
+    // The filters (G-1: the shared FilterPanel): the choice goes into the address and narrows the list.
     await page.goto("/coordinator/students");
     const bar = page.getByRole("region", { name: "Which students" });
-    await bar.getByLabel("Program").selectOption({ label: "BSIT: BS Information Technology" });
-    await expect(page).toHaveURL(/program=\d+/);
-    await bar.getByLabel("Block").selectOption({ label: blockName });
-    await expect(page).toHaveURL(/block=\d+/);
+    await bar.getByLabel("Program", { exact: true }).selectOption({ label: "BSIT: BS Information Technology" });
+    await expect(page).toHaveURL(/[?&]f=/);
+    await bar.getByLabel("Block", { exact: true }).selectOption({ label: blockName });
+    await expect(bar.getByLabel("Block", { exact: true })).not.toHaveValue("");
     await expect(page.getByRole("row")).toHaveCount(2);
     await expect(page.getByRole("cell", { name: new RegExp(blockName) })).toBeVisible();
     // It carries to another page from the menu, and Analytics sums by program and block.
     const reports = page.locator("aside.role-side");
     await reports.getByRole("button", { name: /^Reports/ }).click();
     await reports.getByRole("link", { name: "Analytics", exact: true }).click();
-    await expect(page).toHaveURL(/\/coordinator\/analytics\?.*block=\d+/);
+    await expect(page).toHaveURL(/\/coordinator\/analytics\?.*f=/);
+    await expect(page.getByRole("region", { name: "Which students" }).getByLabel("Block", { exact: true })).not.toHaveValue("");
     await expect(page.getByRole("heading", { name: "By program" })).toBeVisible();
     // Exactly the block's own row in "By block": the Student performance table under it names the block too.
     await expect(page.getByRole("rowheader", { name: blockName, exact: true })).toBeVisible();
-    await page.getByRole("region", { name: "Which students" }).getByRole("button", { name: "Clear filters" }).click();
+    await page.getByRole("region", { name: "Which students" }).getByRole("button", { name: "Clear all" }).click();
     await expect(page).toHaveURL(/\/coordinator\/analytics$/);
   });
 
@@ -933,24 +934,24 @@ test.describe("the programme, for the coordinator", () => {
       await signIn(page, "coordinator");
       await page.goto("/coordinator/students");
       const bar = page.getByRole("region", { name: "Which students" });
-      await bar.getByLabel("Supervisor", { exact: true }).selectOption("none");
-      await expect(page).toHaveURL(/supervisor=none/);
+      await bar.getByLabel("Supervisor", { exact: true }).selectOption({ label: "No supervisor" });
+      await expect(page).toHaveURL(/[?&]f=/);
       await bar.getByRole("button", { name: "Save these filters as a view" }).click();
       await bar.getByLabel("Name for this view").fill(name);
       await bar.getByRole("button", { name: "Save view" }).click();
       await expect(page.getByText(`View "${name}" saved.`)).toBeVisible();
 
       // Cleared, then chosen again on another page: the bar's choice comes back.
-      await bar.getByRole("button", { name: "Clear filters" }).click();
-      await expect(page).not.toHaveURL(/supervisor=/);
+      await bar.getByRole("button", { name: "Clear all" }).click();
+      await expect(page).not.toHaveURL(/[?&]f=/);
       await page.goto("/coordinator/monitoring");
       const other = page.getByRole("region", { name: "Which students" });
       await other.getByLabel("Saved views").selectOption({ label: name });
-      await expect(page).toHaveURL(/supervisor=none/);
-      await expect(other.getByLabel("Supervisor", { exact: true })).toHaveValue("none");
+      await expect(page).toHaveURL(/[?&]f=/);
+      await expect(other.getByLabel("Supervisor", { exact: true })).toHaveValue("__none__");
       await other.getByRole("button", { name: /^Remove this view/ }).click();
       await expect(page.getByText(`View "${name}" removed.`)).toBeVisible();
-      await other.getByRole("button", { name: "Clear filters" }).click();
+      await other.getByRole("button", { name: "Clear all" }).click();
     } finally {
       await clear();
     }

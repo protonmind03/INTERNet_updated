@@ -414,6 +414,17 @@ test("Plan C Task 3 & 4: /api/q/:registry, /count, /options, and CSV/XLSX export
   const campusIds = optsRes.body.values.map((v) => Number(v.id));
   assert.ok(campusIds.includes(Number(lnCampus)));
   assert.ok(!campusIds.includes(Number(acCampus)), "AC campus never appears in LN options");
+  // G-1: an id's choice is named (the campus's name, not its number).
+  for (const v of optsRes.body.values) assert.notEqual(String(v.label), String(v.id), "a campus is offered by name");
+
+  // G-1: a dimension's choices ignore its own choice, so the chosen college can be changed without clearing it.
+  const colOpts = await getQ("/api/q/trainees/options?dim=college_id", crdTok);
+  const colOptsChosen = await getQ(`/api/q/trainees/options?dim=college_id&f=${fCol1}`, crdTok);
+  assert.equal(colOptsChosen.status, 200, JSON.stringify(colOptsChosen.body));
+  assert.deepEqual(
+    colOptsChosen.body.values.map((v) => String(v.id)).sort(),
+    colOpts.body.values.map((v) => String(v.id)).sort()
+  );
 
   const supRes = await getQ("/api/q/trainees?size=50", supTok);
   assert.equal(supRes.status, 200);
