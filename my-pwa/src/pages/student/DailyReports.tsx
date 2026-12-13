@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import EntryPictures from "../../components/EntryPictures";
 import Icon from "../../components/Icon";
 import QueueStatus from "../../components/QueueStatus";
-import { enqueueReport } from "../../lib/offlineReportQueue";
+import { queueDailyReportDraft, settleQueuedDailyReport } from "../../lib/offlineReportQueue";
 import { Button, ConfirmDialog, ErrorNotice, SkeletonRows } from "../../components/ui";
 import { MAX_PICTURES, preparePicture, uploadPicture } from "../../lib/attachments";
 import { formatHours, formatTime } from "../../lib/format";
@@ -235,9 +235,12 @@ function DayReport({
       try {
         const { report: saved } = await traineeRecord.saveDay(studentId, day, value);
         onChanged({ ...(latest.current ?? { entries: [] }), ...saved, entries: latest.current?.entries ?? entries });
+        // Audit Y-2: the server has these words now, so the day's queued copy must not be sent as well.
+        await settleQueuedDailyReport(day, value).catch(() => undefined);
       } catch (err) {
         if ((!navigator.onLine || err instanceof TypeError) && value.trim().length > 0) {
-          await enqueueReport("daily_report", { date: day, body: value }).catch(() => undefined);
+          // One queued copy per day, the latest words (the queue sends it even if this day is not reopened).
+          await queueDailyReportDraft(day, value).catch(() => undefined);
         }
         // Rethrow so useAutosave keeps showing "Saved on this phone" until the server confirms receipt.
         throw err;

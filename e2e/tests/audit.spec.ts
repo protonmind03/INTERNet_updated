@@ -51,3 +51,64 @@ test("words typed offline survive a session that ends before they are sent", asy
   );
   expect(saved.body.reports.find((report) => report.report_date === today())?.summary).toBe(words);
 });
+
+/*
+| Audit Y-2 (December 2026): the day's report saves itself and, while offline,
+| also waits in the report queue. Typed offline in two goes, then back online,
+| the latest words are saved once and no false "already on the server"
+| conflict is left for the trainee to review.
+*/
+test("offline edits of the day's report send once, with no false conflict", async ({ page, context }) => {
+  const student = await apiSession("student");
+  const first = `Sorted the incoming documents offline (${Date.now()}).`;
+  const latest = `${first} Then filed them by office.`;
+  await signIn(page, "student");
+  await page.goto("/journal");
+  const box = page.getByLabel("Your report for the day");
+  await expect(box).toBeVisible();
+
+  await context.setOffline(true);
+  await box.fill(first);
+  await expect(page.getByText(/Saved on this phone/).first()).toBeVisible({ timeout: 10_000 });
+  await box.fill(latest);
+  // Both offline saves fail; the queue ends with one copy of the day, the latest words.
+  const queuedBodies = () => page.evaluate(async () => {
+    const open = indexedDB.databases ? await indexedDB.databases() : [];
+    const bodies: string[] = [];
+    for (const info of open) {
+      if (!info.name) continue;
+      const db: IDBDatabase = await new Promise((resolve, reject) => {
+        const req = indexedDB.open(info.name as string);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      for (const store of Array.from(db.objectStoreNames)) {
+        const rows: unknown[] = await new Promise((resolve) => {
+          const req = db.transaction(store, "readonly").objectStore(store).getAll();
+          req.onsuccess = () => resolve(req.result as unknown[]);
+          req.onerror = () => resolve([]);
+        });
+        for (const row of rows) {
+          const data = (row as { data?: { __queueType?: string; kind?: string; payload?: { body?: string } } })?.data;
+          if (data?.__queueType === "report" && data.kind === "daily_report" && data.payload?.body) bodies.push(data.payload.body);
+        }
+      }
+      db.close();
+    }
+    return bodies;
+  });
+  await expect
+    .poll(async () => (await queuedBodies()).filter((body) => body.startsWith(first)), { timeout: 10_000 })
+    .toEqual([latest]);
+
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("All changes saved").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/already on the server|needs your review/i)).toHaveCount(0);
+  const saved = await api<{ reports: { report_date: string; summary: string | null }[] }>(
+    student.token,
+    "GET",
+    `/api/students/${encodeURIComponent(student.id)}/daily-reports?from=${today()}&to=${today()}`
+  );
+  expect(saved.body.reports.find((report) => report.report_date === today())?.summary).toBe(latest);
+});

@@ -134,6 +134,47 @@ export async function enqueueReport(
   }
 }
 
+/*
+| Audit Y-2: the day's report saves itself (useAutosave) and, while offline,
+| also waits in this queue so it is sent even if that day is never opened
+| again. The two must not race into a false "already on the server" conflict:
+|   - one queued copy per day: a newer offline save replaces the older one;
+|   - once the autosave reaches the server, that day's queued copy is dropped;
+|   - a 409 whose server copy is the same text counts as delivered (flush).
+*/
+const sameText = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? "").trim();
+
+async function dailyRowsFor(date: string): Promise<StoredReportQueueItem[]> {
+  return (await pendingReports()).filter(
+    (row) => row.data.kind === "daily_report" && (row.data.payload as DailyReportPayload).date === date
+  );
+}
+
+/** Queues the day's latest offline text, replacing a copy of the same day still waiting. */
+export async function queueDailyReportDraft(date: string, body: string): Promise<void> {
+  for (const row of await dailyRowsFor(date)) {
+    if (row.data.state === "waiting") await dequeue(row.id).catch(() => {});
+  }
+  await enqueueReport("daily_report", { date, body });
+}
+
+/**
+ * The server now has `savedBody` for this day: a waiting copy is superseded, and
+ * a conflict holding the same text is settled. A conflict with other words stays
+ * for the trainee to review, so nothing typed is lost.
+ */
+export async function settleQueuedDailyReport(date: string, savedBody: string): Promise<void> {
+  let changed = false;
+  for (const row of await dailyRowsFor(date)) {
+    const queuedBody = (row.data.payload as DailyReportPayload).body;
+    if (row.data.state === "waiting" || sameText(queuedBody, savedBody)) {
+      await dequeue(row.id).catch(() => {});
+      changed = true;
+    }
+  }
+  if (changed) emitChanged();
+}
+
 export async function dismissQueuedReport(rowId: number): Promise<void> {
   await dequeue(rowId).catch(() => {});
   emitChanged();
@@ -221,6 +262,18 @@ async function runFlush(): Promise<void> {
     };
 
     if (res.ok && (data.status === "accepted" || data.status === "duplicate")) {
+      await dequeue(row.id).catch(() => {});
+      sentCount += 1;
+      continue;
+    }
+
+    // Audit Y-2: the autosave got the same words there first; nothing differs, so it is delivered.
+    if (
+      res.status === 409 &&
+      kind === "daily_report" &&
+      data.reason === "already_submitted" &&
+      sameText(data.server?.summary, (payload as DailyReportPayload).body)
+    ) {
       await dequeue(row.id).catch(() => {});
       sentCount += 1;
       continue;

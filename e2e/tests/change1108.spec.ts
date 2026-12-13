@@ -83,12 +83,15 @@ test("the four pre-OJT forms are filled in from the record, in the university's 
     expect(await sheet.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
   }
   // A line typed in is on the sheet at once; the trainee's own blanks have fields (residence certificate, where signed).
+  // The home address comes from the trainee's profile (migration 115) and is locked here: changed in Account Settings.
   await page.getByRole("tab", { name: /^Consent Form/ }).click();
-  await page.getByLabel("Home address").fill("12 Rizal St., Lingayen");
+  const consent = page.getByRole("article", { name: "Consent Form" });
+  const home = page.getByLabel("Home address");
+  await expect(home).toHaveAttribute("readonly", "");
+  const homeAddress = await home.inputValue();
+  if (homeAddress.trim()) await expect(consent).toContainText(homeAddress.trim().slice(0, 20));
   await page.getByLabel("Residence certificate no.").fill("CTC-2026-0042");
   await page.getByLabel("Signed at (town or city)").fill("Lingayen");
-  const consent = page.getByRole("article", { name: "Consent Form" });
-  await expect(consent).toContainText("12 Rizal St., Lingayen");
   await expect(consent).toContainText("CTC-2026-0042");
 
   // Print and Save are two buttons; Save gives a PDF or a Word file.

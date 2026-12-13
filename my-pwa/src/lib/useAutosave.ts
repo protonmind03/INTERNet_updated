@@ -70,7 +70,25 @@ export function useAutosave<T>({
   // The value the form opened with is not a change.
   useEffect(() => {
     baseline.current = enabled ? JSON.stringify(start !== undefined ? start : value) : null;
-    void Promise.resolve().then(() => setState("idle"));
+    let active = true;
+    void (async () => {
+      // Audit Y-2: a copy kept on this phone that the server already has (the report queue sent
+      // it first) is not waiting any more: clear it and say it is saved, not nothing at all.
+      const opened = baseline.current;
+      const pending = enabled && key ? await readRecord<Pending<T>>(role, `autosave:${key}`).catch(() => null) : null;
+      if (!active) return;
+      if (pending && opened !== null && JSON.stringify(pending.value) === opened) {
+        await saveRecord(role, `autosave:${key}`, null).catch(() => undefined);
+        if (!active) return;
+        setSavedAt(new Date());
+        setState("saved");
+      } else {
+        setState("idle");
+      }
+    })();
+    return () => {
+      active = false;
+    };
     // Only when the form (key) opens or becomes ready, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled]);
