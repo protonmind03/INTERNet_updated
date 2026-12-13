@@ -334,5 +334,35 @@ describe("Plan C Task 7: Announcement audience builder (C5) & F-02 drift fix", (
     });
     assert.equal(ok.status, 201, JSON.stringify(ok.body));
     assert.equal(ok.body.recipients, prev.body.total);
+
+    // G-2: one batched write gives every frozen recipient one notification,
+    // each with a page to open, and marks the announcement sent.
+    const annId = ok.body.announcement.id;
+    const counts = await pool.query(
+      `SELECT COUNT(*)::int AS rows,
+              COUNT(DISTINCT n.student_id)::int AS people,
+              COUNT(*) FILTER (WHERE n.link IS NULL OR n.kind IS NULL)::int AS bare,
+              (SELECT sent_at IS NOT NULL FROM announcements WHERE id = $1) AS sent
+       FROM notifications n
+       JOIN announcement_recipients r
+         ON r.announcement_id = $1 AND r.recipient_kind = 'student' AND r.recipient_id = n.student_id
+       WHERE n.type = 'announcement' AND n.title = $2`,
+      [annId, `Announcement: Bulk notice ${suffix}`]
+    );
+    assert.equal(counts.rows[0].rows, prev.body.total);
+    assert.equal(counts.rows[0].people, prev.body.total);
+    assert.equal(counts.rows[0].bare, 0);
+    assert.equal(counts.rows[0].sent, true);
+
+    // Delivering again (a retried job) sends nothing more.
+    require("tsx/cjs");
+    const { deliverFrozenAnnouncement } = require("../src/routes/announcements.ts");
+    const again = await deliverFrozenAnnouncement(pool, undefined, annId);
+    assert.equal(again.delivered, 0);
+    const after = await pool.query(
+      `SELECT COUNT(*)::int AS rows FROM notifications WHERE type = 'announcement' AND title = $1`,
+      [`Announcement: Bulk notice ${suffix}`]
+    );
+    assert.equal(after.rows[0].rows, prev.body.total);
   });
 });

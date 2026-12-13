@@ -1635,12 +1635,20 @@ async function createNotification(options: {
 
   // Kept in the app whatever the person chose; pushed only if they want
   // this kind of notification on their devices.
-  if (isWebPushConfigured()) {
-    void allowsChannel(pool, recipient.role, recipient.id, categoryOf(payload.type), "push")
-      .then((wanted) => (wanted ? sendWebPush(recipient, payload) : undefined))
-      .catch((error) => {
-        console.error("WEB PUSH DELIVERY ERROR:", error);
-      });
+  void pushIfWanted(recipient, payload);
+}
+
+/** Sends a stored notification to the person's devices if push is set up and they want this kind. */
+async function pushIfWanted(
+  recipient: { role: AccountRole; id: string },
+  payload: { id: number; title: string; message: string; type: string; link: string | null }
+): Promise<void> {
+  if (!isWebPushConfigured()) return;
+  try {
+    const wanted = await allowsChannel(pool, recipient.role, recipient.id, categoryOf(payload.type), "push");
+    if (wanted) await sendWebPush(recipient, payload);
+  } catch (error) {
+    console.error("WEB PUSH DELIVERY ERROR:", error);
   }
 }
 
@@ -11396,7 +11404,7 @@ registerConsoleRoutes(app, {
 registerImportRoutes(app, { pool, requireRole });
 registerOpsCenterRoutes(app, { pool, requireAdmin, createRateLimiter });
 registerQueryRoutes(app, { pool, requireRole });
-registerAnnouncementRoutes(app, { pool, requireStaff, createNotification });
+registerAnnouncementRoutes(app, { pool, requireStaff, pushNotification: pushIfWanted });
 registerOfflineReportRoutes(app, { pool, requireRole });
 registerAcademicRoutes(app, { pool, requireCoordinator, requireStaff, requireOffice });
 registerInstitutionRoutes(app, { pool, requireCoordinator });
@@ -11629,7 +11637,7 @@ registerWorker(
   "announcement.send",
   async (data: { announcementId?: number }) => {
     if (data?.announcementId) {
-      await deliverFrozenAnnouncement(pool, createNotification, Number(data.announcementId));
+      await deliverFrozenAnnouncement(pool, pushIfWanted, Number(data.announcementId));
     }
   },
   { policy: "standard", retryLimit: 3, retryDelay: 30, retryBackoff: true }

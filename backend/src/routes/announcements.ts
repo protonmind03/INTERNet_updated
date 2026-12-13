@@ -7,15 +7,18 @@ import { BadFilter, parseFilter } from "../filters/parse";
 import { buildQuery, describeSpec } from "../filters/build";
 import type { FilterSpec } from "../filters/registry";
 import { tryEnqueue } from "../jobs/queue";
+import type { AccountRole } from "../services/accountRoles";
+import {
+  forEachLimited,
+  insertNotificationsForRole,
+  type BatchNotificationRow,
+} from "../services/notificationBatch";
 
-type NotifyFn = (input: {
-  studentId?: string;
-  supervisorId?: string;
-  coordinatorId?: string;
-  title: string;
-  message: string;
-  type?: string;
-}) => Promise<unknown>;
+/** Sends a written notification to the person's devices, if they want it. */
+export type PushFn = (
+  recipient: { role: AccountRole; id: string },
+  notification: BatchNotificationRow
+) => Promise<unknown> | void;
 
 /*
 |--------------------------------------------------------------------------
@@ -159,55 +162,67 @@ async function resolveRecipients(
   return out;
 }
 
+/**
+ * Delivers an announcement to its frozen recipients once.
+ *
+ * G-2: the sent_at claim, the notification rows (one INSERT per role, not
+ * one per person) and the live-stream messages are one transaction, so a
+ * retried job never sends twice and a failure leaves nothing half sent.
+ * Pushes to devices go out after COMMIT, a few at a time, without holding
+ * up the sender.
+ */
 export async function deliverFrozenAnnouncement(
   pool: Pool,
-  createNotification: NotifyFn,
+  pushNotification: PushFn | undefined,
   announcementId: number
 ): Promise<{ delivered: number }> {
-  const annRes = await pool.query<{
-    id: number;
-    title: string;
-    message: string;
-    channels: string[] | null;
-    sent_at: string | null;
-  }>(
-    `SELECT id, title, message, channels, sent_at FROM announcements WHERE id = $1`,
-    [announcementId]
-  );
-  const ann = annRes.rows[0];
-  if (!ann || ann.sent_at) return { delivered: 0 };
-
-  const recRes = await pool.query<{ recipient_kind: string; recipient_id: string }>(
-    `SELECT recipient_kind, recipient_id FROM announcement_recipients WHERE announcement_id = $1`,
-    [announcementId]
-  );
-  const channels = Array.isArray(ann.channels) && ann.channels.length > 0 ? ann.channels : ["inapp"];
-  let delivered = 0;
-
-  if (channels.includes("inapp")) {
-    for (const r of recRes.rows) {
-      if (r.recipient_kind === "student") {
-        await createNotification({
-          studentId: r.recipient_id,
-          title: `Announcement: ${ann.title}`,
-          message: ann.message,
-          type: "announcement",
-        }).catch(() => undefined);
-        delivered += 1;
-      } else if (r.recipient_kind === "supervisor") {
-        await createNotification({
-          supervisorId: r.recipient_id,
-          title: `Announcement: ${ann.title}`,
-          message: ann.message,
-          type: "announcement",
-        }).catch(() => undefined);
-        delivered += 1;
-      }
+  const client = await pool.connect();
+  let written: Awaited<ReturnType<typeof insertNotificationsForRole>> = [];
+  try {
+    await client.query("BEGIN");
+    const annRes = await client.query<{
+      id: number;
+      title: string;
+      message: string;
+      channels: string[] | null;
+    }>(
+      `UPDATE announcements SET sent_at = NOW()
+       WHERE id = $1 AND sent_at IS NULL
+       RETURNING id, title, message, channels`,
+      [announcementId]
+    );
+    const ann = annRes.rows[0];
+    if (!ann) {
+      await client.query("ROLLBACK");
+      return { delivered: 0 };
     }
+
+    const channels = Array.isArray(ann.channels) && ann.channels.length > 0 ? ann.channels : ["inapp"];
+    if (channels.includes("inapp")) {
+      const recRes = await client.query<{ recipient_kind: string; recipient_id: string }>(
+        `SELECT recipient_kind, recipient_id FROM announcement_recipients WHERE announcement_id = $1`,
+        [announcementId]
+      );
+      const input = { title: `Announcement: ${ann.title}`, message: ann.message, type: "announcement" };
+      const idsOf = (kind: string) =>
+        recRes.rows.filter((r) => r.recipient_kind === kind).map((r) => r.recipient_id);
+      written = [
+        ...(await insertNotificationsForRole(client, "student", idsOf("student"), input)),
+        ...(await insertNotificationsForRole(client, "supervisor", idsOf("supervisor"), input)),
+      ];
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
 
-  await pool.query(`UPDATE announcements SET sent_at = NOW() WHERE id = $1`, [announcementId]);
-  return { delivered };
+  if (pushNotification && written.length > 0) {
+    void forEachLimited(written, 4, async (entry) => pushNotification(entry.recipient, entry.notification));
+  }
+  return { delivered: written.length };
 }
 
 export function registerAnnouncementRoutes(
@@ -215,8 +230,8 @@ export function registerAnnouncementRoutes(
   {
     pool,
     requireStaff,
-    createNotification,
-  }: { pool: Pool; requireStaff: RequestHandler; createNotification: NotifyFn }
+    pushNotification,
+  }: { pool: Pool; requireStaff: RequestHandler; pushNotification?: PushFn }
 ) {
   app.get("/api/announcements/presets", requireStaff, (_req, res) => {
     return res.json({ presets: ANNOUNCEMENT_PRESETS });
@@ -365,7 +380,7 @@ export function registerAnnouncementRoutes(
       if (isFuture) {
         await tryEnqueue("announcement.send", { announcementId: announcement.id }, { startAfter: scheduledFor });
       } else {
-        await deliverFrozenAnnouncement(pool, createNotification, announcement.id);
+        await deliverFrozenAnnouncement(pool, pushNotification, announcement.id);
       }
 
       await pool
