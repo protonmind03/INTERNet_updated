@@ -1074,7 +1074,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       if (!to || !to.active) return res.status(409).json({ message: "That account is no longer active, so the reply was not sent." });
       // Students and supervisors cannot start a message to the OJT Director, but may answer one the
       // Director started (e.g. a group message). Every other reply follows the usual rule, so a
-      // supervisor whose intern moved on still cannot reply (see the messages test in api.test.cjs).
+      // supervisor whose intern moved on still cannot reply (see the messages test in the api*.test.cjs files).
       const directorStartedIt =
         to.role === "director" && found.thread.created_by_role === "director" && sameId(found.thread.created_by_id, to.id);
       const refused = directorStartedIt ? null : await refusal(from, to);

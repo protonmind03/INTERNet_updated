@@ -132,7 +132,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
       }
     }
   };
-  // Each route names its roles inline: the route sweep (api.test.cjs) reads them there.
+  // Each route names its roles inline: the route sweep (test/apiShared.cjs readRoutes) reads them there.
 
   /** The version named by the route, as the actor's context sees it. */
   const versionId = async (req: express.Request) => (await findVersion(pool, param(req, "code"), param(req, "v"))).id;

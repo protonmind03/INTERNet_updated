@@ -200,7 +200,7 @@ export function currentScope(): Scope {
 
 /**
  * For readStudentFilters only, which also parses filters outside a request
- * (api.test.cjs checks the parsing alone): the request's scope; outside a
+ * (the api*.test.cjs files check the parsing alone): the request's scope; outside a
  * request, nothing in the test environment and 'none' (logged) in production.
  * Every route that calls it runs behind the auth middleware, which always
  * sets a scope.
