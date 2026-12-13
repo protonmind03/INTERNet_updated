@@ -66,9 +66,9 @@ jobs:
       UPLOAD_RATE_LIMIT_PER_HOUR: "1000"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -146,9 +146,9 @@ jobs:
         working-directory: my-pwa
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -214,9 +214,9 @@ jobs:
       GOTENBERG_URL: http://localhost:3000
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -265,7 +265,7 @@ jobs:
         run: npm ci
 
       - name: Keep the browser between runs
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
@@ -298,7 +298,7 @@ jobs:
 
       - name: Keep the accessibility report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: axe-report
           path: e2e/axe-report.json
@@ -316,7 +316,7 @@ jobs:
 
       - name: Keep the Lighthouse reports
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: lighthouse-reports
           path: e2e/lighthouse-reports
@@ -325,7 +325,7 @@ jobs:
 
       - name: Keep the report when a test fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: e2e-report
           path: |
