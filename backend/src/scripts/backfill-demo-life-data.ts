@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { Client } from "pg";
+import { buildSsl } from "../services/db";
 import { composePhilippineAddress } from "../routes/formPrefill";
 import { PH_PG_OPTIONS } from "../services/phTime";
 
@@ -395,7 +396,7 @@ async function main() {
 
   const client = new Client({
     connectionString,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
+    ssl: isLocal ? false : buildSsl(connectionString),
     options: PH_PG_OPTIONS,
   });
   await client.connect();

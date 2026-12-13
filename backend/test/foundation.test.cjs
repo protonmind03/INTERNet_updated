@@ -318,4 +318,26 @@ describe("database TLS settings", () => {
       else process.env.PG_CA_CERT = before;
     }
   });
+
+  it("every script that opens a remote connection uses the same settings (G-5)", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const dir = path.join(__dirname, "..", "src");
+    const offenders = [];
+    const walk = (folder) => {
+      for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+        const full = path.join(folder, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".ts") && entry.name !== "db.ts") {
+          const text = fs.readFileSync(full, "utf8");
+          // fk-shared's tunnel connects to 127.0.0.1 inside Railway's own tunnel; nothing to verify there.
+          const allowed = entry.name === "fk-shared.ts" ? 1 : 0;
+          const found = (text.match(/rejectUnauthorized:\s*false/g) || []).length;
+          if (found > allowed) offenders.push(path.relative(dir, full));
+        }
+      }
+    };
+    walk(dir);
+    assert.deepEqual(offenders, [], "use buildSsl() from services/db so PG_CA_CERT is honoured");
+  });
 });

@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { buildSsl } from "../services/db";
 import { PH_PG_OPTIONS } from "../services/phTime";
 import {
   listApplied,
@@ -38,7 +39,7 @@ async function rollback() {
 
   const client = new Client({
     connectionString,
-    ssl: isLocalDatabase ? false : { rejectUnauthorized: false },
+    ssl: isLocalDatabase ? false : buildSsl(connectionString),
     options: PH_PG_OPTIONS,
   });
   await client.connect();

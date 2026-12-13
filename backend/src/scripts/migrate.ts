@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import dotenv from "dotenv";
 import { Client } from "pg";
+import { buildSsl } from "../services/db";
 import { PH_PG_OPTIONS } from "../services/phTime";
 
 dotenv.config();
@@ -81,7 +82,7 @@ async function migrate() {
 
   const client = new Client({
     connectionString,
-    ssl: isLocalDatabase ? false : { rejectUnauthorized: false },
+    ssl: isLocalDatabase ? false : buildSsl(connectionString),
     options: PH_PG_OPTIONS,
   });
 

@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { buildSsl } from "../services/db";
 import { backupSettings, packUploads, startRun } from "../services/backups";
 import { fileStoreKind } from "../services/privateFileStore";
 
@@ -26,7 +27,7 @@ async function main(): Promise<number> {
   }
   const databaseUrl = process.env.DATABASE_PUBLIC_URL || process.env.DATABASE_URL || "";
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl);
-  const pool = new Pool({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false }, max: 2 });
+  const pool = new Pool({ connectionString: databaseUrl, ssl: local ? false : buildSsl(databaseUrl), max: 2 });
   try {
     const runId = await startRun(pool, "uploads");
     await packUploads(pool, read.settings, runId);

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { Pool } from "pg";
+import { buildSsl } from "../services/db";
 import {
   backupClient,
   backupKeys,
@@ -45,7 +46,7 @@ async function main(): Promise<number> {
     return 1;
   }
   const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  const pool = new Pool({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false }, max: 2 });
+  const pool = new Pool({ connectionString: databaseUrl, ssl: local ? false : buildSsl(databaseUrl), max: 2 });
 
   let runId: number | null = null;
   try {

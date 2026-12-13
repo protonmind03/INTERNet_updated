@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import { Client } from "pg";
+import { buildSsl } from "../services/db";
 import { PH_PG_OPTIONS, usePhilippineProcessTime } from "../services/phTime";
 
 dotenv.config();
@@ -85,7 +86,7 @@ export async function connect(): Promise<Client> {
 
   const client = new Client({
     connectionString,
-    ssl: isLocalDatabase ? false : { rejectUnauthorized: false },
+    ssl: isLocalDatabase ? false : buildSsl(connectionString),
     options: PH_PG_OPTIONS,
   });
   await client.connect();

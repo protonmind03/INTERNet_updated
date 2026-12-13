@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import { Client } from "pg";
+import { buildSsl } from "../services/db";
 import { PH_PG_OPTIONS } from "../services/phTime";
 import { validatedConnection } from "./migrate";
 
@@ -15,7 +16,7 @@ async function main() {
   const { seedTemplateFiles, describeSeedReport } = await import("../templates/seed");
   const client = new Client({
     connectionString,
-    ssl: isLocalDatabase ? false : { rejectUnauthorized: false },
+    ssl: isLocalDatabase ? false : buildSsl(connectionString),
     options: PH_PG_OPTIONS,
   });
   await client.connect();
