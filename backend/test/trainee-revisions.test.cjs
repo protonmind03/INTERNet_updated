@@ -2,7 +2,8 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
 const API_URL = process.env.API_TEST_URL || process.env.API_BASE_URL || process.env.API_URL || "http://127.0.0.1:5000";
-const HAS_LIVE_API = Boolean(process.env.API_TEST_URL || process.env.DATABASE_URL);
+// CI sets API_BASE_URL (and DATABASE_PUBLIC_URL), so these run there too.
+const HAS_LIVE_API = Boolean(process.env.API_TEST_URL || process.env.API_BASE_URL || process.env.DATABASE_URL);
 
 async function jsonRequest(urlPath, opts = {}) {
   const res = await fetch(`${API_URL}${urlPath}`, {
@@ -18,14 +19,11 @@ async function jsonRequest(urlPath, opts = {}) {
 
 describe("Trainee Revisions: Life Data Form Prefill & Role-Aware Messaging FAB", () => {
   it("computes age accurately from YYYY-MM-DD date_of_birth", () => {
-    const computeAge = (dob, todayIso) => {
-      if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
-      const [by, bm, bd] = dob.split("-").map(Number);
-      const [ny, nm, nd] = todayIso.split("-").map(Number);
-      let age = ny - by;
-      if (nm < bm || (nm === bm && nd < bd)) age -= 1;
-      return age >= 0 && age <= 120 ? age : null;
-    };
+    require("tsx/cjs");
+    const { computeAgeFromDateOfBirth: computeAge, composeFullName, composePhilippineAddress } = require("../src/routes/formPrefill.ts");
+    assert.equal(composeFullName({ first_name: "Juan", middle_name: "P.", last_name: "Dela Cruz", suffix: "Jr." }), "Juan P. Dela Cruz Jr.");
+    assert.equal(composeFullName({ name: "Legacy Name" }), "Legacy Name");
+    assert.equal(composePhilippineAddress({ street: "1 Rizal St.", city: "Lingayen", province: "Pangasinan", zip: "2401" }), "1 Rizal St., Lingayen, Pangasinan 2401");
 
     assert.equal(computeAge("2004-06-15", "2026-06-14"), 21);
     assert.equal(computeAge("2004-06-15", "2026-06-15"), 22);

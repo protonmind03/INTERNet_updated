@@ -15924,3 +15924,56 @@ test("phase 2 review: the visit log shows a visit about one student only within 
     await pool.end();
   }
 });
+
+/*
+| 2026-12-14: the messaging composer and the life-data profile (commit 1af33f9), checked live.
+*/
+
+test("the composer's recipient list answers every messaging role, and lists only saved views the reader may see", async () => {
+  const path = "/api/messages/recipients/options";
+  const asStudent = await jsonRequest(path, { headers: authHeaders(studentToken) });
+  assert.equal(asStudent.response.status, 200, JSON.stringify(asStudent.body));
+  assert.equal(asStudent.body.can_group, false);
+  assert.deepEqual(asStudent.body.saved_views, []);
+
+  const supervisor = await supervisorSession();
+  const asSupervisor = await jsonRequest(`${path}?q=a`, { headers: authHeaders(supervisor.token) });
+  assert.equal(asSupervisor.response.status, 200, JSON.stringify(asSupervisor.body));
+  assert.deepEqual(asSupervisor.body.registries, ["trainees"]);
+
+  // A coordinator's answer used to fail on a column filter_views does not have (owner_id).
+  const asCoordinator = await jsonRequest(`${path}?q=a`, { headers: authHeaders(coordinatorToken) });
+  assert.equal(asCoordinator.response.status, 200, JSON.stringify(asCoordinator.body));
+  assert.ok(Array.isArray(asCoordinator.body.saved_views));
+  const listed = await jsonRequest("/api/filter-views", { headers: authHeaders(coordinatorToken) });
+  const visible = new Set(listed.body.views.map((v) => v.id));
+  for (const view of asCoordinator.body.saved_views) {
+    assert.ok(visible.has(view.id), `saved view ${view.id} is not one /api/filter-views shows this coordinator`);
+    assert.deepEqual(Object.keys(view).sort(), ["id", "name", "registry", "spec"]);
+  }
+});
+
+test("form prefill: a student reads only their own, staff only inside their scope", async () => {
+  const id = encodeURIComponent(student.student_id);
+  const own = await jsonRequest(`/api/students/${id}/form-prefill`, { headers: authHeaders(studentToken) });
+  assert.equal(own.response.status, 200, JSON.stringify(own.body));
+  assert.equal(own.body.profile.student_id, student.student_id);
+  for (const key of ["academics", "placement", "contacts", "missing_profile_fields"]) assert.ok(key in own.body, key);
+  assert.equal(
+    (await jsonRequest("/api/students/SOMEONE-ELSE/form-prefill", { headers: authHeaders(studentToken) })).response.status,
+    403
+  );
+  const supervisor = await supervisorSession();
+  assert.equal((await jsonRequest(`/api/students/${id}/form-prefill`, { headers: authHeaders(supervisor.token) })).response.status, 403);
+  assert.equal((await jsonRequest(`/api/students/${id}/form-prefill`, { headers: authHeaders(coordinatorToken) })).response.status, 200);
+});
+
+test("a date of birth must be a real day: refused with a sentence, not a server error", async (t) => {
+  if (needsWrites(t)) return;
+  const id = encodeURIComponent(student.student_id);
+  const put = (body) => jsonRequest(`/api/students/${id}/personal`, jsonBody(studentToken, "PUT", body));
+  for (const bad of ["2001-02-31", "2001-13-01", "2001-00-10"]) {
+    const answer = await put({ date_of_birth: bad });
+    assert.equal(answer.response.status, 400, `${bad}: ${JSON.stringify(answer.body)}`);
+  }
+});

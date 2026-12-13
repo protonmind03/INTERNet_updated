@@ -424,7 +424,9 @@ test("template retention: 30 days by default, 7 to 365 allowed; the Director app
       body: JSON.stringify({ value }),
     });
     assert.equal(response.status, 403, `${key}: ${JSON.stringify(body)}`);
-    assert.match(body.message, /IT Admin/);
+    // Other test files run at the same time and may briefly have an active Director, whose
+    // office guard then refuses first; either refusal leaves the setting unchanged (checked below).
+    assert.match(body.message, /IT Admin|OJT Director manages this now/);
   }
   const after = await withDb(async (client) => (await client.query(`SELECT value FROM ojt_settings WHERE key = 'template_retention_days'`)).rows[0].value);
   assert.equal(after, "30");

@@ -9601,6 +9601,12 @@ app.put(
         if (typeof dateOfBirth !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
           return res.status(400).json({ message: "Enter your date of birth in YYYY-MM-DD format." });
         }
+        // A real calendar day (2001-02-31 would otherwise reach the database and fail there).
+        const [y, m, d] = dateOfBirth.split("-").map(Number);
+        const asDate = new Date(Date.UTC(y, m - 1, d));
+        if (asDate.getUTCFullYear() !== y || asDate.getUTCMonth() !== m - 1 || asDate.getUTCDate() !== d) {
+          return res.status(400).json({ message: "Check your date of birth and save again." });
+        }
         const computedAge = computeAgeFromDateOfBirth(dateOfBirth);
         if (computedAge === null || computedAge < 14 || computedAge > 90) {
           return res.status(400).json({ message: "Check your date of birth and save again." });

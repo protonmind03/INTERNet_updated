@@ -18,6 +18,26 @@ import type { Clause, FilterRegistry, FilterSpec } from "./registry";
 |
 */
 
+/**
+ * Whether a saved view may be listed for this reader: their own, or one shared
+ * with a campus or college inside their scope. Used by /api/filter-views and the
+ * messaging composer, so the two never disagree.
+ */
+export function savedViewVisible(
+  row: { coordinator_id: string; owner_role: string; shared_with: string; scope_campus_id: number | null; scope_college_id: number | null },
+  auth: { role: string; id: string },
+  scope: Scope
+): boolean {
+  if (row.coordinator_id === String(auth.id) && row.owner_role === auth.role) return true;
+  if (row.shared_with === "private") return false;
+  if (scope.kind === "grants" && scope.system) return true;
+  if (scope.kind === "grants") {
+    if (row.shared_with === "campus" && (row.scope_campus_id === null || scope.campuses.includes(row.scope_campus_id))) return true;
+    if (row.shared_with === "college" && (row.scope_college_id === null || scope.colleges.includes(row.scope_college_id))) return true;
+  }
+  return false;
+}
+
 export type AnnotatedClause = Clause & { stale?: boolean };
 export type AnnotatedSpec = {
   all: AnnotatedClause[];

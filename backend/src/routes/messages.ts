@@ -7,6 +7,7 @@ import { buildQuery, describeSpec } from "../filters/build";
 import { BadFilter, parseFilter } from "../filters/parse";
 import { getRegistry } from "../filters/registries";
 import type { FilterSpec } from "../filters/registry";
+import { savedViewVisible } from "../filters/views";
 import { EmailLimitError } from "../services/emailBudget";
 import { isEmailConfigured, sendEmail } from "../services/mailer";
 import { sameId } from "../services/ids";
@@ -123,8 +124,11 @@ type GroupPreviewPayload = {
 
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
 
+/** A key only for preview tokens, derived from the server's signing secret (never a fixed fallback). */
 function previewSecret(): string {
-  return process.env.JWT_SECRET || process.env.SESSION_SECRET || "internet-message-group-preview-secret";
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) throw new Error("JWT_SECRET must be set to sign group message previews.");
+  return crypto.createHmac("sha256", secret).update("internet:message-group-preview:v1").digest("hex");
 }
 
 function signGroupPreviewToken(payload: GroupPreviewPayload): string {
@@ -678,12 +682,11 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
               q ? [auth.id, `%${q.replace(/[%_\\]/g, "\\$&")}%`] : [auth.id]
             ),
             pool.query(
-              `SELECT id, name, registry, spec
+              `SELECT id::int AS id, name, registry, spec, coordinator_id, owner_role, shared_with,
+                      scope_campus_id, scope_college_id
                FROM filter_views
                WHERE registry IN ('trainees', 'supervisors')
-                 AND (owner_id = $1 OR shared_with IN ('campus', 'college'))
-               ORDER BY name ASC LIMIT 25`,
-              [auth.id]
+               ORDER BY LOWER(name) ASC`
             ),
           ]);
           for (const r of coordRows.rows) {
@@ -692,7 +695,11 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
           for (const r of dirRows.rows) {
             quickContacts.push({ role: "director", id: String(r.id), name: String(r.name), subtitle: r.position || "OJT Director", badge: "Director" });
           }
-          savedViews = viewRows.rows;
+          // The same rule as /api/filter-views: own views, or shared ones inside the reader's scope.
+          savedViews = viewRows.rows
+            .filter((r) => savedViewVisible(r, auth, scope))
+            .slice(0, 25)
+            .map((r) => ({ id: r.id, name: r.name, registry: r.registry, spec: r.spec }));
         }
       }
 
@@ -956,7 +963,8 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
   async function threadFor(id: string, me: { role: Role; id: string }) {
     if (!/^\d{1,9}$/.test(id)) return null;
     const result = await pool.query(
-      `SELECT id, subject, context_type, context_id, context_label, party_a_role, party_a_id, party_b_role, party_b_id
+      `SELECT id, subject, context_type, context_id, context_label, party_a_role, party_a_id, party_b_role, party_b_id,
+              created_by_role, created_by_id
        FROM message_threads WHERE id = $1`,
       [id]
     );
@@ -1064,7 +1072,12 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       const [from, to] = await Promise.all([person(auth.role, auth.id), person(found.other.role, found.other.id)]);
       if (!from) return res.status(401).json({ message: "Sign in again." });
       if (!to || !to.active) return res.status(409).json({ message: "That account is no longer active, so the reply was not sent." });
-      const refused = await refusal(from, to);
+      // Students and supervisors cannot start a message to the OJT Director, but may answer one the
+      // Director started (e.g. a group message). Every other reply follows the usual rule, so a
+      // supervisor whose intern moved on still cannot reply (see the messages test in api.test.cjs).
+      const directorStartedIt =
+        to.role === "director" && found.thread.created_by_role === "director" && sameId(found.thread.created_by_id, to.id);
+      const refused = directorStartedIt ? null : await refusal(from, to);
       if (refused) return res.status(refused.status).json({ message: refused.message });
       if (await overLimit(from)) {
         return res.status(429).json({ code: "MESSAGE_LIMIT", message: `You have sent ${MESSAGES_PER_DAY} messages today, the most for one day. Try again tomorrow.` });
