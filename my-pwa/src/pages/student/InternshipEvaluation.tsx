@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useSearchParams } from "react-router-dom";
 import FinalEvaluationView from "../../components/FinalEvaluationView";
 import Icon from "../../components/Icon";
 import { Button, Card, CardHeader, EmptyState, ErrorNotice, SkeletonRows, StatusBadge } from "../../components/ui";
 import FormButtons, { FormPreview } from "./forms/FormButtons";
 import { feedbackData } from "./forms/libraryData";
+import { useOfficialPdf } from "./forms/officialPdf";
+import { useLibraryVersion } from "../../lib/formLibrary";
+import type { FillData } from "../../lib/formsCore";
+import type { Block } from "./forms/formModel";
 import { fileNameFor } from "./forms/formModel";
 import { FEEDBACK, feedbackBlocks } from "./forms/recordForms";
 import { usePrintFields } from "./forms/useFormData";
@@ -35,7 +39,7 @@ import { logDateKey } from "./useAttendance";
 |                   as the trainee goes; Submit marks it done once every
 |                   statement is rated. Beside the questions, the form
 |                   as the university prints it, filling in as they
-|                   answer; Print and Save (PDF or Word) give that form,
+|                   answer; Print and Save PDF give that form,
 |                   for the narrative report (forms/recordForms.ts).
 |
 |   Supervisor's    the Internship Evaluation Form (FM-AA-INT-13) the
@@ -336,18 +340,7 @@ function FeedbackFormPanel() {
           </div>
         </div>
 
-        <section aria-labelledby="feedback-paper" className="space-y-3 2xl:sticky 2xl:top-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 id="feedback-paper" className="text-[15px] font-extrabold text-slate-900">
-                The form, as printed
-              </h3>
-              <p className="text-[12.5px] text-slate-600">Fills in as you answer. Sign it once printed.</p>
-            </div>
-            <FormButtons meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} fileName={fileNameFor(FEEDBACK, name)} library={feedbackData(feedback, campus)} pinned={pinned} />
-          </div>
-          <FormPreview meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} label="Preview of the feedback form" library pinned={pinned} />
-        </section>
+        <FeedbackPaper blocks={blocks} sheet={sheet} campus={campus} fileName={fileNameFor(FEEDBACK, name)} library={feedbackData(feedback, campus)} pinned={pinned} />
       </div>
     </div>
   );
@@ -383,6 +376,7 @@ function SupervisorEvaluationPanel() {
       <div className="border-t border-(--role-hairline) px-4 py-4 sm:px-5">
         <FinalEvaluationView
           evaluation={evaluation}
+          official
           printable={{
             name: header?.trainee.name ?? student?.name ?? "",
             company: header?.trainee.company ?? student?.company ?? "",
@@ -395,5 +389,24 @@ function SupervisorEvaluationPanel() {
         />
       </div>
     </Card>
+  );
+}
+
+/** The form as printed, with Print and Save PDF: the university's own file once it has a version in force. */
+function FeedbackPaper({ blocks, sheet, campus, fileName, library, pinned }: { blocks: Block[]; sheet: RefObject<HTMLElement | null>; campus?: string; fileName: string; library: FillData; pinned?: number | null }) {
+  const official = useOfficialPdf(useLibraryVersion(FEEDBACK.code?.code, "student", pinned), library);
+  return (
+    <section aria-labelledby="feedback-paper" className="space-y-3 2xl:sticky 2xl:top-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 id="feedback-paper" className="text-[15px] font-extrabold text-slate-900">
+            The form, as printed
+          </h3>
+          <p className="text-[12.5px] text-slate-600">Fills in as you answer. Sign it once printed.</p>
+        </div>
+        <FormButtons meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} fileName={fileName} library={library} pinned={pinned} official={official.state} />
+      </div>
+      <FormPreview meta={FEEDBACK} blocks={blocks} sheet={sheet} campus={campus} label="Preview of the feedback form" library pinned={pinned} official={official} />
+    </section>
   );
 }

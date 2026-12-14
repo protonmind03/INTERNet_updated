@@ -112,6 +112,12 @@ describe("parseFields", () => {
     assert.equal(text({ student: { name: "Ana" } }), "I, Ana.");
     assert.equal(text({ student: { name: "" } }), "I, _______.", "an empty value prints the blank line");
     assert.equal(text({}), "I, _______.");
+    // A date's blank is month-day and year (FM-AA-INT-15: "From ______________, _______ to ...").
+    const dated = parseFields(formDocx({ body: [p(`From ${kept("deployment.start_date", "______________, _______")} to the end`)] }));
+    assert.deepEqual(dated.map((f) => [f.name, f.type]), [["deployment.start_date", "date"]]);
+    const from = (data) => bodyText(fillTemplate(formDocx({ body: [p(`From ${kept("deployment.start_date", "______________, _______")}.`)] }), data));
+    assert.equal(from({}), "From ______________, _______.");
+    assert.equal(from({ deployment: { start_date: "January 5, 2027" } }), "From January 5, 2027.");
   });
 
   it("the repaired templates (docs/forms/v1.1) have the same fields as version 1.0", () => {

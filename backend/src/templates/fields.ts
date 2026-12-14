@@ -306,7 +306,7 @@ function collect(paragraphs: Paragraph[], fields: Map<string, Field>, sections: 
  * {{#x}}{{x}}{{/x}}{{^x}}_____{{/x}} reads as {{x}}, and {{^x}}{{/x}} (around a line drawn as
  * a shape, shown only while x is empty) as nothing. docs/forms/repair_templates.py writes both.
  */
-const BLANK_KEPT = /\{\{#\s*([\w.]+)\s*\}\}(\{\{\s*\1\s*\}\})\{\{\/\s*\1\s*\}\}\{\{\^\s*\1\s*\}\}_*\{\{\/\s*\1\s*\}\}/g;
+const BLANK_KEPT = /\{\{#\s*([\w.]+)\s*\}\}(\{\{\s*\1\s*\}\})\{\{\/\s*\1\s*\}\}\{\{\^\s*\1\s*\}\}(?:_+(?:, *_+)?)?\{\{\/\s*\1\s*\}\}/g;
 const LINE_KEPT = /\{\{\^\s*([\w.]+)\s*\}\}\{\{\/\s*\1\s*\}\}/g;
 export const unwrapBlanks = (text: string): string => text.replace(BLANK_KEPT, "$2").replace(LINE_KEPT, "");
 const plain = (paragraphs: Paragraph[]): Paragraph[] => paragraphs.map((p) => ({ ...p, text: unwrapBlanks(p.text) }));

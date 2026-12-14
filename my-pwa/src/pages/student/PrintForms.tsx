@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Icon, { type IconName } from "../../components/Icon";
 import StudentLayout from "../../layouts/StudentLayout";
+import { useLibraryVersion } from "../../lib/formLibrary";
 import { useAccount } from "../../lib/session";
 import { useTimeRecordHeader } from "../../lib/timeRecordHeader";
 import FormButtons, { FormPreview } from "./forms/FormButtons";
@@ -9,6 +10,7 @@ import { ASKS, FORMS, LABELS, WIDE, blocksFor, fileNameFor, type DocMeta, type F
 import { TIMEFRAME, WEEKLY, timeframeBlocks, weeklyBlocks } from "./forms/recordForms";
 import { timeframeFrom, useJournals, usePrintFields, weeklyFrom } from "./forms/useFormData";
 import { fieldsData, timeframeData, weeklyData, weeklyPin } from "./forms/libraryData";
+import { useOfficialPdf } from "./forms/officialPdf";
 import { resolutionPath } from "./resolutionTabs";
 import { useTimeIn } from "./timeInContext";
 
@@ -34,10 +36,12 @@ import { useTimeIn } from "./timeInContext";
 |                       (FM-AA-INT-13), filled in under Support
 |
 | Every line the trainee can answer has a field on the left; each line the
-| record knows starts filled in. What is typed is kept on this device
-| only. Lines for the registrar, officials, notary and signers stay blank.
-| Print sends only the form to the printer, on A4; Save makes a PDF, or a
-| Word file to keep editing (forms/FormButtons.tsx).
+| record knows is shown filled in, as plain text (the profile and the
+| official records are changed where they are kept, not here). What is
+| typed is kept on this device only. Lines for the registrar, officials,
+| notary and signers stay blank. With a version of the form in force, the
+| preview, Print and Save PDF are the university's own file filled in on
+| the server (forms/officialPdf.ts); there is no Word file to edit.
 |
 */
 
@@ -123,6 +127,9 @@ function PrintFormsBody() {
         : fieldsData(fields, campus, prefillContacts);
   // The Weekly Report prints on the version its newest week was started on; the other forms have no submission yet.
   const pinned = weekly ? weeklyPin(journals ?? []) : undefined;
+  // The university's own file, filled in, when the form has a version in force.
+  const version = useLibraryVersion(library ? meta.code?.code : undefined, "student", pinned);
+  const official = useOfficialPdf(version, library);
   const verifiedDays = attendance.logs.filter((log) => log.time_in && log.status === "Verified").length;
   const choose = (next: Key) => setParams({ form: next }, { replace: true });
 
@@ -177,7 +184,7 @@ function PrintFormsBody() {
             {meta.title}
           </h2>
           <p className="mt-0.5 text-[13px] text-slate-600">
-            {record ? record.line : FORMS.find((item) => item.key === key)?.line}. Locked fields come from your profile and official records.
+            {record ? record.line : FORMS.find((item) => item.key === key)?.line}. Lines with a padlock come from your profile and official records.
           </p>
           {missingProfileFields.length > 0 && (
             <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950">
@@ -211,28 +218,27 @@ function PrintFormsBody() {
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
                   {group.keys.map((field: keyof Fields) => {
                     const lock = lockedFields[field];
+                    if (lock) {
+                      // Known from the profile or the official records: shown as it prints, not as a box to type in.
+                      return (
+                        <div key={field} className={WIDE.includes(field) ? "sm:col-span-2 lg:col-span-1 xl:col-span-2" : ""}>
+                          <span className="mb-1 flex items-center gap-1.5 text-[12.5px] font-bold text-slate-700">
+                            <span>{LABELS[field]}</span>
+                            <Icon name="lock" size={12} className="text-slate-500" />
+                            <span className="sr-only">{lock === "profile" ? "(from your Account Settings)" : "(from your official records)"}</span>
+                          </span>
+                          {fields[field] ? (
+                            <p className="text-[14px] leading-snug break-words text-slate-900">{fields[field]}</p>
+                          ) : (
+                            <p className="text-[13px] text-slate-500">{lock === "profile" ? "Add it in Account Settings" : "Not in your records yet"}</p>
+                          )}
+                        </div>
+                      );
+                    }
                     return (
                       <label key={field} className={WIDE.includes(field) ? "sm:col-span-2 lg:col-span-1 xl:col-span-2" : ""}>
-                        <span className="mb-1 flex items-center justify-between gap-2 text-[12.5px] font-bold text-slate-700">
-                          <span>{LABELS[field]}</span>
-                          {lock && (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600"
-                              title={lock === "profile" ? "Pre-filled from your Account Settings" : "Pre-filled from official placement & academic records"}
-                            >
-                              <Icon name="lock" size={11} />
-                              {lock === "profile" ? "Profile" : "Record"}
-                            </span>
-                          )}
-                        </span>
-                        <input
-                          value={fields[field]}
-                          readOnly={Boolean(lock)}
-                          aria-readonly={Boolean(lock)}
-                          placeholder={lock === "profile" && !fields[field] ? "Fill in Account Settings" : undefined}
-                          onChange={(event) => !lock && change(field, event.target.value)}
-                          className={`field ${lock ? "cursor-not-allowed bg-slate-50 text-slate-700" : ""}`}
-                        />
+                        <span className="mb-1 block text-[12.5px] font-bold text-slate-700">{LABELS[field]}</span>
+                        <input value={fields[field]} onChange={(event) => change(field, event.target.value)} className="field" />
                       </label>
                     );
                   })}
@@ -240,7 +246,7 @@ function PrintFormsBody() {
               </fieldset>
             ))}
           <div className="mt-5">
-            <FormButtons meta={meta} blocks={blocks} sheet={sheet} campus={campus} fileName={fields ? fileNameFor(meta, record ? header?.trainee.name || fields : fields) : meta.title} disabled={!fields} library={library} pinned={pinned} />
+            <FormButtons meta={meta} blocks={blocks} sheet={sheet} campus={campus} fileName={fields ? fileNameFor(meta, record ? header?.trainee.name || fields : fields) : meta.title} disabled={!fields} library={library} pinned={pinned} official={official.state} />
           </div>
           <p className="mt-3 text-[12.5px] text-slate-500">
             {key === "units"
@@ -250,7 +256,7 @@ function PrintFormsBody() {
                 : "The lines for the registrar, the officials and the notary are left blank for them to fill in. Upload the signed copy in Documents."}
           </p>
         </section>
-        {fields && <FormPreview meta={meta} blocks={blocks} sheet={sheet} campus={campus} library pinned={pinned} />}
+        {fields && <FormPreview meta={meta} blocks={blocks} sheet={sheet} campus={campus} library pinned={pinned} official={official} />}
       </div>
     </div>
   );

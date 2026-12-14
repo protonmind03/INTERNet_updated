@@ -165,7 +165,7 @@ def official_blanks(code: str, xml: str) -> dict:
             continue
         for i, tag in enumerate(TAG.findall(text)):
             line = found.group(i + 1).strip()
-            if re.fullmatch(r"_+", line):
+            if re.fullmatch(r"_+(?:, *_+)?", line):
                 blanks.setdefault(m.group(1), {})[tag] = line
     return blanks
 

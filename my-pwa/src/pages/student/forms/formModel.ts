@@ -8,9 +8,10 @@ import { PSU_FORMS, type FormCode } from "../../../lib/psuForms";
 | Each of the four forms is written here once, as blocks: a section
 | heading, a ruled table, a paragraph with lines to fill, a numbered list,
 | signatures, the notary's lines. The same blocks are drawn on the page
-| (FormSheet.tsx, which is also what prints and what the PDF is made
-| from) and written into the Word file (formWord.ts), so the three always
-| agree.
+| (FormSheet.tsx, which is also what prints) and written as a PDF
+| (formPdf.ts), so the two always agree. This is the app's own layout,
+| used only while a form has no version in force in the template library;
+| with one, the university's own file is printed (officialPdf.ts).
 |
 | Lines the record knows, or the trainee typed, are filled in; the rest
 | stay blank for the people who sign: the registrar, the officials, the
@@ -245,7 +246,7 @@ export type Line = { v: string; w: "s" | "m" | "l"; upper?: boolean };
 export type Styled = { t: string; b?: boolean; i?: boolean; u?: boolean };
 export type Run = string | Line | { b: string } | { i: string } | Styled;
 
-/** A run that is not a line to fill nor plain words, as one shape for the three writers (sheet, PDF, Word). */
+/** A run that is not a line to fill nor plain words, as one shape for the writers (sheet, PDF). */
 export function styledOf(run: Exclude<Run, string | Line>): Styled {
   // `t` first: a Styled run may also carry `b: true`.
   if ("t" in run) return run;

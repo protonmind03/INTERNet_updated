@@ -83,29 +83,25 @@ test("the four pre-OJT forms are filled in from the record, in the university's 
     expect(await sheet.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
   }
   // A line typed in is on the sheet at once; the trainee's own blanks have fields (residence certificate, where signed).
-  // The home address comes from the trainee's profile (migration 115) and is locked here: changed in Account Settings.
+  // The home address comes from the trainee's profile (migration 115) and is locked here: changed in Account Settings,
+  // so it shows as plain text with a padlock, never as a box to type in.
   await page.getByRole("tab", { name: /^Consent Form/ }).click();
   const consent = page.getByRole("article", { name: "Consent Form" });
-  const home = page.getByLabel("Home address");
-  await expect(home).toHaveAttribute("readonly", "");
-  const homeAddress = await home.inputValue();
-  if (homeAddress.trim()) await expect(consent).toContainText(homeAddress.trim().slice(0, 20));
+  await expect(page.getByRole("textbox", { name: "Home address" })).toHaveCount(0);
+  const home = page.locator("xpath=//span[normalize-space()='Home address']/../following-sibling::p[1]");
+  await expect(home).toBeVisible();
+  const homeAddress = (await home.textContent()) ?? "";
+  if (homeAddress.trim() && !/Account Settings/.test(homeAddress)) await expect(consent).toContainText(homeAddress.trim().slice(0, 20));
   await page.getByLabel("Residence certificate no.").fill("CTC-2026-0042");
   await page.getByLabel("Signed at (town or city)").fill("Lingayen");
   await expect(consent).toContainText("CTC-2026-0042");
 
-  // Print and Save are two buttons; Save gives a PDF or a Word file.
+  // Print and Save PDF: two buttons, and no Word file (the forms may not be altered by the student).
   await expect(page.getByRole("button", { name: "Print", exact: true })).toBeVisible();
-  for (const [option, extension] of [
-    [/PDF/, ".pdf"],
-    [/Word/, ".docx"],
-  ] as const) {
-    await page.getByRole("button", { name: /^Save/ }).click();
-    const download = page.waitForEvent("download");
-    await page.getByRole("menuitem", { name: option }).click();
-    const file = await download;
-    expect(file.suggestedFilename()).toMatch(new RegExp(`^Consent Form - .+\\${extension}$`));
-  }
+  await expect(page.getByRole("menuitem", { name: /Word/ })).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save PDF" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^Consent Form - .+\.pdf$/);
 });
 
 test("the forms from the record: the Time Frame and the Weekly Report in Fill and print, and the weekly report on its own page", async ({ page }) => {
@@ -130,9 +126,8 @@ test("the forms from the record: the Time Frame and the Weekly Report in Fill an
   // The instructor typed here fills the form's line.
   await page.getByLabel("Internship instructor").fill("Prof. Example");
   await expect(weekly).toContainText(/Prof. Example/i);
-  await page.getByRole("button", { name: /^Save/ }).click();
   const download = page.waitForEvent("download");
-  await page.getByRole("menuitem", { name: /PDF/ }).click();
+  await page.getByRole("button", { name: "Save PDF" }).click();
   expect((await download).suggestedFilename()).toMatch(/^Practicum-Internship Weekly Report - .+\.pdf$/);
 
   // The two forms filled in under Support are a link away.
@@ -159,10 +154,9 @@ test("the Student-Intern's Feedback Form: the form beside the questions, Print a
   await page.getByLabel("Problems met").fill(concern);
   await expect(sheet).toContainText(concern);
   await expect(page.getByRole("button", { name: "Print", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /^Save/ }).click();
   const download = page.waitForEvent("download");
-  await page.getByRole("menuitem", { name: /Word/ }).click();
-  expect((await download).suggestedFilename()).toMatch(/^Student-Intern's Feedback Form - .+\.docx$/);
+  await page.getByRole("button", { name: "Save PDF" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^Student-Intern's Feedback Form - .+\.pdf$/);
   // The supervisor's side opens from the address.
   await page.goto("/student/resolution?tab=evaluation&side=supervisor");
   await expect(page.getByRole("tab", { name: /Supervisor's/ })).toHaveAttribute("aria-selected", "true");

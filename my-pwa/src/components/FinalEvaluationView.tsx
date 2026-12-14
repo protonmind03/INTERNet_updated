@@ -3,6 +3,7 @@ import { isWeighted, letterOf, ojtGrade } from "../lib/ojtGrade";
 import type { FinalEvaluation } from "../lib/useFinalEvaluation";
 import FormButtons from "../pages/student/forms/FormButtons";
 import { fileNameFor } from "../pages/student/forms/formModel";
+import { evaluationData } from "../pages/student/forms/libraryData";
 import { EVALUATION, evaluationBlocks } from "../pages/student/forms/recordForms";
 
 /**
@@ -13,14 +14,19 @@ import { EVALUATION, evaluationBlocks } from "../pages/student/forms/recordForms
  * On a weighted form (PSU's FM-AA-INT-13, November 2026) each competency
  * also shows its weight, the sentence chosen and its points, and the OJT
  * grade leads; the boxes at the foot of the form follow the remarks. With
- * `printable`, Print and Save (PDF or Word) give the university's form,
- * FM-AA-INT-13, filled in (pages/student/forms/recordForms.ts).
+ * `printable`, Print and Save PDF give the university's form, FM-AA-INT-13,
+ * filled in: for the trainee (`official`), the university's own file once it
+ * has a version in force (made on the server, which makes PDFs of a trainee's
+ * own forms only); otherwise the app's layout (pages/student/forms/recordForms.ts).
  */
 export default function FinalEvaluationView({
   evaluation,
   printable,
+  official = false,
 }: {
   evaluation: FinalEvaluation;
+  /** The trainee's own view: printed from the university's own file when it has a version in force. */
+  official?: boolean;
   /** The trainee and placement, for the printed form's head. */
   printable?: { name: string; company?: string; companyAddress?: string; started?: string; ended?: string; hours?: string; campus?: string };
 }) {
@@ -29,6 +35,7 @@ export default function FinalEvaluationView({
   const graded = evaluation.grade ?? ojtGrade(criteria, evaluation.ratings, scale)?.grade ?? null;
   const points = ojtGrade(criteria, evaluation.ratings, scale)?.points ?? null;
   const outcome = evaluation.outcome ?? {};
+  const data = printable && { name: printable.name, company: printable.company ?? "", companyAddress: printable.companyAddress ?? "", started: printable.started, ended: printable.ended, hours: printable.hours, evaluation };
 
   return (
     <>
@@ -44,7 +51,8 @@ export default function FinalEvaluationView({
                 meta={EVALUATION}
                 campus={printable.campus || undefined}
                 fileName={fileNameFor(EVALUATION, printable.name)}
-                blocks={evaluationBlocks({ name: printable.name, company: printable.company ?? "", companyAddress: printable.companyAddress ?? "", started: printable.started, ended: printable.ended, hours: printable.hours, evaluation })}
+                blocks={evaluationBlocks(data!)}
+                library={official ? (evaluationData(data!, printable.campus || undefined) ?? undefined) : undefined}
               />
             </div>
           )}

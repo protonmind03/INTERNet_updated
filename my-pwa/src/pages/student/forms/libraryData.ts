@@ -1,9 +1,10 @@
+import { isWeighted, ojtGrade } from "../../../lib/ojtGrade";
 import { formatPhDay } from "../../../lib/phTime";
 import type { FillData } from "../../../lib/formsCore";
 import { FEEDBACK_CRITERIA } from "../../../lib/traineeRecord";
 import { formDate, type LibraryVersion } from "../../../lib/formLibrary";
 import { campusOf, type DocMeta, type Fields } from "./formModel";
-import { longDay, type FeedbackData, type TimeframeData, type WeeklyData } from "./recordForms";
+import { longDay, type EvaluationData, type FeedbackData, type TimeframeData, type WeeklyData } from "./recordForms";
 
 /*
 |--------------------------------------------------------------------------
@@ -104,6 +105,51 @@ export function feedbackData(d: FeedbackData, campus?: string): FillData {
     student: { name: d.name, course: d.course },
     department: { name: d.department },
     company: { name: d.company },
+    input,
+  };
+}
+
+/** FM-AA-INT-13's termination boxes, as its blanks name them, with the reason the record keeps. */
+const TERMINATED: [string, string][] = [
+  ["terminated_lack_of_work", "Lack of work only"],
+  ["terminated_absences", "Too many absences and tardiness"],
+  ["terminated_company_rules", "Violation of company rules"],
+  ["terminated_disrespect", "Disrespectful to co-trainee or personnel"],
+  ["terminated_work_habits", "Unfavorable work habits and practices"],
+  ["terminated_no_interest", "Does not demonstrate interest and desire to learn"],
+  ["terminated_altercation", "Altercation on the job"],
+];
+
+/**
+ * FM-AA-INT-13: the points of each competency A-H in its REMARKS cell, the OJT grade and the
+ * boxes at the foot. null when the evaluation is not on the official form's eight weighted
+ * competencies (an older form): that one keeps the app's own layout.
+ */
+export function evaluationData(d: EvaluationData, campus?: string): FillData | null {
+  const { evaluation } = d;
+  const { criteria, scale_max: scale } = evaluation.form_snapshot;
+  if (criteria.length !== 8 || !isWeighted(criteria)) return null;
+  const outcome = evaluation.outcome ?? {};
+  const terminated = outcome.terminated ?? [];
+  const graded = evaluation.grade ?? ojtGrade(criteria, evaluation.ratings, scale)?.grade ?? null;
+  const input: Record<string, string> = {
+    ojt_grade: graded !== null ? Number(graded).toFixed(2) : "",
+    terminated_other: outcome.other ? CHECK : "",
+    terminated_other_reason: outcome.other ?? "",
+    employ_in_future: outcome.employ ? CHECK : "",
+    needs_improvement: outcome.improve ? CHECK : "",
+  };
+  criteria.forEach((criterion, index) => {
+    const rating = evaluation.ratings[criterion.key];
+    input[`points_${"abcdefgh"[index]}`] = rating ? (Math.round(rating * (criterion.weight ?? 0)) / 100).toFixed(1) : "";
+  });
+  for (const [blank, reason] of TERMINATED) input[blank] = terminated.includes(reason) ? CHECK : "";
+  return {
+    campus: { name: campusOf(campus) },
+    student: { name: d.name },
+    company: { name: d.company, address: d.companyAddress },
+    deployment: { required_hours: d.hours ?? "", start_date: longDay(d.started), end_date: longDay(d.ended) },
+    supervisor: { name: evaluation.supervisor_name },
     input,
   };
 }
