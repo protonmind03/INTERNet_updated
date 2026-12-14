@@ -386,7 +386,7 @@ export const ROUTE_PERMISSIONS: Record<string, RoutePermission> = {
   "GET /api/templates/:code/published": { resource: "template", action: "read" },
   "POST /api/templates/:code/versions/:v/outputs": { resource: "template", action: "read" },
   // Task 8: a trainee's own filled form made into a PDF on the server (templates/pdf.ts):
-  // it reads a published template and writes only the trainee's own render.
+  // it reads a published template and writes only the trainee's own render (supervisors and coordinators: FM-AA-INT-13 of a trainee in their scope).
   "POST /api/forms/render": { resource: "template", action: "read" },
   "GET /api/forms/render/:id": { resource: "template", action: "read" },
   "GET /api/forms/render/:id/file": { resource: "template", action: "read" },

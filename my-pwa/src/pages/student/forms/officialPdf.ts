@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { currentOwner } from "../../../lib/offlineStore";
-import { requestServerPdf, serverPdfFile, waitForServerPdf, type LibraryVersion } from "../../../lib/formLibrary";
+import { requestServerPdf, serverPdfFile, waitForServerPdf, type LibraryVersion, type PdfAsker } from "../../../lib/formLibrary";
 import type { FillData } from "../../../lib/formsCore";
 
 /*
@@ -44,31 +44,38 @@ const SETTLE_MS = 1200;
 const MAKE_MS = 60_000;
 
 /** The official PDF for the answers `data`, filled from `version` (undefined while it is asked, null for none). */
-export function useOfficialPdf(version: LibraryVersion | null | undefined, data: FillData | undefined): { state: OfficialState; retry: () => void } {
+export function useOfficialPdf(
+  version: LibraryVersion | null | undefined,
+  data: FillData | undefined,
+  asker: PdfAsker = { role: "student" }
+): { state: OfficialState; retry: () => void } {
   // Each result names the answers it was made from: one made from older answers is never "ready".
   const [result, setResult] = useState<{ key: string; state: OfficialState } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const last = useRef<Blob | undefined>(undefined);
   const first = useRef(true);
   const answers = data ? JSON.stringify(data) : "";
-  const key = version ? `${version.id}:${answers}` : "";
+  const role = asker.role;
+  const studentId = asker.role === "student" ? "" : asker.studentId;
+  const key = version ? `${version.id}:${role}:${studentId}:${answers}` : "";
 
   useEffect(() => {
     if (!version || !answers) return;
     const controller = new AbortController();
-    const owner = currentOwner("student");
+    const owner = currentOwner(role);
+    const who: PdfAsker = role === "student" ? { role } : { role, studentId };
     const set = (state: OfficialState) => !controller.signal.aborted && setResult({ key, state });
     const make = async () => {
       if (!navigator.onLine) return set({ status: "offline", pdf: last.current });
       set({ status: "making", pdf: last.current });
-      const render = await requestServerPdf(version, JSON.parse(answers) as FillData);
+      const render = await requestServerPdf(version, JSON.parse(answers) as FillData, who);
       if (controller.signal.aborted) return;
       if (!render) return set({ status: navigator.onLine ? "failed" : "offline", pdf: last.current });
-      const { render: done, stopped } = await waitForServerPdf(render, MAKE_MS, { signal: controller.signal, owner });
+      const { render: done, stopped } = await waitForServerPdf(render, MAKE_MS, { signal: controller.signal, role, owner });
       if (stopped || controller.signal.aborted) return;
       if (!done.ready) return set({ status: "failed", pdf: last.current });
       try {
-        const pdf = await serverPdfFile(done.id);
+        const pdf = await serverPdfFile(done.id, role);
         if (controller.signal.aborted) return;
         last.current = pdf;
         set({ status: "ready", pdf });
@@ -87,7 +94,7 @@ export function useOfficialPdf(version: LibraryVersion | null | undefined, data:
       window.clearTimeout(timer);
       window.removeEventListener("online", back);
     };
-  }, [version, answers, key, attempt]);
+  }, [version, answers, key, attempt, role, studentId]);
 
   const state: OfficialState =
     version === null

@@ -1,3 +1,4 @@
+import type { PdfAsker } from "../lib/formLibrary";
 import { formatLongDate } from "../lib/format";
 import { isWeighted, letterOf, ojtGrade } from "../lib/ojtGrade";
 import type { FinalEvaluation } from "../lib/useFinalEvaluation";
@@ -15,9 +16,9 @@ import { EVALUATION, evaluationBlocks } from "../pages/student/forms/recordForms
  * also shows its weight, the sentence chosen and its points, and the OJT
  * grade leads; the boxes at the foot of the form follow the remarks. With
  * `printable`, Print and Save PDF give the university's form, FM-AA-INT-13,
- * filled in: for the trainee (`official`), the university's own file once it
- * has a version in force (made on the server, which makes PDFs of a trainee's
- * own forms only); otherwise the app's layout (pages/student/forms/recordForms.ts).
+ * filled in: with `official` (the trainee, or their supervisor or coordinator
+ * naming them), the university's own file once it has a version in force, made
+ * on the server; otherwise the app's layout (pages/student/forms/recordForms.ts).
  */
 export default function FinalEvaluationView({
   evaluation,
@@ -25,8 +26,8 @@ export default function FinalEvaluationView({
   official = false,
 }: {
   evaluation: FinalEvaluation;
-  /** The trainee's own view: printed from the university's own file when it has a version in force. */
-  official?: boolean;
+  /** Printed from the university's own file when it has a version in force: `true` for the trainee's own view, or staff naming the trainee. */
+  official?: boolean | PdfAsker;
   /** The trainee and placement, for the printed form's head. */
   printable?: { name: string; company?: string; companyAddress?: string; started?: string; ended?: string; hours?: string; campus?: string };
 }) {
@@ -53,6 +54,7 @@ export default function FinalEvaluationView({
                 fileName={fileNameFor(EVALUATION, printable.name)}
                 blocks={evaluationBlocks(data!)}
                 library={official ? (evaluationData(data!, printable.campus || undefined) ?? undefined) : undefined}
+                asker={typeof official === "object" ? official : undefined}
               />
             </div>
           )}

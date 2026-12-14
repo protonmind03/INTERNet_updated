@@ -143,12 +143,17 @@ export function registerTimeRecordRoutes(app: express.Express, deps: Dependencie
         supervisor: string | null;
         required_hours: string | null;
         verified_hours: string;
+        first_day: string | null;
+        last_day: string | null;
       }>(
         `SELECT s.student_id, s.name, s.program,
                 p.name AS program_name, p.formal_name, c.name AS college,
                 CASE WHEN b.id IS NULL THEN NULL ELSE bp.short_code || ' ' || b.year_level || UPPER(TRIM(b.section)) END AS block,
                 s.company, sup.name AS supervisor, s.required_hours,
-                (SELECT COALESCE(SUM(a.hours), 0) FROM attendance a WHERE a.student_id = s.student_id AND a.status = 'Verified') AS verified_hours
+                (SELECT COALESCE(SUM(a.hours), 0) FROM attendance a WHERE a.student_id = s.student_id AND a.status = 'Verified') AS verified_hours,
+                -- The first and last days worked, for the forms that print the training's dates (FM-AA-INT-13).
+                (SELECT to_char(MIN(a.date), 'YYYY-MM-DD') FROM attendance a WHERE a.student_id = s.student_id) AS first_day,
+                (SELECT to_char(MAX(a.date), 'YYYY-MM-DD') FROM attendance a WHERE a.student_id = s.student_id) AS last_day
          FROM students s
          LEFT JOIN programs p ON p.id = s.program_id
          LEFT JOIN colleges c ON c.id = p.college_id
@@ -175,6 +180,8 @@ export function registerTimeRecordRoutes(app: express.Express, deps: Dependencie
           supervisor: student.supervisor,
           required_hours: student.required_hours === null ? null : Number(student.required_hours),
           verified_hours: Number(student.verified_hours) || 0,
+          first_day: student.first_day,
+          last_day: student.last_day,
         },
         signature: signature ? { id: signature.id, created_at: signature.created_at } : null,
       });

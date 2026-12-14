@@ -4,6 +4,7 @@ import type { Pool, PoolClient } from "pg";
 import { fillTemplate, type FillData } from "../forms-core/fill";
 import { logger } from "../services/logger";
 import { deletePrivateFile, newStoredFileName, readPrivateFile, savePrivateFile } from "../services/privateFileStore";
+import { currentScope, traineeInScope } from "../auth/scope";
 import { sees, visibleCampuses } from "./audience";
 import { findTemplate, refuse, storedBytes, versionById, type Ctx } from "./lifecycle";
 
@@ -24,6 +25,13 @@ import { findTemplate, refuse, storedBytes, versionById, type Ctx } from "./life
 |   renderView          GET  /api/forms/render/:id         the owner only (a render
 |                       whose job was never queued is queued again)
 |   renderFile          GET  /api/forms/render/:id/file    the owner only, when done
+|
+| STAFF (December 2026): a supervisor or coordinator may ask for a form they
+| fill or read about a trainee (STAFF_FORMS: the Internship Evaluation Form,
+| FM-AA-INT-13) by naming the trainee (student_id), when the trainee is in
+| their scope (a supervisor's own interns, a coordinator's grants). The render
+| is the trainee's (keyed by student_id), so it is read the same way, by the
+| trainee or by staff who still see them.
 |   runRender           the job forms.render_pdf: claims the render (one replica
 |                       at a time), fills, converts, stores the PDF, logs it in
 |                       form_outputs. A failed conversion is thrown so the queue
@@ -226,6 +234,22 @@ function view(row: RenderRow): RenderView {
   return { id: row.id, version_id: row.version_id, status: row.status, attempts: row.attempts, ready: row.status === "done", message: MESSAGES[row.status] };
 }
 
+/** The forms staff may have made into PDFs about a trainee they see. */
+export const STAFF_FORMS = new Set(["FM-AA-INT-13"]);
+const STAFF_ROLES = new Set(["supervisor", "coordinator"]);
+
+/** The trainee a render is for: the trainee themself, or one named by staff who see them. */
+async function traineeFor(ctx: Ctx, code: string, named: unknown): Promise<string> {
+  if (ctx.actor.role === "student") return ctx.actor.id;
+  if (!STAFF_ROLES.has(ctx.actor.role) || !STAFF_FORMS.has(code)) throw refuse(403, "FORBIDDEN", "Only a trainee's own forms are made into PDFs here.");
+  if (typeof named !== "string" || !named.trim()) throw refuse(400, "BAD_STUDENT", "Name the trainee.");
+  // Someone outside the scope is "not found", as one that does not exist.
+  if (!(await traineeInScope(ctx.db, ctx.scope ?? currentScope(), named))) throw refuse(404, "NOT_FOUND", "That trainee was not found.");
+  const found = (await (ctx.db as unknown as Query).query<{ student_id: string }>(`SELECT student_id FROM students WHERE TRIM(student_id::text) = TRIM($1)`, [named])).rows[0];
+  if (!found) throw refuse(404, "NOT_FOUND", "That trainee was not found.");
+  return found.student_id;
+}
+
 const RENDER_COLUMNS = "id, student_id, version_id, data_sha256, data, status, attempts, file_key, created_at, updated_at";
 
 /**
@@ -236,15 +260,18 @@ const RENDER_COLUMNS = "id, student_id, version_id, data_sha256, data, status, a
  */
 export async function requestRender(
   ctx: Ctx,
-  body: { code?: unknown; version_id?: unknown; data?: unknown },
+  body: { code?: unknown; version_id?: unknown; data?: unknown; student_id?: unknown },
   send: (renderId: number) => Promise<unknown>
 ): Promise<{ render: RenderView; cached: boolean }> {
-  if (ctx.actor.role !== "student") throw refuse(403, "FORBIDDEN", "Only a trainee's own forms are made into PDFs here.");
+  if (ctx.actor.role !== "student" && !STAFF_ROLES.has(ctx.actor.role)) throw refuse(403, "FORBIDDEN", "Only a trainee's own forms are made into PDFs here.");
   if (!gotenbergUrl()) throw refuse(503, "PDF_OFF", "PDFs of the official forms are not made on the server here.");
   const db = ctx.db as unknown as Query;
   if (typeof body.code !== "string" || !body.code) throw refuse(400, "BAD_CODE", "Name the form.");
+  const studentId = await traineeFor(ctx, body.code, body.student_id);
   const template = await findTemplate(db, body.code);
-  if (!sees(await visibleCampuses(db, ctx.actor, ctx.scope), template.campus_id)) throw refuse(404, "NOT_FOUND", "That form template was not found.");
+  // The trainee's campus decides which forms apply to them, whoever asks.
+  const trainee = { role: "student", id: studentId } as Ctx["actor"];
+  if (!sees(await visibleCampuses(db, trainee), template.campus_id)) throw refuse(404, "NOT_FOUND", "That form template was not found.");
   const versionId = idOf(body.version_id);
   if (Number.isNaN(versionId)) throw refuse(400, "BAD_TEMPLATE_VERSION", "Name the version by its number.");
   // A version of this form that has been in force, with its file: what the app may fill.
@@ -267,11 +294,11 @@ export async function requestRender(
   let row: RenderRow & { created: boolean };
   try {
     await client.query("BEGIN");
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext('form_renders:' || $1::text))`, [ctx.actor.id]);
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext('form_renders:' || $1::text))`, [studentId]);
     const existing = (
       await client.query<{ id: number; work: boolean }>(
         `SELECT id, COALESCE(${STUCK("r")}, FALSE) AS work FROM form_renders r WHERE student_id = $1 AND version_id = $2 AND data_sha256 = $3`,
-        [ctx.actor.id, version.id, sha]
+        [studentId, version.id, sha]
       )
     ).rows[0];
     if (!existing || existing.work) {
@@ -279,7 +306,7 @@ export async function requestRender(
         await client.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM form_renders r
            WHERE student_id = $1 AND status IN ('queued', 'rendering', 'retrying') AND NOT ${STUCK("r")} AND id IS DISTINCT FROM $2`,
-          [ctx.actor.id, existing?.id ?? null]
+          [studentId, existing?.id ?? null]
         )
       ).rows[0].n;
       if (unfinished >= MAX_UNFINISHED) throw refuse(429, "TOO_MANY", "Your other PDFs are still being made. Try again in a minute.");
@@ -296,7 +323,7 @@ export async function requestRender(
            updated_at = CASE WHEN ${STUCK("form_renders")} THEN NOW() ELSE form_renders.updated_at END,
            status = CASE WHEN ${STUCK("form_renders")} THEN 'queued' ELSE form_renders.status END
          RETURNING ${RENDER_COLUMNS}, (xmax = 0) AS created`,
-        [ctx.actor.id, version.id, sha, JSON.stringify(data)]
+        [studentId, version.id, sha, JSON.stringify(data)]
       )
     ).rows[0];
     await client.query("COMMIT");
@@ -315,18 +342,24 @@ export async function requestRender(
 }
 
 async function ownRender(ctx: Ctx, id: unknown): Promise<RenderRow> {
-  if (ctx.actor.role !== "student") throw refuse(403, "FORBIDDEN", "Only a trainee's own forms are made into PDFs here.");
+  const staff = STAFF_ROLES.has(ctx.actor.role);
+  if (ctx.actor.role !== "student" && !staff) throw refuse(403, "FORBIDDEN", "Only a trainee's own forms are made into PDFs here.");
   const renderId = idOf(id);
+  const db = ctx.db as unknown as Query;
   const row = Number.isNaN(renderId)
     ? undefined
-    : (
-        await (ctx.db as unknown as Query).query<RenderRow>(`SELECT ${RENDER_COLUMNS} FROM form_renders WHERE id = $1 AND student_id = $2`, [
-          renderId,
-          ctx.actor.id,
-        ])
-      ).rows[0];
-  // Someone else's is "not found", as one that does not exist.
-  if (!row) throw refuse(404, "NOT_FOUND", "That PDF was not found.");
+    : staff
+      ? (
+          await db.query<RenderRow>(
+            `SELECT ${RENDER_COLUMNS.split(", ").map((c) => `r.${c}`).join(", ")} FROM form_renders r
+             JOIN form_template_versions v ON v.id = r.version_id JOIN form_templates t ON t.id = v.template_id
+             WHERE r.id = $1 AND t.code = ANY($2::text[])`,
+            [renderId, [...STAFF_FORMS]]
+          )
+        ).rows[0]
+      : (await db.query<RenderRow>(`SELECT ${RENDER_COLUMNS} FROM form_renders WHERE id = $1 AND student_id = $2`, [renderId, ctx.actor.id])).rows[0];
+  // Someone else's (or a trainee staff no longer see) is "not found", as one that does not exist.
+  if (!row || (staff && !(await traineeInScope(ctx.db, ctx.scope ?? currentScope(), row.student_id)))) throw refuse(404, "NOT_FOUND", "That PDF was not found.");
   return row;
 }
 

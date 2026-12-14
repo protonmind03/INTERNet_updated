@@ -175,3 +175,39 @@ test("a feedback form started on v1 still prints v1 after v2 is in force", async
     await api(student.token, "PUT", form, { ratings, problems_met: "", other_concerns: "", submit: true });
   }
 });
+
+test("the supervisor and the coordinator save a trainee's FM-13 as the official file, made on the server for that trainee", async ({ page }) => {
+  const supervisor = await apiSession("supervisor");
+  const student = await apiSession("student");
+  const fm13 = publishForm("FM-AA-INT-13", "--in-force");
+  expect(fm13.status).toBe("published");
+  // A final evaluation of the demo trainee, on the evaluation form in use.
+  type Form = { id: number; scale_max: number; criteria: { key: string }[] };
+  const form = await api<{ form: Form }>(supervisor.token, "GET", "/api/evaluation-form");
+  expect(form.status, JSON.stringify(form.body)).toBe(200);
+  const ratings = Object.fromEntries(form.body.form.criteria.map((criterion) => [criterion.key, Math.min(4, form.body.form.scale_max)]));
+  const saved = await api(supervisor.token, "PUT", `/api/final-evaluations/${encodeURIComponent(student.id)}`, {
+    form_id: form.body.form.id,
+    ratings,
+    remarks: "Steady, careful work throughout the training (end-to-end journey).",
+    outcome: {},
+  });
+  expect([200, 201], JSON.stringify(saved.body)).toContain(saved.status);
+
+  const saveFor = async (path: string, role: "supervisor" | "coordinator") => {
+    await signIn(page, role);
+    await page.goto(path);
+    const asked = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/forms/render"));
+    const { text } = await savePdf(page);
+    // Asked for the trainee, on the version in force.
+    expect((await asked).postDataJSON()).toMatchObject({ code: "FM-AA-INT-13", version_id: fm13.id, student_id: student.id });
+    expect(compact(text)).toContain("FM-AA-INT-13");
+    expect(text).toContain("Demo Student");
+    expect(text).not.toContain("{{");
+    await expect(page.getByRole("button", { name: /Word/ })).toHaveCount(0);
+  };
+  await saveFor(`/supervisor/interns/${encodeURIComponent(student.id)}?tab=evaluate`, "supervisor");
+  await page.context().clearCookies();
+  await page.evaluate(() => localStorage.clear());
+  await saveFor(`/coordinator/students/${encodeURIComponent(student.id)}?tab=evaluations`, "coordinator");
+});

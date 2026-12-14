@@ -21,6 +21,9 @@ export type TimeRecordHeaderData = {
     supervisor: string | null;
     required_hours: number | null;
     verified_hours: number;
+    /** The first and last days worked (YYYY-MM-DD), null before the first; older servers leave them out. */
+    first_day?: string | null;
+    last_day?: string | null;
   };
   signature: { id: number; created_at: string } | null;
 };

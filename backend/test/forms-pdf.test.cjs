@@ -238,6 +238,49 @@ async function pdfText(bytes) {
 
 // ---------------------------------------------------------------- in-process
 
+test("staff: a supervisor or coordinator gets a trainee's FM-13 they see, filed under the trainee; nothing else, no one else's", async () => {
+  const before = process.env.GOTENBERG_URL;
+  process.env.GOTENBERG_URL = `http://127.0.0.1:${await closedPort()}`;
+  try {
+    const campus = (await pool.query(`SELECT id FROM campuses WHERE code = 'LN'`)).rows[0].id;
+    const other = (await pool.query(`SELECT id FROM campuses WHERE id <> $1 ORDER BY id LIMIT 1`, [campus])).rows[0].id;
+    await pool.query(`INSERT INTO supervisors (supervisor_id, email, password, name, is_active) VALUES ('T8-SUP', 't8-sup@x.test', 'x', 'Made Up Supervisor', TRUE) ON CONFLICT DO NOTHING`);
+    await pool.query(`UPDATE students SET supervisor_id = 'T8-SUP' WHERE student_id = 'T8-STU-1'`);
+    const send = async () => undefined;
+    const data = answers({ input: { points_a: "16" } });
+    const supervisor = { db: pool, actor: { role: "supervisor", id: "T8-SUP" }, scope: { kind: "supervisor", supervisorId: "T8-SUP" } };
+    const grants = (campuses) => ({ kind: "grants", role: "coordinator", campuses, colleges: [], programs: [], sections: [], system: false });
+    const coordinator = { db: pool, actor: { role: "coordinator", id: "T8-CRD" }, scope: grants([campus]) };
+    const elsewhere = { db: pool, actor: { role: "coordinator", id: "T8-CRD-2" }, scope: grants([other]) };
+    const code = (promise) => promise.then(() => "ok", (error) => error.code);
+
+    // The supervisor's own intern: made, and kept as the trainee's render.
+    const { render } = await pdf.requestRender(supervisor, { code: CODE, version_id: v1.id, data, student_id: "T8-STU-1" }, send);
+    assert.equal((await pool.query(`SELECT student_id FROM form_renders WHERE id = $1`, [render.id])).rows[0].student_id, "T8-STU-1");
+    assert.equal((await pdf.renderView(supervisor, render.id)).id, render.id);
+    // The same answers from the coordinator of the trainee's campus: the same render; and the trainee reads it too.
+    assert.equal((await pdf.requestRender(coordinator, { code: CODE, version_id: v1.id, data, student_id: "T8-STU-1" }, send)).render.id, render.id);
+    assert.equal((await pdf.renderView({ db: pool, actor: { role: "student", id: "T8-STU-1" } }, render.id)).id, render.id);
+
+    // Someone not theirs: "not found", as one that does not exist.
+    assert.equal(await code(pdf.requestRender(supervisor, { code: CODE, version_id: v1.id, data, student_id: "T8-STU-2" }, send)), "NOT_FOUND");
+    assert.equal(await code(pdf.requestRender(elsewhere, { code: CODE, version_id: v1.id, data, student_id: "T8-STU-1" }, send)), "NOT_FOUND");
+    assert.equal(await code(pdf.renderView(elsewhere, render.id)), "NOT_FOUND");
+    assert.equal(await code(pdf.renderView({ db: pool, actor: { role: "student", id: "T8-STU-2" } }, render.id)), "NOT_FOUND");
+    // A trainee is named, and only FM-13 is made by staff.
+    assert.equal(await code(pdf.requestRender(supervisor, { code: CODE, version_id: v1.id, data }, send)), "BAD_STUDENT");
+    assert.equal(await code(pdf.requestRender(supervisor, { code: "FM-AA-INT-17", version_id: v1.id, data, student_id: "T8-STU-1" }, send)), "FORBIDDEN");
+    // Other roles never; a trainee naming someone else still gets their own.
+    assert.equal(await code(pdf.requestRender({ db: pool, actor: { role: "instructor", id: "T8-INS" } }, { code: CODE, version_id: v1.id, data, student_id: "T8-STU-1" }, send)), "FORBIDDEN");
+    const own = await pdf.requestRender({ db: pool, actor: { role: "student", id: "T8-STU-2" } }, { code: CODE, version_id: v1.id, data, student_id: "T8-STU-1" }, send);
+    assert.equal((await pool.query(`SELECT student_id FROM form_renders WHERE id = $1`, [own.render.id])).rows[0].student_id, "T8-STU-2");
+    await pool.query(`DELETE FROM form_renders WHERE id = ANY($1::int[])`, [[render.id, own.render.id]]);
+  } finally {
+    if (before === undefined) delete process.env.GOTENBERG_URL;
+    else process.env.GOTENBERG_URL = before;
+  }
+});
+
 test("renderPdf posts the .docx to Gotenberg's LibreOffice route and gives up after its timeout", async () => {
   // A stand-in converter: it records the request, and answers only when told to.
   const seen = [];

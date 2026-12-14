@@ -316,6 +316,13 @@ export type ServerRender = {
   message: string;
 };
 
+/**
+ * Who asks for a PDF: the trainee for their own forms (the default), or a supervisor or
+ * coordinator for a trainee they see (FM-AA-INT-13 only; the server checks both).
+ */
+export type PdfAsker = { role: "student" } | { role: "supervisor" | "coordinator"; studentId: string };
+const TRAINEE: PdfAsker = { role: "student" };
+
 /** Set once the server says it makes no PDFs (no converter yet): not asked again until reload. */
 let serverPdfOff = false;
 
@@ -324,12 +331,16 @@ let serverPdfOff = false;
  * app should make its own PDF instead: the server has no converter, the phone is offline,
  * or the request was refused. Never throws.
  */
-export async function requestServerPdf(version: LibraryVersion, data: FillData): Promise<ServerRender | null> {
+export async function requestServerPdf(version: LibraryVersion, data: FillData, asker: PdfAsker = TRAINEE): Promise<ServerRender | null> {
   if (serverPdfOff) return null;
   try {
     const response = await fetch(
       `${API_URL}/api/forms/render`,
-      withRoleAuth("student", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: version.code, version_id: version.id, data }) })
+      withRoleAuth(asker.role, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: version.code, version_id: version.id, data, ...(asker.role === "student" ? {} : { student_id: asker.studentId }) }),
+      })
     );
     if (response.status === 503) {
       const body = (await response.json().catch(() => ({}))) as { code?: string };
@@ -345,9 +356,9 @@ export async function requestServerPdf(version: LibraryVersion, data: FillData):
 }
 
 /** The render's state now; null when it cannot be asked (offline, signed out). */
-async function renderNow(id: number): Promise<ServerRender | null> {
+async function renderNow(id: number, role: PdfAsker["role"]): Promise<ServerRender | null> {
   try {
-    const response = await fetch(`${API_URL}/api/forms/render/${id}`, withRoleAuth("student"));
+    const response = await fetch(`${API_URL}/api/forms/render/${id}`, withRoleAuth(role));
     if (!response.ok) return null;
     return ((await response.json()) as { render: ServerRender }).render;
   } catch {
@@ -366,9 +377,9 @@ async function renderNow(id: number): Promise<ServerRender | null> {
 export async function waitForServerPdf(
   render: ServerRender,
   within: number,
-  { every = 1500, signal, owner = currentOwner("student") }: { every?: number; signal?: AbortSignal; owner?: string | null } = {}
+  { every = 1500, signal, role = "student", owner = currentOwner(role) }: { every?: number; signal?: AbortSignal; role?: PdfAsker["role"]; owner?: string | null } = {}
 ): Promise<{ render: ServerRender; stopped: boolean }> {
-  const gone = () => Boolean(signal?.aborted) || currentOwner("student") !== owner;
+  const gone = () => Boolean(signal?.aborted) || currentOwner(role) !== owner;
   let last = render;
   const until = Date.now() + within;
   while (!last.ready && last.status !== "failed" && Date.now() < until) {
@@ -377,14 +388,14 @@ export async function waitForServerPdf(
       signal?.addEventListener("abort", () => (window.clearTimeout(timer), resolve()), { once: true });
     });
     if (gone()) return { render: last, stopped: true };
-    last = (await renderNow(render.id)) ?? last;
+    last = (await renderNow(render.id, role)) ?? last;
   }
   return { render: last, stopped: gone() };
 }
 
 /** The PDF of a render that is done. */
-export async function serverPdfFile(id: number): Promise<Blob> {
-  const response = await fetch(`${API_URL}/api/forms/render/${id}/file`, withRoleAuth("student"));
+export async function serverPdfFile(id: number, role: PdfAsker["role"] = "student"): Promise<Blob> {
+  const response = await fetch(`${API_URL}/api/forms/render/${id}/file`, withRoleAuth(role));
   if (!response.ok) throw new Error("The PDF could not be downloaded. Try again.");
   return new Blob([await response.arrayBuffer()], { type: "application/pdf" });
 }

@@ -57,9 +57,9 @@ import { purgePreview, restoreFromBackup, searchBackups, setDefaultRetention, se
 |   GET  /api/templates/notices                      the new versions they have not acknowledged   coordinator, instructor
 |   GET  /api/templates/:code/published              the version in force to fill, or null; ?version=<id>: a pinned one   everyone signed in (scope checked)
 |   POST /api/templates/:code/versions/:v/outputs    a form filled from it: {format, id?}      student (their own; 60 a minute)
-|   POST /api/forms/render                           {code, version_id, data} -> a PDF render (200 done, 202 queued, 503 PDF_OFF)   student (their own; 20 a minute)
-|   GET  /api/forms/render/:id                       its state                                student (their own)
-|   GET  /api/forms/render/:id/file                  the PDF, once made                       student (their own)
+|   POST /api/forms/render                           {code, version_id, data, student_id?} -> a PDF render (200 done, 202 queued, 503 PDF_OFF)   student (their own; 20 a minute); supervisor/coordinator: FM-AA-INT-13 of a trainee in scope
+|   GET  /api/forms/render/:id                       its state                                the trainee, or staff who see them (FM-AA-INT-13)
+|   GET  /api/forms/render/:id/file                  the PDF, once made                       the trainee, or staff who see them (FM-AA-INT-13)
 |
 | Task 8: the PDF of a filled form is made on the server by Gotenberg
 | (templates/pdf.ts, job forms.render_pdf); without GOTENBERG_URL the app
@@ -396,7 +396,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
   });
 
   // Task 8: an exact PDF of a trainee's filled form (templates/pdf.ts).
-  app.post("/api/forms/render", requireRole(["student"]), async (req, res, next) => {
+  app.post("/api/forms/render", requireRole(["student", "supervisor", "coordinator"]), async (req, res, next) => {
     try {
       const ctx = contextOf(pool, req);
       if (!renderAllowed(`${ctx.actor.role}:${ctx.actor.id}`)) {
@@ -409,7 +409,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
     }
   });
 
-  app.get("/api/forms/render/:id", requireRole(["student"]), async (req, res, next) => {
+  app.get("/api/forms/render/:id", requireRole(["student", "supervisor", "coordinator"]), async (req, res, next) => {
     try {
       res.setHeader("Cache-Control", "private, no-store");
       return res.json({ render: await renderView(contextOf(pool, req), param(req, "id"), sendRender) });
@@ -418,7 +418,7 @@ export function registerTemplateRoutes(app: express.Express, deps: Dependencies)
     }
   });
 
-  app.get("/api/forms/render/:id/file", requireRole(["student"]), async (req, res, next) => {
+  app.get("/api/forms/render/:id/file", requireRole(["student", "supervisor", "coordinator"]), async (req, res, next) => {
     try {
       const { bytes, fileName } = await renderFile(contextOf(pool, req), param(req, "id"));
       res.setHeader("Content-Type", "application/pdf");

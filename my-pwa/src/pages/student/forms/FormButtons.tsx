@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "../../../components/ui";
 import { currentOwner } from "../../../lib/offlineStore";
 import { toast } from "../../../lib/toast";
-import { requestServerPdf, serverPdfFile, useLibraryVersion, waitForServerPdf, type LibraryVersion, type ServerRender } from "../../../lib/formLibrary";
+import { requestServerPdf, serverPdfFile, useLibraryVersion, waitForServerPdf, type LibraryVersion, type PdfAsker, type ServerRender } from "../../../lib/formLibrary";
 import type { FillData } from "../../../lib/formsCore";
 import FormSheet from "./FormSheet";
 import OfficialSheet from "./OfficialSheet";
@@ -38,17 +38,23 @@ import type { OfficialState } from "./officialPdf";
 const PDF_WAIT_MS = 30_000;
 
 /** The official PDF now: from the page's own copy when it is current, else made for these answers. */
-async function officialNow(version: LibraryVersion, answers: FillData, official: OfficialState | undefined, signal: AbortSignal | undefined): Promise<Blob | "offline" | "failed" | "gone"> {
+async function officialNow(
+  version: LibraryVersion,
+  answers: FillData,
+  official: OfficialState | undefined,
+  signal: AbortSignal | undefined,
+  asker: PdfAsker
+): Promise<Blob | "offline" | "failed" | "gone"> {
   if (official?.status === "ready") return official.pdf;
   if (!navigator.onLine) return "offline";
-  const owner = currentOwner("student");
-  const render: ServerRender | null = await requestServerPdf(version, answers);
+  const owner = currentOwner(asker.role);
+  const render: ServerRender | null = await requestServerPdf(version, answers, asker);
   if (!render) return navigator.onLine ? "failed" : "offline";
-  const { render: done, stopped } = await waitForServerPdf(render, PDF_WAIT_MS, { signal, owner });
+  const { render: done, stopped } = await waitForServerPdf(render, PDF_WAIT_MS, { signal, role: asker.role, owner });
   if (stopped) return "gone";
   if (!done.ready) return "failed";
   try {
-    return await serverPdfFile(done.id);
+    return await serverPdfFile(done.id, asker.role);
   } catch {
     return navigator.onLine ? "failed" : "offline";
   }
@@ -66,6 +72,7 @@ export default function FormButtons({
   library,
   pinned,
   official,
+  asker = { role: "student" },
 }: {
   meta: DocMeta;
   blocks: Block[];
@@ -81,8 +88,10 @@ export default function FormButtons({
   pinned?: number | null;
   /** The official PDF the page already shows (useOfficialPdf), used when it is current. */
   official?: OfficialState;
+  /** Who asks the server for the PDF: the trainee (default), or staff for a trainee they see (FM-AA-INT-13). */
+  asker?: PdfAsker;
 }) {
-  const version = useLibraryVersion(library ? meta.code?.code : undefined, "student", pinned);
+  const version = useLibraryVersion(library ? meta.code?.code : undefined, asker.role, pinned);
   const shown = libraryMeta(meta, version);
   const own = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState<"print" | "save" | null>(null);
@@ -110,7 +119,7 @@ export default function FormButtons({
     setBusy(kind);
     try {
       if (library && version) {
-        const pdf = await officialNow(version, library, official, leaving.current?.signal);
+        const pdf = await officialNow(version, library, official, leaving.current?.signal, asker);
         if (pdf === "gone") return;
         if (pdf === "offline") {
           toast.info("You are offline. Connect to the internet to print or save the official form.");

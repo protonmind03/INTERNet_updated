@@ -9,6 +9,7 @@ import { DailyAccomplishments, ReportParts } from "../../../components/WeeklyRep
 import { Card, EmptyState, Stars, StatusBadge } from "../../../components/ui";
 import { formatFileSize } from "../../../lib/files";
 import { phDateKey } from "../../../lib/phTime";
+import { useTimeRecordHeader } from "../../../lib/timeRecordHeader";
 import { dueLabel, formatDate, formatDayDate, formatHours, formatTime } from "../../../lib/format";
 import { errorText, toast } from "../../../lib/toast";
 import type { DtrCertification } from "../../../lib/useDtrCertifications";
@@ -401,6 +402,8 @@ export function DocumentsSection({
 export function EvaluationsSection({ data, perf, final }: { data: Overview; perf: PerformanceStudent | null; final: FinalEvaluation | null }) {
   const p = perf?.performance;
   const evaluations = data.evaluations;
+  // The campus on the form's head (FM-AA-INT-13), asked only once there is a final evaluation.
+  const header = useTimeRecordHeader("coordinator", final ? data.student.student_id : undefined, null);
   const groups = [
     ["supervisor", "From the supervisor"],
     ["teacher", "From the coordinator"],
@@ -423,12 +426,14 @@ export function EvaluationsSection({ data, perf, final }: { data: Overview; perf
           <div className="mt-3 border-t border-slate-100 px-4 py-4 sm:px-5">
             <FinalEvaluationView
               evaluation={final}
+              official={{ role: "coordinator", studentId: data.student.student_id }}
               printable={{
                 name: data.student.name,
                 company: data.student.company ?? "",
                 hours: data.student.required_hours ? String(data.student.required_hours) : undefined,
                 started: workedDays(data.attendance)[0],
                 ended: workedDays(data.attendance).at(-1),
+                campus: header?.institution.campus_name,
               }}
             />
           </div>

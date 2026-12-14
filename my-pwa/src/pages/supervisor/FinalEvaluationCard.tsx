@@ -2,6 +2,7 @@ import { useState } from "react";
 import FinalEvaluationView from "../../components/FinalEvaluationView";
 import { Button, Card, CardHeader, FormError, SkeletonRows } from "../../components/ui";
 import { API_URL, withSupervisorAuth } from "../../lib/api";
+import { useTimeRecordHeader } from "../../lib/timeRecordHeader";
 import { errorText, toast } from "../../lib/toast";
 import {
   useEvaluationForm,
@@ -29,6 +30,8 @@ export default function FinalEvaluationCard({
   const { form, loaded: formLoaded } = useEvaluationForm("supervisor");
   const { evaluation, loaded, reload } = useFinalEvaluation("supervisor", intern?.student_id);
   const [editing, setEditing] = useState(false);
+  // The form's head (company, hours, dates, campus), for printing FM-AA-INT-13.
+  const header = useTimeRecordHeader("supervisor", intern?.student_id, null);
 
   return (
     <Card>
@@ -52,7 +55,18 @@ export default function FinalEvaluationCard({
           {!loaded || !formLoaded ? (
             <SkeletonRows rows={3} />
           ) : evaluation && !editing ? (
-            <FinalEvaluationView evaluation={evaluation} printable={{ name: intern.name }} />
+            <FinalEvaluationView
+              evaluation={evaluation}
+              official={{ role: "supervisor", studentId: intern.student_id }}
+              printable={{
+                name: header?.trainee.name ?? intern.name,
+                company: header?.trainee.company ?? "",
+                hours: header?.trainee.required_hours ? String(header.trainee.required_hours) : undefined,
+                started: header?.trainee.first_day ?? undefined,
+                ended: header?.trainee.last_day ?? undefined,
+                campus: header?.institution.campus_name,
+              }}
+            />
           ) : !form ? (
             <p className="text-sm text-slate-600">
               The OJT coordinator has not set up the evaluation form yet.
