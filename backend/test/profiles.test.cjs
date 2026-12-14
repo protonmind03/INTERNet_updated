@@ -102,6 +102,20 @@ async function finalEvaluationBody(token) {
   return { form_id: body.form.id, ratings, remarks: "B-FX profile remarks for the trainee.", outcome: {} };
 }
 
+/**
+ * PUTs a final evaluation built from the live form. Other test files run at the same time and may
+ * publish a new evaluation form between the read and the write; the server then rightly answers
+ * "the evaluation form has changed", so the body is rebuilt from the new form and sent again.
+ */
+async function putFinalEvaluation(token, studentId) {
+  let result;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    result = await call(token, "PUT", `/api/final-evaluations/${encodeURIComponent(studentId)}`, await finalEvaluationBody(token));
+    if (!/evaluation form has changed/.test(String(result.body?.message ?? ""))) return result;
+  }
+  return result;
+}
+
 /** A finished, verified log in a month of its own, for certifying. */
 async function verifiedLog(studentId, date) {
   await sql(
@@ -202,7 +216,7 @@ test("signing FM-13 needs position and can_sign", async () => {
   const w = await world();
   const id = w.supervisors.a.id;
   const token = await signIn(w, "a");
-  const put = async () => call(token, "PUT", `/api/final-evaluations/${encodeURIComponent(w.trainee)}`, await finalEvaluationBody(token));
+  const put = () => putFinalEvaluation(token, w.trainee);
   try {
     await readyToSign(id);
     await setSupervisor(id, `can_sign = FALSE`);
@@ -344,7 +358,7 @@ test("a suspended supervisor approves nothing, but can still read and keep their
   assert.equal(approve.response.status, 403);
   assert.equal(approve.body.code, "SUPERVISOR_SUSPENDED");
   assert.equal((await sql(`SELECT status FROM attendance WHERE id = $1`, [log]))[0].status, "Pending");
-  assert.equal((await call(token, "PUT", `/api/final-evaluations/${encodeURIComponent(w.trainee)}`, await finalEvaluationBody(token))).response.status, 403);
+  assert.equal((await putFinalEvaluation(token, w.trainee)).response.status, 403);
 
   const profile = await call(token, "GET", `/api/supervisors/${encodeURIComponent(id)}/profile`);
   assert.equal(profile.response.status, 200);
