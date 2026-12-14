@@ -2270,7 +2270,7 @@ registerOjtSettingsRoutes(app, { createNotification, documentUpload, listQuery, 
 */
 
 registerAppealRoutes(app, { pool, requireRole, createNotification, notifyCoordinators, syncCompletion });
-registerMessageRoutes(app, { pool, requireRole, createNotification });
+registerMessageRoutes(app, { pool, requireRole, createNotification, pushNotification: pushIfWanted });
 registerFormPrefillRoutes(app, { pool, requireRole });
 registerAccountDetailRoutes(app, { pool, requireRole, requireCoordinator });
 registerSupervisorProfileRoutes(app, { pool, requireRole, requireCoordinator, savePrivateFile, deletePrivateFile });

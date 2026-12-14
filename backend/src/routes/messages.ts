@@ -12,6 +12,7 @@ import { EmailLimitError } from "../services/emailBudget";
 import { isEmailConfigured, sendEmail } from "../services/mailer";
 import { sameId } from "../services/ids";
 import { markActed } from "../services/notificationKinds";
+import { forEachLimited, insertNotificationRows, type BatchNotificationRow } from "../services/notificationBatch";
 
 /*
 |--------------------------------------------------------------------------
@@ -70,6 +71,8 @@ type Dependencies = {
     link?: string;
     entity?: { type: string; id: string | number };
   }) => Promise<void>;
+  /** Sends a stored notification to the person's devices, if they want it (group sends). */
+  pushNotification?: (recipient: { role: Role; id: string }, notification: BatchNotificationRow) => Promise<unknown> | void;
 };
 
 const ALL_MESSAGING_ROLES: Role[] = ["student", "supervisor", "coordinator", "director"];
@@ -223,8 +226,26 @@ export const MESSAGE_GROUP_PRESETS: ReadonlyArray<{
   },
 ]);
 
+/**
+ * Reads a group message's filter. Trainee and supervisor filters are checked against their
+ * registry, like every other filtered list. (Until 2026-12-14 the arguments were swapped, so
+ * every filter came back empty and a filtered group message went to everyone in scope.)
+ * Coordinators have no registry: only a name search is taken.
+ */
+export function parseGroupSpec(registryName: GroupRegistry, raw: unknown): FilterSpec {
+  if (registryName === "coordinators") {
+    const all = raw && typeof raw === "object" && Array.isArray((raw as FilterSpec).all) ? (raw as FilterSpec).all : [];
+    const q = all.find((clause) => clause?.dim === "q");
+    const text = q && typeof q.values?.[0] === "string" ? q.values[0].trim().slice(0, 100) : "";
+    return { all: text ? [{ dim: "q", op: "text", values: [text] }] : [], any: [], not: [] };
+  }
+  const registry = getRegistry(registryName);
+  if (!registry) throw new BadFilter("Unsupported recipient group.");
+  return parseFilter(registry, (raw ?? null) as FilterSpec | null);
+}
+
 export function registerMessageRoutes(app: express.Express, deps: Dependencies): void {
-  const { pool, requireRole, createNotification } = deps;
+  const { pool, requireRole, createNotification, pushNotification } = deps;
 
   async function person(role: Role, id: string): Promise<Person | null> {
     const { table, id: column } = TABLE[role];
@@ -338,8 +359,23 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       console.error("MESSAGE NOTIFICATION ERROR:", error);
     }
 
+    const status = opts?.skipEmail ? "off" : await emailMessage(threadId, subject, contextLabel, from, to, body);
+    await pool.query(`UPDATE messages SET email_status = $2 WHERE id = $1`, [messageId, status]);
+    return { id: messageId, email_status: status, delivery: DELIVERY[status] };
+  }
+
+  /** Emails one stored message to its recipient when email is set up; returns its email_status. */
+  async function emailMessage(
+    threadId: number,
+    subject: string,
+    contextLabel: string | null,
+    from: Person,
+    to: Pick<Person, "role" | "email">,
+    body: string
+  ): Promise<string> {
+    const link = `${HOME[to.role]}?thread=${threadId}`;
     let status = "off";
-    if (!opts?.skipEmail && isEmailConfigured()) {
+    if (isEmailConfigured()) {
       if (!to.email) {
         status = "no_address";
       } else {
@@ -367,8 +403,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
         }
       }
     }
-    await pool.query(`UPDATE messages SET email_status = $2 WHERE id = $1`, [messageId, status]);
-    return { id: messageId, email_status: status, delivery: DELIVERY[status] };
+    return status;
   }
 
   /** Refuses when the sender has used the day's 1-to-1 messages (excludes batch fan-outs). */
@@ -742,7 +777,7 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
       if (registryName !== "trainees" && registryName !== "supervisors" && registryName !== "coordinators") {
         return res.status(400).json({ message: "Choose a valid recipient group." });
       }
-      const spec = parseFilter(req.body?.spec ?? { all: [], any: [], not: [] });
+      const spec = parseGroupSpec(registryName, req.body?.spec);
       const teamId = req.body?.teamId != null ? Number(req.body.teamId) : null;
       const blockId = req.body?.blockId != null ? Number(req.body.blockId) : null;
       const excludeIds = Array.isArray(req.body?.excludeIds)
@@ -830,45 +865,130 @@ export function registerMessageRoutes(app: express.Express, deps: Dependencies):
         return res.status(400).json({ message: "No active recipients match this filter." });
       }
 
-      const batchInsert = await pool.query<{ id: number }>(
-        `INSERT INTO message_batches
-           (sender_role, sender_id, sender_name, registry, filter_spec, audience_description, subject, body, recipient_count, status)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, 'sending')
-         RETURNING id`,
-        [
-          from.role,
-          from.id,
-          from.name,
-          verified.registry,
-          JSON.stringify(verified.spec),
-          description,
-          subject,
-          read.body,
-          recipients.length,
-        ]
-      );
-      const batchId = batchInsert.rows[0].id;
-      const skipEmail = recipients.length > 25;
+      // One transaction and a few set-based statements, whatever the group's size: the batch, one
+      // private thread and one message per active recipient, and their notifications. Device pushes
+      // and emails go out after COMMIT, a few at a time.
+      const toRole = recipients[0].role;
+      if (recipients.some((r) => r.role !== toRole)) throw new Error("A group message goes to one kind of account.");
+      const { table, id: idColumn } = TABLE[toRole];
+      const contextLabel = description.slice(0, 120);
+      const skipEmail = recipients.length > 25 || !isEmailConfigured();
 
-      let deliveredCount = 0;
-      for (const r of recipients) {
-        const to = await person(r.role, r.id);
-        if (!to || !to.active) continue;
-        const thread = await pool.query<{ id: number }>(
-          `INSERT INTO message_threads
-             (subject, context_label, party_a_role, party_a_id, party_b_role, party_b_id, created_by_role, created_by_id, batch_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $3, $4, $7)
+      const client = await pool.connect();
+      let batchId: number;
+      let delivered: Array<{ thread_id: number; message_id: number; recipient_id: string; email: string | null }>;
+      let notified: Awaited<ReturnType<typeof insertNotificationRows>> = [];
+      try {
+        await client.query("BEGIN");
+        const batchInsert = await client.query<{ id: number }>(
+          `INSERT INTO message_batches
+             (sender_role, sender_id, sender_name, registry, filter_spec, audience_description, subject, body, recipient_count, status)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, 'sending')
            RETURNING id`,
-          [subject, description.slice(0, 120), from.role, from.id, to.role, to.id, batchId]
+          [
+            from.role,
+            from.id,
+            from.name,
+            verified.registry,
+            JSON.stringify(verified.spec),
+            description,
+            subject,
+            read.body,
+            recipients.length,
+          ]
         );
-        await deliver(thread.rows[0].id, subject, description.slice(0, 120), from, to, read.body, { skipEmail });
-        deliveredCount += 1;
-      }
+        batchId = batchInsert.rows[0].id;
 
-      await pool.query(
-        `UPDATE message_batches SET delivered_count = $2, status = 'sent', sent_at = NOW() WHERE id = $1`,
-        [batchId, deliveredCount]
-      );
+        // Table and column names come from the fixed TABLE map, never from input. An account
+        // switched off since the preview is left out here, as the old per-person check did.
+        const sent = await client.query<{ thread_id: number; message_id: number; recipient_id: string; email: string | null }>(
+          `WITH people AS (
+             SELECT p.${idColumn} AS id, p.email, u.ord
+             FROM UNNEST($1::text[]) WITH ORDINALITY AS u(id, ord)
+             JOIN ${table} p ON p.${idColumn} = u.id
+             WHERE COALESCE(p.is_active, TRUE) = TRUE
+           ),
+           threads AS (
+             INSERT INTO message_threads
+               (subject, context_label, party_a_role, party_a_id, party_b_role, party_b_id,
+                created_by_role, created_by_id, batch_id, last_message_at)
+             SELECT $2::text, $3::text, $4::text, $5::text, $6::text, people.id, $4::text, $5::text, $7::int, NOW()
+             FROM people ORDER BY people.ord
+             RETURNING id, party_b_id
+           ),
+           stored AS (
+             INSERT INTO messages (thread_id, sender_role, sender_id, sender_name, recipient_role, recipient_id, body, email_status)
+             SELECT threads.id, $4::text, $5::text, $8::text, $6::text, threads.party_b_id, $9::text, 'off'
+             FROM threads
+             RETURNING id, thread_id, recipient_id
+           )
+           SELECT stored.thread_id, stored.id AS message_id, stored.recipient_id, people.email
+           FROM stored JOIN people ON people.id = stored.recipient_id
+           ORDER BY people.ord`,
+          [
+            recipients.map((r) => r.id),
+            subject,
+            contextLabel,
+            from.role,
+            from.id,
+            toRole,
+            batchId,
+            from.name,
+            read.body,
+          ]
+        );
+        delivered = sent.rows;
+
+        try {
+          await client.query("SAVEPOINT notify");
+          notified = await insertNotificationRows(
+            client,
+            toRole,
+            delivered.map((row) => ({
+              id: row.recipient_id,
+              link: `${HOME[toRole]}?thread=${row.thread_id}`,
+              entity: { type: "message", id: row.thread_id },
+            })),
+            {
+              title: "New message",
+              message: `${from.name} (${ROLE_NAME[from.role]}) wrote to you: "${subject}". Open it to read and reply.`,
+              type: "message",
+            }
+          );
+          await client.query("RELEASE SAVEPOINT notify");
+        } catch (error) {
+          // As before: a message is still delivered when its notification cannot be written.
+          await client.query("ROLLBACK TO SAVEPOINT notify");
+          notified = [];
+          console.error("MESSAGE NOTIFICATION ERROR:", error);
+        }
+
+        await client.query(
+          `UPDATE message_batches SET delivered_count = $2, status = 'sent', sent_at = NOW() WHERE id = $1`,
+          [batchId, delivered.length]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      const deliveredCount = delivered.length;
+
+      if (pushNotification && notified.length > 0) {
+        void forEachLimited(notified, 4, ({ recipient, notification }) =>
+          Promise.resolve(pushNotification({ role: recipient.role as Role, id: recipient.id }, notification))
+        );
+      }
+      if (!skipEmail) {
+        await forEachLimited(delivered, 4, async (row) => {
+          const status = await emailMessage(row.thread_id, subject, contextLabel, from, { role: toRole, email: row.email }, read.body);
+          if (status !== "off") {
+            await pool.query(`UPDATE messages SET email_status = $2 WHERE id = $1`, [row.message_id, status]);
+          }
+        });
+      }
 
       return res.status(201).json({
         batch_id: batchId,

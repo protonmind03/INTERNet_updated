@@ -292,6 +292,7 @@ flowchart LR
   routes_messages --> services_emailBudget
   routes_messages --> services_ids
   routes_messages --> services_mailer
+  routes_messages --> services_notificationBatch
   routes_messages --> services_notificationKinds
   routes_monitoringPlan --> services_coordinatorName
   routes_monitoringPlan --> services_coordinatorScope
@@ -761,7 +762,7 @@ Pages built: `index.html`, `app.html`, `for-trainees.html`, `for-supervisors.htm
 | `loopLock.ts` | `services/autoCount.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/supervisorDigest.ts`, `services/timeOutReminders.ts` |
 | `mailer.ts` | `routes/console.ts`, `routes/messages.ts`, `server.ts`, `services/adminAccounts.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts`, `services/systemStatus.ts` |
 | `monitoringPlan.ts` | `routes/monitoringPlan.ts`, `services/deadlineReminders.ts` |
-| `notificationBatch.ts` | `routes/announcements.ts` |
+| `notificationBatch.ts` | `routes/announcements.ts`, `routes/messages.ts` |
 | `notificationKinds.ts` | `routes/attendanceFixes.ts`, `routes/extensions.ts`, `routes/messages.ts`, `routes/ojtSettings.ts`, `routes/tasks.ts`, `routes/timeClock.ts`, `server.ts`, `services/notificationBatch.ts` |
 | `notificationLinks.ts` | `server.ts`, `services/notificationBatch.ts` |
 | `notificationPreferences.ts` | `routes/extensions.ts`, `server.ts`, `services/deadlineReminders.ts`, `services/digests.ts`, `services/insights.ts` |

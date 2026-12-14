@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { NOTIFICATION_COLUMN, type AccountRole } from "./accountRoles";
 import { notificationKind } from "./notificationKinds";
-import { notificationLink } from "./notificationLinks";
+import { notificationLink, safeLink } from "./notificationLinks";
 
 /*
 | G-2: one notification for many people of one role, written in a single
@@ -34,24 +34,68 @@ export async function insertNotificationsForRole(
   input: { title: string; message: string; type?: string }
 ): Promise<Array<{ recipient: { role: AccountRole; id: string }; notification: BatchNotificationRow }>> {
   const unique = [...new Set(ids.map((id) => String(id ?? "").trim()).filter(Boolean))];
-  if (unique.length === 0) return [];
+  return insertNotificationRows(
+    client,
+    role,
+    unique.map((id) => ({ id })),
+    input
+  );
+}
+
+/**
+ * The same single INSERT, for notifications that each point somewhere of
+ * their own (a group message's thread): every row may carry its own link and
+ * record. The kind follows the link, so it is worked out per row in memory.
+ */
+export async function insertNotificationRows(
+  client: PoolClient,
+  role: AccountRole,
+  rows: Array<{ id: string; link?: string | null; entity?: { type: string; id: string | number } }>,
+  input: { title: string; message: string; type?: string }
+): Promise<Array<{ recipient: { role: AccountRole; id: string }; notification: BatchNotificationRow }>> {
+  const items = rows.filter((row) => String(row.id ?? "").trim() !== "");
+  if (items.length === 0) return [];
   const column = NOTIFICATION_COLUMN[role];
   if (!column) throw new Error(`No notification column for role ${role}.`);
 
   const type = input.type || "info";
-  const link = notificationLink(role, type, input.title, undefined);
-  const rule = notificationKind(role, type, input.title, link);
+  const links: Array<string | null> = [];
+  const entityTypes: Array<string | null> = [];
+  const entityIds: Array<string | null> = [];
+  const kinds: string[] = [];
+  const actions: boolean[] = [];
+  for (const row of items) {
+    const entity = row.entity && String(row.entity.id) !== "" ? row.entity : undefined;
+    const link = safeLink(row.link) ?? notificationLink(role, type, input.title, entity);
+    const rule = notificationKind(role, type, input.title, link);
+    links.push(link);
+    entityTypes.push(entity ? String(entity.type).slice(0, 40) : null);
+    entityIds.push(entity ? String(entity.id).slice(0, 80) : null);
+    kinds.push(rule.kind);
+    actions.push(rule.actionRequired);
+  }
 
   // The column name comes from the fixed NOTIFICATION_COLUMN map, never from input.
   const result = await client.query<BatchNotificationRow & { recipient_id: string }>(
     `
-    INSERT INTO notifications (${column}, title, message, type, is_read, link, kind, action_required)
-    SELECT u.id, $2, $3, $4, FALSE, $5, $6, $7
-    FROM UNNEST($1::text[]) AS u(id)
+    INSERT INTO notifications (${column}, title, message, type, is_read, link, entity_type, entity_id, kind, action_required)
+    SELECT u.id, $2, $3, $4, FALSE, u.link, u.entity_type, u.entity_id, u.kind, u.action_required
+    FROM UNNEST($1::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::boolean[])
+         AS u(id, link, entity_type, entity_id, kind, action_required)
     RETURNING ${column} AS recipient_id, id, title, message, type, created_at, link,
               entity_type, entity_id, kind, action_required, acted_at
     `,
-    [unique, input.title, input.message, type, link, rule.kind, rule.actionRequired]
+    [
+      items.map((row) => String(row.id).trim()),
+      input.title,
+      input.message,
+      type,
+      links,
+      entityTypes,
+      entityIds,
+      kinds,
+      actions,
+    ]
   );
 
   const out = result.rows.map(({ recipient_id, ...notification }) => ({
