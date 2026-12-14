@@ -112,7 +112,7 @@ function PrintFormsBody() {
   const campus = header?.institution.campus_name || undefined;
   const timeframe = fields && key === "timeframe" ? timeframeFrom(attendance.logs, header, fields) : null;
   const weekly = fields && key === "weekly" ? weeklyFrom(journals ?? [], attendance.logs, header, fields) : null;
-  const blocks = !fields ? [] : timeframe ? timeframeBlocks(timeframe) : weekly ? weeklyBlocks(weekly) : blocksFor(key as FormKey, fields);
+  const blocks = !fields ? [] : timeframe ? timeframeBlocks(timeframe) : weekly ? weeklyBlocks(weekly) : blocksFor(key as FormKey, fields, campus);
   // The answers for the form's official file, when its template has a version in force (FormButtons).
   const library = !fields
     ? undefined

@@ -16,7 +16,7 @@ import type { Block, Cell, DocMeta, Line } from "./formModel";
 | from the photos of the real forms:
 |
 |   Internship Time Frame                   FM-AA-INT-17   every day worked
-|   Internship/Practicum Weekly Report      FM-AA-INT-19   every weekly report
+|   Practicum/Internship Weekly Report      FM-AA-INT-19   every weekly report
 |   Student-Intern's Feedback Form          FM-AA-INT-20   the trainee's ratings
 |   Internship Evaluation Form              FM-AA-INT-13   the supervisor's ratings
 |
@@ -25,10 +25,11 @@ import type { Block, Cell, DocMeta, Line } from "./formModel";
 |
 */
 
-export const TIMEFRAME: DocMeta = { key: "timeframe", title: "Internship Time Frame", code: PSU_FORMS.timeframe, compact: true };
-export const WEEKLY: DocMeta = { key: "weekly", title: "Internship/Practicum Weekly Report", code: PSU_FORMS.weeklyReport };
-export const FEEDBACK: DocMeta = { key: "feedback", title: "Student-Intern's Feedback Form", code: PSU_FORMS.feedback };
-export const EVALUATION: DocMeta = { key: "evaluation", title: "Internship Evaluation Form", code: PSU_FORMS.evaluation, compact: true };
+// All four are framed forms with bold labels, as their official files print them (formModel.ts, DocMeta).
+export const TIMEFRAME: DocMeta = { key: "timeframe", title: "Internship Time Frame", code: PSU_FORMS.timeframe, compact: true, frame: true, labels: "bold" };
+export const WEEKLY: DocMeta = { key: "weekly", title: "Practicum/Internship Weekly Report", code: PSU_FORMS.weeklyReport, frame: true, labels: "bold" };
+export const FEEDBACK: DocMeta = { key: "feedback", title: "Student-Intern's Feedback Form", code: PSU_FORMS.feedback, frame: true, labels: "bold" };
+export const EVALUATION: DocMeta = { key: "evaluation", title: "Internship Evaluation Form", code: PSU_FORMS.evaluation, compact: true, frame: true, labels: "bold" };
 
 const line = (v: string, w: Line["w"] = "m"): Line => ({ v, w });
 const label = (text: string, extra: Partial<Cell> = {}): Cell => ({ text, label: true, ...extra });
@@ -52,6 +53,9 @@ export type TimeframeData = {
   representative?: string;
 };
 
+/** The ruled day rows FM-AA-INT-17 prints. */
+const TIMEFRAME_ROWS = 28;
+
 export function timeframeBlocks(data: TimeframeData): Block[] {
   const total = data.days.reduce((sum, item) => sum + item.hours, 0);
   return [
@@ -70,21 +74,25 @@ export function timeframeBlocks(data: TimeframeData): Block[] {
       kind: "table",
       cols: [40, 34, 26],
       head: 1,
+      // Each of the 28 rows tall enough to write a day on by hand.
+      rowMm: 5.4,
       rows: [
         [head("Date"), head("Day"), head("Number of hours")],
         ...data.days.map((item): Cell[] => [
-          { v: longDay(item.day), align: "center", bold: true },
-          { v: formatPhDay(item.day, { weekday: "long" }), align: "center", bold: true },
-          { v: String(round(item.hours)), align: "center", bold: true },
+          { v: longDay(item.day), align: "center" },
+          { v: formatPhDay(item.day, { weekday: "long" }), align: "center" },
+          { v: String(round(item.hours)), align: "center" },
         ]),
-        // Before the first verified day: lines to write on, above the total.
-        ...(data.days.length ? [] : Array.from({ length: 5 }, (): Cell[] => [{ v: "" }, { v: "" }, { v: "" }])),
-        [label("Total number of hours", { span: 2, align: "center", bold: true }), { v: `${round(total)} hours`, align: "center", bold: true }],
+        // The form has 28 ruled day rows: the ones not used yet stay as lines to write on.
+        ...Array.from({ length: Math.max(0, TIMEFRAME_ROWS - data.days.length) }, (): Cell[] => [{ v: "" }, { v: "" }, { v: "" }]),
+        // The total is the form's result: the one value in bold.
+        [label("Total number of hours", { span: 2, align: "right" }), { v: `${round(total)} hours`, align: "center", bold: true }],
       ],
     },
-    { kind: "signatures", columns: 1, align: "left", items: [{ lead: "PREPARED BY:", leadBold: true, name: data.name, title: "Student-Intern", after: [["Date: ", ...dateLine()]] }] },
+    { kind: "signatures", columns: 1, align: "left", ruled: true, items: [{ lead: "PREPARED BY:", leadBold: true, name: data.name, title: "Student-Intern", after: [["Date: ", ...dateLine()]] }] },
     {
       kind: "signatures",
+      ruled: true,
       items: [
         { lead: "NOTED BY:", leadBold: true, title: "Internship / Practicum Subject Instructor", after: [["Date: ", ...dateLine()]] },
         { lead: "APPROVED BY:", leadBold: true, name: data.representative, title: "Company's Authorized Representative", after: [["Date: ", ...dateLine()]] },
@@ -107,7 +115,17 @@ export type WeeklyData = {
   supervisor?: string;
 };
 
+/** FM-AA-INT-19 prints four week rows ("Week 1 (Dates of Coverage)") and a fifth, empty one. */
+const WEEKLY_ROWS = 5;
+
 export function weeklyBlocks(data: WeeklyData): Block[] {
+  const weekRows: Cell[][] = data.weeks.map((week): Cell[] => [
+    { v: week.label, plain: true },
+    { v: week.tasks, plain: true, top: true, size: 9.5 },
+    { v: week.learned, plain: true, top: true, size: 9.5 },
+  ]);
+  for (let index = weekRows.length; index < WEEKLY_ROWS; index += 1)
+    weekRows.push([{ v: index < 4 ? `Week ${index + 1}\n(Dates of Coverage)` : "", plain: true }, { v: "" }, { v: "" }]);
   return [
     {
       kind: "table",
@@ -124,21 +142,15 @@ export function weeklyBlocks(data: WeeklyData): Block[] {
     },
     {
       kind: "table",
-      cols: [18, 47, 35],
+      cols: [20, 39, 41],
       head: 1,
-      rowMm: 14,
-      rows: [
-        [head("Date"), head("Tasks accomplished"), head("Knowledge, skills, values learned")],
-        ...data.weeks.map((week): Cell[] => [
-          { v: week.label, plain: true, top: true },
-          { v: week.tasks, plain: true, top: true, size: 9.5 },
-          { v: week.learned, plain: true, top: true, size: 9.5, bold: true },
-        ]),
-      ],
-      empty: data.weeks.length ? 0 : 3,
+      // The form gives each week a tall row to write in (five over two pages); a long report keeps them shorter.
+      rowMm: weekRows.length > WEEKLY_ROWS ? 24 : 46,
+      rows: [[head("Date"), head("Tasks accomplished"), head("Knowledge, skills, values learned")], ...weekRows],
     },
     {
       kind: "signatures",
+      ruled: true,
       items: [
         { lead: "PREPARED BY:", leadBold: true, name: data.name, title: "Signature of Student-Intern", after: [["Date: ", ...dateLine()]] },
         { lead: "NOTED BY:", leadBold: true, name: data.supervisor, title: "Signature over printed name of On-Site Supervisor", after: [["Date: ", ...dateLine()]] },
@@ -195,7 +207,8 @@ export function feedbackBlocks(data: FeedbackData): Block[] {
       head: 1,
       rowMm: 7,
       rows: [
-        [head("Criteria"), ...FEEDBACK_CHOICES.map((choice) => head(choice.label))],
+        // As printed: CRITERIA in bold, the five answers in plain type.
+        [head("Criteria"), ...FEEDBACK_CHOICES.map((choice): Cell => ({ text: choice.label, label: true, align: "center", plain: true, bold: false }))],
         ...FEEDBACK_CRITERIA.map((criterion): Cell[] => [
           { v: criterion.text, plain: true },
           ...FEEDBACK_CHOICES.map((choice): Cell => (data.ratings[criterion.key] === choice.value ? { v: "", mark: "check" } : { v: "" })),
@@ -204,7 +217,7 @@ export function feedbackBlocks(data: FeedbackData): Block[] {
     },
     { kind: "box", title: "Problems met:", text: data.problems, mm: 48 },
     { kind: "box", title: "Other concerns:", text: data.concerns, mm: 48 },
-    { kind: "signatures", columns: 1, items: [{ name: data.name, title: "Signature of Student-Intern", after: [["Date: ", line(longDay(data.date), "l")]] }] },
+    { kind: "signatures", columns: 1, ruled: true, items: [{ name: data.name, title: "Signature of Student-Intern", after: [["Date: ", line(longDay(data.date), "l")]] }] },
   ];
 }
 
@@ -245,7 +258,8 @@ export function evaluationBlocks(data: EvaluationData): Block[] {
     }
   });
   rows.push([
-    { text: "OJT GRADE\n= Total Points (A + B + C + D + E + F + G + H x 10) / 50 x 50 + 50", label: true, bold: true, span: 3, align: "center", plain: true },
+    // As printed: "INTERNSHIP GRADE" over its formula. The grade is the form's result: the one value in bold.
+    { text: "INTERNSHIP GRADE\n= Total Points (A + B + C + D + E + F + G+H x 10) / 50 x 50 + 50", label: true, span: 3, align: "center", plain: true, bold: false, firstBold: true },
     { v: graded !== null ? Number(graded).toFixed(2) : "", align: "center", bold: true, size: 14 },
   ]);
 
@@ -256,7 +270,7 @@ export function evaluationBlocks(data: EvaluationData): Block[] {
       size: 9,
       runs: [
         "This form is to be completed by the host company or a designated supervisor. This form shall be completed and submitted to the office of Campus Internship Coordinator and Internship / Practicum Subject Instructor upon completion of ",
-        { b: data.hours || "the required" },
+        data.hours || "the required",
         " training hours.",
       ],
     },
@@ -264,14 +278,15 @@ export function evaluationBlocks(data: EvaluationData): Block[] {
       kind: "table",
       cols: [26, 34, 17, 23],
       rows: [
-        [label("Name of student-intern"), { v: data.name, span: 3, bold: true }],
-        [label("Name of company / firm / agency"), { v: data.company, span: 3, bold: true }],
-        [label("Company address"), { v: data.companyAddress, span: 3, bold: true }],
-        [label("Date started"), { v: longDay(data.started), bold: true }, label("Date ended", { bold: true }), { v: longDay(data.ended), bold: true }],
+        [label("Name of student-intern"), { v: data.name, span: 3 }],
+        [label("Name of company / firm / agency"), { v: data.company, span: 3 }],
+        [label("Company address"), { v: data.companyAddress, span: 3 }],
+        [label("Date started"), { v: longDay(data.started) }, label("Date ended"), { v: longDay(data.ended) }],
       ],
     },
     {
       kind: "para",
+      align: "center",
       size: 9,
       runs: [
         `INSTRUCTIONS: Evaluate Student-Intern fairly and honestly based on his/her performance considering their time in the trade. Rate all ${criteria.length} competencies below. There are criteria under each competency. Please rate by encircling the appropriate number that best describes the extent of the performance of the Student-Intern.`,
@@ -279,14 +294,14 @@ export function evaluationBlocks(data: EvaluationData): Block[] {
     },
     { kind: "table", cols: [21, 56, 9, 14], head: 1, rows },
     { kind: "para", align: "center", size: 9, runs: ["Please discuss strengths & weaknesses with the student trainee to encourage and motivate improve performance.\n", { b: "NOTE:" }, " When you terminate a student-trainee for any reason, please check the items below."] },
-    { kind: "para", align: "left", italic: true, runs: [{ b: "The Internship Practicum was terminated:" }] },
+    { kind: "para", align: "left", italic: true, runs: ["The Internship Practicum was terminated:"] },
     {
       kind: "checks",
       columns: 2,
-      items: [
-        ...TERMINATION_REASONS.map((reason) => ({ text: reason, on: terminated.includes(reason) })),
-        { text: `Other(s), please specify${outcome.other ? `: ${outcome.other}` : ""}`, on: Boolean(outcome.other) },
-      ],
+      // The form's own words and order (two columns, read across); the record keeps the app's names for the reasons.
+      items: TERMINATION_PRINTED.map(([printed, reason]) =>
+        reason ? { text: printed, on: terminated.includes(reason) } : { text: `${printed}${outcome.other ? ` ${outcome.other}` : " ____________________"}`, on: Boolean(outcome.other) }
+      ),
     },
     {
       kind: "checks",
@@ -300,11 +315,22 @@ export function evaluationBlocks(data: EvaluationData): Block[] {
     {
       kind: "signatures",
       items: [
-        { name: evaluation.supervisor_name, title: "Printed Name and Signature of Person Completing", after: [["Date: ", line(longDay(phDateKey(evaluation.submitted_at)), "l")]] },
+        { name: evaluation.supervisor_name, title: "Printed Name and Signature of Person Completing this Form", after: [["Date: ", line(longDay(phDateKey(evaluation.submitted_at)), "l")]] },
         { name: data.name, title: "Signature of Student-Intern", after: [["Date: ", line("", "l")]] },
       ],
     },
-    { kind: "gap", mm: 2 },
     { kind: "signatures", columns: 1, items: [{ lead: "APPROVED:", leadBold: true, title: "Training Supervisor" }] },
   ];
 }
+
+/** FM-AA-INT-13's termination lines as printed, read across its two columns, each with the reason the record keeps. */
+const TERMINATION_PRINTED: [string, (typeof TERMINATION_REASONS)[number] | null][] = [
+  ["due \u201conly\u201d for lack of work\u201d", "Lack of work only"],
+  ["too much absences and tardiness", "Too many absences and tardiness"],
+  ["violation of Company Rules", "Violation of company rules"],
+  ["disrespectful to co-trainee or personnel", "Disrespectful to co-trainee or personnel"],
+  ["unfavorable work habits and practices", "Unfavorable work habits and practices"],
+  ["does not demonstrate interest and desire to learn", "Does not demonstrate interest and desire to learn"],
+  ["altercation on the job", "Altercation on the job"],
+  ["other(s), please specify", null],
+];

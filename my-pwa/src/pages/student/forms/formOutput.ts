@@ -1,4 +1,4 @@
-import { campusOf, type Block, type Cell, type DocMeta, type Run, type Signature } from "./formModel";
+import { campusOf, isLine, styledOf, type Block, type Cell, type DocMeta, type Run, type Signature } from "./formModel";
 
 /*
 |--------------------------------------------------------------------------
@@ -16,7 +16,8 @@ import { campusOf, type Block, type Cell, type DocMeta, type Run, type Signature
 | PDF: written as real text from the same blocks (formPdf.ts).
 |
 | Word: the form's blocks (formModel.ts) written as a .docx with the same
-| order, tables, lines and signatures, in Arial on A4, to edit freely.
+| order, tables, lines and signatures, in Arial on A4, to edit freely. A
+| `frame` form (DocMeta) is one ruled table round the head and the body.
 |
 */
 
@@ -116,8 +117,11 @@ const BLANK: Record<"s" | "m" | "l", number> = { s: 10, m: 20, l: 34 };
 export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLElement, fileName: string, campusName?: string): Promise<void> {
   const campus = campusOf(campusName);
   const docx = await import("docx");
-  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, ImageRun, VerticalAlign, TableLayoutType } = docx;
-  const WIDTH = 11906 - 2 * 907; // A4 less 16 mm side margins, in twips
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, ImageRun, VerticalAlign, TableLayoutType, LineRuleType } = docx;
+  // A4 less the side margins, in twips: 16 mm, or 12.7 mm (720) for a framed form, as its official file has.
+  const PAGE_WIDTH = 11906 - 2 * (meta.frame ? 720 : 907);
+  // Inside a frame the content is narrower by the frame cell's side margins.
+  const WIDTH = meta.frame ? PAGE_WIDTH - 240 : PAGE_WIDTH;
   const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const noBorders = { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none };
   const thin = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
@@ -126,10 +130,13 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
   const textRuns = (list: Run[], options: { italic?: boolean; size?: number } = {}) =>
     list.flatMap((run) => {
       if (typeof run === "string") return run.split("\n").map((piece, index) => new TextRun({ text: piece, italics: options.italic, size: options.size, break: index > 0 ? 1 : undefined }));
-      if ("b" in run) return new TextRun({ text: run.b, bold: true, size: options.size });
-      if ("i" in run) return new TextRun({ text: run.i, italics: true, size: options.size });
+      if (!isLine(run)) {
+        const { t, b, i, u } = styledOf(run);
+        return new TextRun({ text: t, bold: b, italics: i || options.italic, underline: u ? {} : undefined, size: options.size });
+      }
+      // What was filled in: plain type on the line (formModel.ts, DocMeta).
       const value = run.upper ? run.v.toUpperCase() : run.v;
-      return new TextRun({ text: value ? `${SPACE}${value}${SPACE}` : SPACE.repeat(BLANK[run.w]), bold: Boolean(value), underline: {}, italics: options.italic, size: options.size });
+      return new TextRun({ text: value ? `${SPACE}${value}${SPACE}` : SPACE.repeat(BLANK[run.w]), underline: {}, italics: options.italic, size: options.size });
     });
 
   const signatureCell = (item: Signature, width: number) =>
@@ -140,67 +147,83 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
         ...(item.lead ? [new Paragraph({ children: [new TextRun({ text: item.lead, bold: item.leadBold })], spacing: { after: 120 } })] : []),
         new Paragraph({
           alignment: AlignmentType.CENTER,
-          spacing: { before: 360 },
+          spacing: { before: meta.frame ? 280 : 360 },
           border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 1 } },
-          children: [new TextRun({ text: (item.name || "").toUpperCase() || "\u00a0", bold: true })],
+          children: [new TextRun({ text: (item.name || "").toUpperCase() || "\u00a0" })],
         }),
-        new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: item.title, italics: true, size: 17 })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: item.title, italics: !meta.uprightTitles, size: 17 })] }),
         ...(item.after ?? []).map((row, index) => new Paragraph({ spacing: { before: index === 0 ? 120 : 0 }, children: textRuns(row, { size: 19 }) })),
       ],
     });
 
+  const framed = Boolean(meta.frame);
+  const labelsBold = meta.labels === "bold";
   const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [];
 
-  // The university's head: the seal, the titles, the form's code.
+  // The university's head: the seal (left of the title in a framed form, right of it otherwise), the titles, the form's code.
   const seal = await sealPng(sheet);
-  children.push(
-    new Table({
+  const sealCell = new TableCell({
+    width: { size: 1500, type: WidthType.DXA },
+    borders: noBorders,
+    verticalAlign: VerticalAlign.CENTER,
+    children: [new Paragraph({ alignment: framed ? AlignmentType.LEFT : AlignmentType.RIGHT, children: seal ? [new ImageRun({ type: "png", data: seal, transformation: { width: 76, height: 76 } })] : [] })],
+  });
+  const codeLines = () => (meta.code ? [meta.code.code, meta.code.rev, meta.code.date].map((text) => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text, bold: true, italics: true, size: 15 })] })) : []);
+  // A framed form keeps its code in the head box's right corner; the others print it above the head, at the right.
+  const codeCell = new TableCell({ width: { size: 1500, type: WidthType.DXA }, borders: noBorders, children: framed ? [...codeLines(), new Paragraph({ children: [] })] : [new Paragraph({ children: [] })] });
+  if (!framed) children.push(...codeLines());
+  const campusRun = new TextRun({ text: `${campus} Campus`, size: 18, ...(meta.campusPlain ? {} : { bold: true, italics: true, underline: {} }) });
+  const head = new Table({
       width: { size: WIDTH, type: WidthType.DXA },
       layout: TableLayoutType.FIXED,
+      // Without the grid's widths some readers (LibreOffice) split the head in three equal parts and break the title.
+      columnWidths: [1500, WIDTH - 3000, 1500],
       borders: noBorders,
       rows: [
         new TableRow({
           children: [
-            new TableCell({
-              width: { size: 1500, type: WidthType.DXA },
-              borders: noBorders,
-              verticalAlign: VerticalAlign.CENTER,
-              children: [new Paragraph({ children: seal ? [new ImageRun({ type: "png", data: seal, transformation: { width: 76, height: 76 } })] : [] })],
-            }),
+            framed ? sealCell : codeCell,
             new TableCell({
               width: { size: WIDTH - 3000, type: WidthType.DXA },
               borders: noBorders,
               verticalAlign: VerticalAlign.CENTER,
               children: [
-                new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: meta.title.toUpperCase(), bold: true, size: 32 })] }),
+                ...(meta.heading ?? meta.title).split("\n").map((text) => new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: text.toUpperCase(), bold: true, size: 32 })] })),
                 new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "PANGASINAN STATE UNIVERSITY", size: 18 })] }),
-                new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: campus, size: 18, underline: {} }), new TextRun({ text: " Campus", size: 18 })] }),
+                new Paragraph({ alignment: AlignmentType.CENTER, children: [campusRun] }),
               ],
             }),
-            new TableCell({
-              width: { size: 1500, type: WidthType.DXA },
-              borders: noBorders,
-              children: meta.code
-                ? [meta.code.code, meta.code.rev, meta.code.date].map((text) => new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text, bold: true, italics: true, size: 15 })] }))
-                : [new Paragraph({ children: [] })],
-            }),
+            framed ? codeCell : sealCell,
           ],
         }),
       ],
-    }),
-    new Paragraph({ spacing: { after: 120 }, children: [] })
-  );
+    });
+  if (!framed) children.push(head, new Paragraph({ spacing: { after: 120 }, children: [] }));
+
+  /** The space after a table or a signature row: a small one in a framed form, which keeps to its page. */
+  const spacer = (after: number) => new Paragraph({ spacing: { after: framed ? 0 : after }, run: framed ? { size: 6 } : undefined, children: [] });
+  /**
+   * A framed form is one ruled table: the head, then a row for each section heading, each ruled signature row
+   * and each run of blocks between them, so every rule crosses the frame from edge to edge.
+   */
+  const frameRows: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[][] = [];
+  const newFrameRow = () => {
+    if (!framed || !children.length) return;
+    frameRows.push(children.splice(0));
+  };
 
   for (const block of blocks) {
     if (block.kind === "section") {
-      children.push(new Paragraph({ spacing: { before: 200, after: 80 }, children: [new TextRun({ text: block.title.toUpperCase(), bold: true })] }));
+      newFrameRow();
+      children.push(new Paragraph({ spacing: framed ? { before: 20, after: 20 } : { before: 200, after: 80 }, children: [new TextRun({ text: block.title.toUpperCase(), bold: true })] }));
+      newFrameRow();
     } else if (block.kind === "gap") {
       children.push(new Paragraph({ spacing: { after: Math.round(block.mm * 57) }, children: [] }));
     } else if (block.kind === "para") {
       children.push(
         new Paragraph({
           alignment: block.align === "left" ? AlignmentType.LEFT : block.align === "center" ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
-          spacing: { after: 120, line: 300 },
+          spacing: { after: framed ? 60 : 120, line: framed ? 264 : 300 },
           children: textRuns(block.runs, { italic: block.italic, size: block.size ? Math.round(block.size * 2) : undefined }),
         })
       );
@@ -221,12 +244,20 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
       const columns = block.columns === 1 ? 1 : 2;
       const cellWidth = columns === 1 ? Math.round(WIDTH * 0.5) : Math.round(WIDTH / 2);
       const rows = [];
+      if (framed && block.ruled) newFrameRow();
       for (let index = 0; index < block.items.length; index += columns) {
         rows.push(new TableRow({ children: block.items.slice(index, index + columns).map((item) => signatureCell(item, cellWidth)).concat(columns === 2 && index + 1 >= block.items.length ? [new TableCell({ width: { size: cellWidth, type: WidthType.DXA }, borders: noBorders, children: [new Paragraph({ children: [] })] })] : []) }));
       }
       children.push(
-        new Table({ width: { size: columns === 1 ? cellWidth : WIDTH, type: WidthType.DXA }, alignment: block.align === "left" ? AlignmentType.LEFT : AlignmentType.CENTER, layout: TableLayoutType.FIXED, borders: noBorders, rows }),
-        new Paragraph({ spacing: { after: 80 }, children: [] })
+        new Table({
+          width: { size: columns === 1 ? cellWidth : WIDTH, type: WidthType.DXA },
+          alignment: block.align === "left" ? AlignmentType.LEFT : block.align === "right" ? AlignmentType.RIGHT : AlignmentType.CENTER,
+          layout: TableLayoutType.FIXED,
+          // A ruled row in a framed form (its own row of the frame): a rule between its two columns.
+          borders: framed && block.ruled && columns === 2 ? { ...noBorders, insideVertical: thin } : noBorders,
+          rows,
+        }),
+        spacer(80)
       );
     } else if (block.kind === "table") {
       const widths = block.cols.map((share) => Math.round((WIDTH * share) / 100));
@@ -239,19 +270,22 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
         const raw = (content.label ? content.text : content.v) ?? "";
         const text = content.plain ? raw : raw.toUpperCase();
         const size = Math.round((content.size ?? (content.label ? 8.3 : 9.5)) * 2);
-        const bold = Boolean(content.head || content.bold);
+        // A form that prints its labels in bold: every label, unless the cell says `bold: false`.
+        const bold = content.bold ?? Boolean(content.head || (content.label && labelsBold));
         const shown = content.mark === "check" ? CHECK : content.mark === "circle" ? `( ${text} )` : text;
         return new TableCell({
           width: { size: widths.slice(index, index + (content.span ?? 1)).reduce((a, b) => a + b, 0), type: WidthType.DXA },
           columnSpan: content.span,
           rowSpan: content.rows,
           verticalAlign: content.top ? VerticalAlign.TOP : VerticalAlign.CENTER,
-          margins: { top: 50, bottom: 50, left: 90, right: 90 },
-          children: shown.split("\n").map(
-            (piece) =>
+          margins: framed ? { top: 25, bottom: 25, left: 90, right: 90 } : { top: 50, bottom: 50, left: 90, right: 90 },
+          // An empty cell in a framed form takes no more than its row's height (the Time Frame's 28 day rows).
+          children: !shown && framed ? [new Paragraph({ spacing: { line: 140, lineRule: LineRuleType.EXACT }, children: [] })] : shown.split("\n").map(
+            (piece, line) =>
               new Paragraph({
                 alignment: content.mark ? AlignmentType.CENTER : alignOf(content),
-                children: [new TextRun({ text: piece, size: content.mark === "check" ? 24 : size, bold: bold || Boolean(content.mark), italics: content.italic })],
+                // `firstBold`: the first line in bold, the rest plain ("INTERNSHIP GRADE" over its formula).
+                children: [new TextRun({ text: piece, size: content.mark === "check" ? 24 : size, bold: (content.firstBold && line === 0) || bold || Boolean(content.mark), italics: content.italic })],
               })
           ),
         });
@@ -271,14 +305,19 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
         return new TableRow({
           tableHeader: rowIndex < headCount || undefined,
           cantSplit: rowIndex < headCount || undefined,
-          height: rowIndex >= headCount && block.rowMm ? { value: Math.round(block.rowMm * 56.7), rule: "atLeast" } : undefined,
+          // A row with nothing in it yet is exactly its height in a framed form (rows to write on stay on the page);
+          // a row with words grows as they need.
+          height:
+            rowIndex >= headCount && block.rowMm
+              ? { value: Math.round(block.rowMm * 56.7), rule: framed && row.every((content) => !(content.label ? content.text : content.v) && !content.mark) ? "exact" : "atLeast" }
+              : undefined,
           children: cells,
         });
       });
       for (let index = 0; index < (block.empty ?? 0); index += 1) {
-        rows.push(new TableRow({ height: { value: block.rowMm ? Math.round(block.rowMm * 56.7) : 360, rule: "atLeast" }, children: widths.map((width) => new TableCell({ width: { size: width, type: WidthType.DXA }, children: [new Paragraph({ children: [] })] })) }));
+        rows.push(new TableRow({ height: { value: block.rowMm ? Math.round(block.rowMm * 56.7) : framed ? 250 : 360, rule: "atLeast" }, children: widths.map((width) => new TableCell({ width: { size: width, type: WidthType.DXA }, children: [new Paragraph({ spacing: framed ? { line: 140, lineRule: LineRuleType.EXACT } : undefined, children: [] })] })) }));
       }
-      children.push(new Table({ width: { size: WIDTH, type: WidthType.DXA }, layout: TableLayoutType.FIXED, borders: ruled, columnWidths: widths, rows }), new Paragraph({ spacing: { after: 60 }, children: [] }));
+      children.push(new Table({ width: { size: WIDTH, type: WidthType.DXA }, layout: TableLayoutType.FIXED, borders: ruled, columnWidths: widths, rows }), spacer(60));
     } else if (block.kind === "box") {
       children.push(
         new Table({
@@ -302,7 +341,7 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
             }),
           ],
         }),
-        new Paragraph({ spacing: { after: 60 }, children: [] })
+        spacer(60)
       );
     } else if (block.kind === "checks") {
       const columns = block.columns === 2 ? 2 : 1;
@@ -323,15 +362,36 @@ export async function saveFormDocx(meta: DocMeta, blocks: Block[], sheet: HTMLEl
         while (row.length < columns) row.push(new TableCell({ width: { size: cellWidth, type: WidthType.DXA }, borders: noBorders, children: [new Paragraph({ children: [] })] }));
         rows.push(new TableRow({ children: row }));
       }
-      children.push(new Table({ width: { size: WIDTH, type: WidthType.DXA }, layout: TableLayoutType.FIXED, borders: noBorders, columnWidths: Array.from({ length: columns }, () => cellWidth), rows }), new Paragraph({ spacing: { after: 60 }, children: [] }));
+      children.push(new Table({ width: { size: WIDTH, type: WidthType.DXA }, layout: TableLayoutType.FIXED, borders: noBorders, columnWidths: Array.from({ length: columns }, () => cellWidth), rows }), spacer(60));
     }
   }
+
+  // A framed form: one ruled table, the head in its first row, then the rows gathered above.
+  newFrameRow();
+  const frameCell = (content: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[]) =>
+    new TableCell({
+      width: { size: PAGE_WIDTH, type: WidthType.DXA },
+      margins: { top: 40, bottom: 40, left: 120, right: 120 },
+      // Word needs a cell to end with a paragraph.
+      children: content[content.length - 1] instanceof Paragraph ? content : [...content, spacer(0)],
+    });
+  const page = framed
+    ? [
+        new Table({
+          width: { size: PAGE_WIDTH, type: WidthType.DXA },
+          layout: TableLayoutType.FIXED,
+          columnWidths: [PAGE_WIDTH],
+          borders: ruled,
+          rows: [[head], ...frameRows].map((content) => new TableRow({ children: [frameCell(content)] })),
+        }),
+      ]
+    : children;
 
   const file = new Document({
     creator: "INTERNet",
     title: meta.title,
     styles: { default: { document: { run: { font: "Arial", size: 20 } } } },
-    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 794, bottom: 794, left: 907, right: 907 } } }, children }],
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: framed ? { top: 400, bottom: 400, left: 720, right: 720 } : { top: 794, bottom: 794, left: 907, right: 907 } } }, children: page }],
   });
   download(await Packer.toBlob(file), `${fileName}.docx`);
 }

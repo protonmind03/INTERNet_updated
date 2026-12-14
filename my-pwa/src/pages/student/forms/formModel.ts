@@ -203,24 +203,56 @@ export const ASKS: Record<FormKey, Group[]> = {
 /** "Lingayen" from "Lingayen" or "Lingayen Campus", for the form's "___ Campus" line. */
 export const campusOf = (campus?: string | null) => (campus || "Lingayen").replace(/\s+campus\s*$/i, "").trim() || "Lingayen";
 
-/** Any university form drawn by this engine: its title and code, and whether it is set tighter to fit one page. */
-export type DocMeta = { key: string; title: string; code?: FormCode; compact?: boolean };
+/**
+ * Any university form drawn by this engine: its title and code, and whether it is set tighter to fit one page.
+ * The rest follows the official file (docs/ojt-processes/), so each form looks like its original:
+ * - `frame`: the whole form sits in one ruled frame, the seal and title in a box at its top and each
+ *   section heading on a ruled row (FM-01, 02, 13, 17, 19, 20). Without it the seal stands at the right
+ *   of the title and nothing is ruled under the head (FM-03, 15, 18).
+ * - `heading`: the title as printed, when it differs from the name the app gives the form ("\n" breaks it).
+ * - `labels: "bold"`: the form prints its labels (NAME, COURSE ...) in bold.
+ * - `campusPlain`: "Campus" under the university's name in plain type (FM-01); otherwise bold italic underlined.
+ * - `uprightTitles`: the words under signature lines in upright type (FM-01, 02); otherwise italic.
+ * Filled-in values are never bold: bold is the form's own (labels, headings) or a result (a grade, a total).
+ */
+export type DocMeta = {
+  key: string;
+  title: string;
+  code?: FormCode;
+  compact?: boolean;
+  frame?: boolean;
+  heading?: string;
+  labels?: "bold";
+  campusPlain?: boolean;
+  uprightTitles?: boolean;
+};
 
 export type FormMeta = DocMeta & { key: FormKey; icon: "clipboard" | "edit" | "document" | "shield"; line: string };
 
 export const FORMS: FormMeta[] = [
-  { key: "application", title: "Application for Internship", code: PSU_FORMS.application, icon: "clipboard", line: "Your profile, academic credentials and the company, for approval", compact: true },
-  { key: "units", title: "Certification of Units Earned for Practicum/Internship", code: PSU_FORMS.unitsEarned, icon: "clipboard", line: "Your name and program filled in; the registrar lists your courses and certifies it", compact: true },
+  { key: "application", title: "Application for Internship", code: PSU_FORMS.application, icon: "clipboard", line: "Your profile, academic credentials and the company, for approval", compact: true, frame: true, labels: "bold", campusPlain: true, uprightTitles: true },
+  { key: "units", title: "Certification of Units Earned for Practicum/Internship", code: PSU_FORMS.unitsEarned, icon: "clipboard", line: "Your name and program filled in; the registrar lists your courses and certifies it", compact: true, frame: true, uprightTitles: true },
   { key: "consent", title: "Consent Form", code: PSU_FORMS.consent, icon: "edit", line: "Your sworn consent to the internship's terms; to be notarized" },
-  { key: "release", title: "Internship Release Form", icon: "document", line: "Releases you to your company once your documents are complete" },
-  { key: "waiver", title: "Training Agreement and Liability Waiver Form", code: PSU_FORMS.waiver, icon: "shield", line: "For overtime training, with your parent's consent (optional)" },
+  { key: "release", title: "Internship Release Form", code: PSU_FORMS.release, icon: "document", line: "Releases you to your company once your documents are complete" },
+  { key: "waiver", title: "Training Agreement and Liability Waiver Form", heading: "Training Agreement and Liability Waiver Form\nOvertime Form", code: PSU_FORMS.waiver, icon: "shield", line: "For overtime training, with your parent's consent (optional)" },
 ];
 
 /* ---------- The blocks ---------- */
 
 /** A line to fill: the value on it, or blank; s, m or l long. */
 export type Line = { v: string; w: "s" | "m" | "l"; upper?: boolean };
-export type Run = string | Line | { b: string } | { i: string };
+/** Words in the form's own emphasis: bold, italic and/or underlined ("undergo <Internship> / Practicum" on FM-03). */
+export type Styled = { t: string; b?: boolean; i?: boolean; u?: boolean };
+export type Run = string | Line | { b: string } | { i: string } | Styled;
+
+/** A run that is not a line to fill nor plain words, as one shape for the three writers (sheet, PDF, Word). */
+export function styledOf(run: Exclude<Run, string | Line>): Styled {
+  // `t` first: a Styled run may also carry `b: true`.
+  if ("t" in run) return run;
+  if ("b" in run) return { t: run.b, b: true };
+  return { t: run.i, i: true };
+}
+export const isLine = (run: Run): run is Line => typeof run !== "string" && "w" in run;
 /**
  * A table cell. `label` cells print the form's own words (`text`, small
  * capitals); the others print what was filled in (`v`, upper case unless
@@ -241,16 +273,19 @@ export type Cell = {
   top?: boolean;
   size?: number;
   mark?: "check" | "circle";
+  /** The first line in bold and the rest plain (FM-13's "INTERNSHIP GRADE" over its formula). */
+  firstBold?: boolean;
 };
 export type Signature = { lead?: string; leadBold?: boolean; name?: string; title: string; after?: Run[][] };
 
 export type Block =
   | { kind: "section"; title: string }
-  /** `head` rows are the column names, repeated at the top of every page the table runs onto; `rowMm` is the least height of a row. */
+  /** `head` rows are the column names, repeated at the top of every page the table runs onto; `rowMm` is the least height of a row. A cell's `bold: false` keeps it plain on a form whose labels are bold. */
   | { kind: "table"; cols: number[]; rows: Cell[][]; empty?: number; head?: number; rowMm?: number }
   | { kind: "para"; runs: Run[]; italic?: boolean; align?: "justify" | "left" | "center"; size?: number }
   | { kind: "list"; style: "decimal" | "alpha"; items: Run[][] }
-  | { kind: "signatures"; items: Signature[]; columns?: 1 | 2; align?: "left" }
+  /** `ruled`: in a framed form, a rule above the signatures and one between the two columns, as the form boxes them. */
+  | { kind: "signatures"; items: Signature[]; columns?: 1 | 2; align?: "left" | "right"; ruled?: boolean }
   /** A ruled box with a heading and room to write ("Problems met:"). */
   | { kind: "box"; title: string; text: string; mm: number }
   /** Lines to tick ("___ due only for lack of work"), in one or two columns. */
@@ -263,28 +298,38 @@ function fullName(f: Fields): string {
   return [f.firstName, f.middleName ? `${f.middleName.trim()[0]}.` : "", f.lastName].filter(Boolean).join(" ").trim();
 }
 
+/** The residence certificate lines, worded and ordered as each form prints them. */
 const resCert = (no: string, on: string, at: string): Run[][] => [
   ["Res. Cert No.: ", line(no, "m")],
   ["Issued on: ", line(on, "m")],
   ["Issued at: ", line(at, "m")],
 ];
-
-const notary: Block[] = [
-  { kind: "gap", mm: 2 },
-  { kind: "para", runs: ["SUBSCRIBED AND SWORN TO BEFORE ME this ", line("", "s"), " day of ", line("", "m"), ", 20", line("", "s"), " at ", line("", "m"), ", Philippines."] },
-  { kind: "para", align: "left", runs: ["Doc. No. ", line("", "s"), "    Page No. ", line("", "s"), "    Book No. ", line("", "s"), "    Series of ", line("", "s")] },
+const residenceCert = (no: string, at: string, on: string): Run[][] => [
+  ["Residence Cert. No.: ", line(no, "m")],
+  ["Issued at: ", line(at, "m")],
+  ["Issued on: ", line(on, "m")],
 ];
 
-export function blocksFor(form: FormKey, f: Fields): Block[] {
+/** FM-18's notary line, as printed. (FM-03, the Consent Form, has none.) */
+const waiverNotary: Block[] = [
+  { kind: "gap", mm: 4 },
+  { kind: "para", align: "left", runs: ["SUBSCRIBED AND SWORN BEFORE ME this ", line("", "s"), " day of ", line("", "m"), ", ", line("", "s"), " at\n", line("", "l"), ", Philippines."] },
+];
+
+const caption = (text: string): Cell => ({ text, label: true, align: "center", size: 6.5, bold: false, plain: true });
+
+export function blocksFor(form: FormKey, f: Fields, campusName?: string): Block[] {
   const name = fullName(f);
+  const campus = campusOf(campusName);
   if (form === "application")
     return [
-      { kind: "section", title: "A. Personal profile" },
+      { kind: "section", title: "A.  Personal profile" },
       {
         kind: "table",
         cols: [20, 28, 22, 30],
         rows: [
-          [{ text: "Name", label: true }, { v: f.lastName }, { v: f.firstName }, { v: f.middleName }],
+          [{ text: "Name", label: true, rows: 2 }, { v: f.lastName, align: "center" }, { v: f.firstName, align: "center" }, { v: f.middleName, align: "center" }],
+          [caption("Surname"), caption("Given Name"), caption("Middle Name")],
           [{ text: "Age", label: true }, { v: f.age }, { text: "Civil status", label: true }, { v: f.civilStatus }],
           [{ text: "Sex", label: true }, { v: f.sex }, { text: "Contact number", label: true }, { v: f.contact }],
           [{ text: "Course", label: true }, { v: f.course }, { text: "Year & section", label: true }, { v: f.yearSection }],
@@ -293,18 +338,18 @@ export function blocksFor(form: FormKey, f: Fields): Block[] {
           [{ text: "Home address", label: true }, { v: f.homeAddress, span: 3 }],
         ],
       },
-      { kind: "section", title: "B. Academic credentials/qualifications" },
-      { kind: "para", italic: true, runs: ["This is to certify that as per records kept in this office, the above name had already taken and pass ", line("", "s"), " units except the following subject/s to wit:"] },
+      { kind: "section", title: "B.  Academic credentials/qualifications" },
+      { kind: "para", italic: true, size: 9, runs: ["This is to certify that as per records kept in this office, the above name had already taken and pass ", line("", "s"), " units except the following subject/s to wit:"] },
       {
         kind: "table",
         cols: [9, 12, 27, 10, 10, 9, 14, 9],
         rows: [["Sem", "SY", "Subject", "Passing", "Failing", "Grade", "Signature", "Date"].map((text) => ({ text, label: true, head: true }))],
-        empty: 4,
+        empty: 6,
       },
-      { kind: "para", italic: true, runs: ["This is to certify that he/she is ", line("", "m"), " to undergo internship."] },
-      { kind: "para", align: "left", runs: ["Certified and verified true and correct:"] },
-      { kind: "signatures", columns: 1, items: [{ title: "Campus Registrar" }] },
-      { kind: "section", title: "C. Firm/agency/company for internship" },
+      { kind: "para", italic: true, align: "center", size: 9, runs: ["This is to certify that he/she is ", line("", "m"), " to undergo internship."] },
+      { kind: "para", align: "left", size: 9, runs: ["Certified and verified true and correct:"] },
+      { kind: "signatures", columns: 1, items: [{ title: "Registrar" }] },
+      { kind: "section", title: "C.  Firm/agency/company for internship" },
       {
         kind: "table",
         cols: [30, 70],
@@ -316,14 +361,14 @@ export function blocksFor(form: FormKey, f: Fields): Block[] {
           [{ text: "Number of hours", label: true }, { v: f.hours }],
         ],
       },
-      { kind: "para", italic: true, runs: ["Note: Please attach Medical Certificate and Psychological Test from any government physician, certifying that the student applicant is physically, emotionally, and mentally fit for the internship training activity."] },
+      { kind: "para", italic: true, align: "center", size: 9, runs: ["Note: Please attach Medical Certificate and Psychological Test from any government physician, certifying that the student applicant is physically, emotionally, and mentally fit for the internship training activity."] },
       { kind: "section", title: "Recommending approval" },
       {
         kind: "signatures",
         items: [{ title: "Internship/Practicum Subject Instructor" }, { title: "Campus Internship Coordinator" }, { title: "Department Chair" }, { title: "College Dean" }],
       },
-      { kind: "section", title: "Approved by" },
-      { kind: "signatures", columns: 1, items: [{ title: "Campus Executive Director" }] },
+      { kind: "section", title: "Approved by:" },
+      { kind: "signatures", columns: 1, align: "right", items: [{ title: "Campus Executive Director" }] },
     ];
 
   if (form === "units") return unitsBlocks(f);
@@ -335,39 +380,40 @@ export function blocksFor(form: FormKey, f: Fields): Block[] {
         kind: "list",
         style: "decimal",
         items: [
-          ["I am a student of Pangasinan State University, Lingayen Campus and that as a course requirement for ", line(f.course, "l"), ", I am required to undergo Internship / Practicum in any company in line with my major field of specialization for ", line(f.hours, "s"), " hours;"],
-          ["That the Pangasinan State University, Lingayen Campus, thru the Campus Internship Coordinator and the Internship/Practicum Subject Instructor has requested ", line(f.company, "l"), " allow me to undergo thereat and said company had accepted said request;"],
-          ["I promise to render the necessary work to the best of my ability in order that my practicum shall be brought to a successful conclusion and that ", line(f.company, "l"), " and the Pangasinan State University, Lingayen Campus shall not adversely affect;"],
-          ["That while performing the practicum and the duration thereof, I shall abide by the rules and policies of said Company and Pangasinan State University, Lingayen Campus relative to the work covered by said practicum and such order and instruction issued or to be issued thereby;"],
+          ["I am a student of Pangasinan State University, ", line(campus, "s"), " Campus and that as a course requirement for ", line(f.course, "l"), ", I am required to undergo ", { t: "Internship", b: true, i: true, u: true }, " / Practicum in any company in line with my major field of specialization for ", line(f.hours, "s"), " hours;"],
+          ["That the Pangasinan State University, ", line(campus, "s"), " Campus, thru the Campus Internship Coordinator and the Internship/Practicum Subject Instructor has requested ", line(f.company, "l"), " to allow me to undergo thereat and said company had accepted said request;"],
+          ["I promise to render the necessary work to the best of my ability in order that my practicum shall be brought to a successful conclusion and that ", line(f.company, "l"), " and the Pangasinan State University, ", line(campus, "s"), " Campus shall not adversely affect;"],
+          ["That while performing the practicum and the duration thereof, I shall abide by the rules and policies of said Company and Pangasinan State University, ", line(campus, "s"), " Campus relative to the work covered by said practicum and such order and instruction issued or to be issued thereby;"],
           ["I shall be punctual in my attendance and shall abide by the evaluation given me by said company based on such internship;"],
           ["I declare unconditional that there exists no employer-employee relationship between ", line(f.company, "l"), " and me, and hereby hold its officers, directors and personnel free and harmless from any case or causes of action, claims or otherwise arising from or about my internship which I have, including money claims, it understood that the internship is just a part of the academic preparation and thus non-compensable;"],
         ],
       },
       { kind: "para", align: "left", runs: ["Signed at ", line(f.signedPlace, "m"), ", Pangasinan. This ", line("", "s"), " day of ", line("", "m"), ", 20", line("", "s"), "."] },
+      { kind: "gap", mm: 6 },
       {
         kind: "signatures",
         items: [
-          { lead: "Witnesses:", title: "Campus Internship Coordinator" },
-          { lead: "Conforme:", name, title: "Signature over Printed Name of Student", after: resCert(f.resCertNo, f.resCertDate, f.resCertPlace) },
-          { lead: "Noted:", title: "Campus Executive Director" },
-          // An empty lead, so this line sits level with "Noted:" beside it.
+          { lead: "WITNESSES:", leadBold: true, title: "Campus Internship Coordinator" },
+          { lead: "CONFORME:", leadBold: true, name, title: "Signature over Printed Name of Student", after: residenceCert(f.resCertNo, f.resCertPlace, f.resCertDate) },
+          { lead: "NOTED:", leadBold: true, title: "Campus Executive Director", after: [["PSU ", line(campus, "m"), " Campus"]] },
+          // An empty lead, so this line sits level with "NOTED:" beside it.
           { lead: " ", name: f.guardian, title: "Signature over Printed Name of Parent/Guardian" },
         ],
       },
-      ...notary,
     ];
 
   if (form === "release")
     return [
       { kind: "signatures", columns: 1, align: "left", items: [{ name: f.releaseDate, title: "Date" }] },
       { kind: "gap", mm: 2 },
-      { kind: "para", align: "left", runs: [line(name, "l"), "\n", line(f.homeAddress, "l")] },
+      { kind: "para", align: "left", runs: [line(name, "l"), "\n", line(f.homeAddress, "l"), "\n", line("", "l")] },
       { kind: "gap", mm: 2 },
       { kind: "para", align: "left", runs: [{ b: "Course: " }, line(f.course, "l"), "\n", { b: "Major: " }, line(f.major, "l")] },
       { kind: "para", runs: ["Upon completion and submission of all your required documents for your Internship / Practicum activity, you are hereby released to undergo ", line(f.hours, "s"), " hours Internship / Practicum at"] },
       { kind: "para", align: "left", runs: [{ b: "Cooperating Company/Agency/Firm: " }, line(f.company, "l"), "\n", { b: "Company/Agency/Firm Address: " }, line(f.companyAddress, "l")] },
       { kind: "para", align: "left", runs: ["From ", line(f.from, "m"), " to ", line(f.to, "m"), "."] },
-      { kind: "para", runs: ["Please be guided with the school and company Internship / Practicum policies and guidelines throughout the duration of your Internship / Practicum Activity."] },
+      { kind: "para", runs: ["Please be guided with the school and company Internship / Practicum policies and guidelines throughout the duration of your Internship / Practicum Activity"] },
+      { kind: "gap", mm: 6 },
       { kind: "signatures", items: [{ title: "Internship / Practicum Subject Instructor" }, { title: "Campus Internship Coordinator" }] },
       { kind: "signatures", columns: 1, items: [{ lead: "Noted:", title: "Campus Executive Director" }] },
     ];
@@ -383,16 +429,17 @@ export function blocksFor(form: FormKey, f: Fields): Block[] {
         ["That I fully understand that the Pangasinan State University and ", line(f.company, "l"), " is no longer responsible/liable for any injury or incident that may occur during the said overtime."],
       ],
     },
+    { kind: "gap", mm: 6 },
+    // As on the form: the student first; then the parent's consent and the company's representative side by side.
+    { kind: "signatures", columns: 1, align: "left", items: [{ name: name.toUpperCase(), title: "Student-Intern", after: resCert(f.resCertNo, f.resCertDate, f.resCertPlace) }] },
     {
       kind: "signatures",
-      // As on the form: the student and the company's representative side by side, the parent's consent below.
       items: [
-        { name: name.toUpperCase(), title: "Student-Intern", after: resCert(f.resCertNo, f.resCertDate, f.resCertPlace) },
-        { name: f.companyRep, title: "Company Representative", after: resCert("", "", "") },
         { lead: "With our consent and approval:", name: f.guardian, title: "Parent/Guardian", after: resCert(f.guardianCertNo, f.guardianCertDate, f.guardianCertPlace) },
+        { lead: " ", name: f.companyRep, title: "Company Representative", after: resCert("", "", "") },
       ],
     },
-    ...notary,
+    ...waiverNotary,
   ];
 }
 
@@ -409,17 +456,16 @@ function unitsBlocks(f: Fields): Block[] {
   for (const year of years) {
     for (let row = 0; row < ROWS; row += 1) {
       const cells: Cell[] = Array.from({ length: 6 }, blank);
-      earned.push(row === 0 ? [{ text: year, label: true, bold: true, rows: ROWS }, ...cells, { v: "", rows: ROWS, align: "center" }] : cells);
+      earned.push(row === 0 ? [{ text: year, label: true, rows: ROWS }, ...cells, { v: "", rows: ROWS, align: "center" }] : cells);
     }
   }
-  const caption = (text: string): Cell => ({ text, label: true, align: "center", italic: true, size: 6.5 });
   return [
     {
       kind: "table",
       cols: [14, 29, 29, 28],
       rows: [
         [{ text: "Name", label: true, rows: 2 }, { v: f.lastName, align: "center" }, { v: f.firstName, align: "center" }, { v: f.middleName, align: "center" }],
-        [caption("Last name"), caption("First name"), caption("Middle name")],
+        [caption("Last Name"), caption("First Name"), caption("Middle Name")],
         [{ text: "Course", label: true }, { v: f.course, span: 3 }],
         [{ text: "Major", label: true }, { v: f.major, span: 3 }],
       ],
@@ -431,14 +477,14 @@ function unitsBlocks(f: Fields): Block[] {
       head: 1,
       rowMm: 4.4,
       rows: [
-        ["Year level", "1st semester", "Units", "2nd semester", "Units", "Summer", "Units", "Total"].map((text): Cell => ({ text, label: true, head: true })),
+        ["Year level", "1st semester", "Units", "2nd semester", "Units", "Summer", "Units", "Total"].map((text, index): Cell => ({ text, label: true, align: index ? "center" : "left" })),
         ...earned,
-        [{ text: "Total", label: true, bold: true, span: 7 }, { v: "", align: "center" }],
+        [{ text: "Total", label: true, span: 7 }, { v: "", align: "center" }],
       ],
     },
     { kind: "section", title: "Courses failed to take as of the present" },
-    { kind: "table", cols: [24, 61, 15], head: 1, rowMm: 4.4, rows: [["Course code", "Course title", "Units"].map((text): Cell => ({ text, label: true, head: true }))], empty: 3 },
-    { kind: "signatures", columns: 1, items: [{ lead: "CERTIFIED TRUE AND CORRECT:", leadBold: true, title: "Campus Registrar" }] },
+    { kind: "table", cols: [24, 61, 15], head: 1, rowMm: 4.4, rows: [["Course code", "Course title", "Units"].map((text): Cell => ({ text, label: true, align: "center" }))], empty: 6 },
+    { kind: "signatures", columns: 1, ruled: true, items: [{ lead: "CERTIFIED TRUE AND CORRECT", leadBold: true, title: "Registrar" }] },
   ];
 }
 

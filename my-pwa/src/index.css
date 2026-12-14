@@ -726,13 +726,14 @@ button.req-cell:hover { transform: translateY(-1px); box-shadow: 0 8px 16px -12p
 .pf-title { font-size: 16pt; font-weight: 800; letter-spacing: 0.01em; text-transform: uppercase; }
 .pf-university { margin-top: 1mm; font-size: 9pt; letter-spacing: 0.02em; }
 .pf-campus { font-size: 9pt; }
+.pf-campus--marked { font-weight: 700; font-style: italic; text-decoration: underline; }
 .pf-section { margin: 3.2mm 0 1.4mm; font-size: 10pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.01em; }
 .pf-body > .pf-section:first-child { margin-top: 0; }
 .pf-para { margin: 0 0 2mm !important; text-align: justify; }
 .pf-para--left { text-align: left; }
 .pf-para--center { text-align: center; }
 .pf-para--italic { font-style: italic; }
-.pf-line { display: inline-block; min-width: 18mm; padding: 0 1.2mm; border-bottom: 0.75pt solid #000; font-weight: 700; font-style: normal; line-height: 1.2; text-align: center; text-indent: 0; }
+.pf-line { display: inline-block; min-width: 18mm; padding: 0 1.2mm; border-bottom: 0.75pt solid #000; font-weight: 400; font-style: normal; line-height: 1.2; text-align: center; text-indent: 0; }
 .pf-line--s { min-width: 16mm; }
 .pf-line--m { min-width: 32mm; }
 .pf-line--l { min-width: 58mm; }
@@ -748,7 +749,7 @@ button.req-cell:hover { transform: translateY(-1px); box-shadow: 0 8px 16px -12p
 .pf-sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 12mm; margin: 1mm 0 2.5mm; }
 .pf-sigs--one { grid-template-columns: 1fr; width: 50%; margin-inline: auto; }
 .pf-sig-lead { margin-bottom: 0 !important; }
-.pf-sig-name { min-height: 5.2mm; margin-top: 7mm !important; border-bottom: 0.75pt solid #000; font-weight: 700; text-align: center; text-transform: uppercase; }
+.pf-sig-name { min-height: 5.2mm; margin-top: 7mm !important; border-bottom: 0.75pt solid #000; font-weight: 400; text-align: center; text-transform: uppercase; }
 .pf-sig-lead + .pf-sig-name { margin-top: 5mm !important; }
 .pf-sig-title { font-size: 8.3pt; font-style: italic; text-align: center; }
 .pf-sig-after { margin-top: 2mm; font-size: 9.5pt; line-height: 1.55; }
@@ -777,9 +778,44 @@ button.req-cell:hover { transform: translateY(-1px); box-shadow: 0 8px 16px -12p
 .pf-page--compact .pf-sigs { gap: 0 12mm; margin-block: 0 1.5mm; }
 .pf-page--compact .pf-sig-name { margin-top: 6mm !important; }
 .pf-sigs--left { margin-inline: 0 auto; }
+.pf-sigs--right { margin-inline: auto 0; }
+.pf-page--upright .pf-sig-title { font-style: normal; }
+/* Filled-in values are never bold (formModel.ts, DocMeta): a line's value, a name over a signature line. */
+/* A form without a frame (FM-03, 15, 18) has nothing ruled under its head. */
+.pf-page:not(.pf-page--frame) .pf-head { border-bottom: 0; padding-top: 7mm; }
+/* Its seal stands at the title's right, under the form's code. */
+/* A framed form (FM-01, 02, 13, 17, 19, 20): one ruled frame, the head boxed at its top, each section heading on a
+   ruled row, ruled signature rows. The code sits in the head box's right corner. */
+/* The official files of the framed forms use narrow margins (12.7 mm): the sheet does too. */
+.pf-page--frame { padding: 10mm 12.7mm 8mm; }
+.pf-page--frame.pf-page--compact { padding: 7mm 12.7mm 6mm; }
+.pf-page--frame .pf-frame { border: 1pt solid #000; }
+.pf-page--frame .pf-head { margin: 0; padding: 1.5mm 3mm; border-bottom: 1pt solid #000; }
+.pf-page--frame .pf-code { top: 11.5mm; right: 14.7mm; }
+.pf-page--frame.pf-page--compact .pf-code { top: 8.5mm; }
+.pf-page--frame.pf-page--compact .pf-head { padding-block: 1mm; }
+.pf-page--frame.pf-page--compact .pf-body { padding-block: 1.2mm; }
+.pf-page--frame.pf-page--compact .pf-section { margin: 1.4mm -3mm 1mm; padding-block: 0.5mm; }
+.pf-page--frame.pf-page--compact .pf-body > .pf-section:first-child { margin-top: -1.2mm; }
+.pf-page--frame.pf-page--compact .pf-empty td { height: 4.4mm; }
+.pf-page--frame.pf-page--compact .pf-sig-name { margin-top: 4.4mm !important; }
+.pf-page--frame.pf-page--compact .pf-sigs { margin-block: 0 0.6mm; }
+.pf-page--frame .pf-body { padding: 2mm 3mm; }
+.pf-page--frame .pf-section { margin: 2mm -3mm 1.5mm; padding: 0.8mm 3mm; border-block: 0.75pt solid #000; }
+.pf-page--frame .pf-body > .pf-section:first-child { margin-top: -2mm; border-top: 0; }
+.pf-page--frame .pf-sigs--ruled { margin-inline: -3mm; padding: 1.5mm 3mm 0; border-top: 0.75pt solid #000; column-gap: 0; }
+.pf-page--frame .pf-sigs--ruled:not(.pf-sigs--one) > .pf-sig:nth-child(odd) { padding-right: 6mm; }
+.pf-page--frame .pf-sigs--ruled:not(.pf-sigs--one) > .pf-sig:nth-child(even) { padding-left: 6mm; border-left: 0.75pt solid #000; }
+.pf-page--frame .pf-sigs--ruled.pf-sigs--one { width: auto; grid-template-columns: 50%; justify-content: center; }
+.pf-page--frame .pf-sigs--ruled.pf-sigs--left { justify-content: start; }
+.pf-page--frame .pf-sigs--ruled.pf-sigs--right { justify-content: end; }
+.pf-page--frame .pf-body > :last-child { margin-bottom: 0; }
+/* The Time Frame's 28 day rows (5.4 mm each): a filled-in day fits its row, so the form stays on one page. */
+.pf-page--timeframe .pf-table td { line-height: 1.15; }
 /* Record forms (Time Frame, Weekly Report, Feedback, Evaluation, Units): cells, boxes, ticks. */
 .pf-plain { text-transform: none !important; white-space: pre-wrap; }
 .pf-bold { font-weight: 700; }
+.pf-unbold { font-weight: 400 !important; }
 .pf-italic { font-style: italic; }
 .pf-table td.pf-top { vertical-align: top; }
 .pf-table thead td { break-inside: avoid; }

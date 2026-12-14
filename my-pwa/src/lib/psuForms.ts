@@ -18,6 +18,7 @@ export const PSU_FORMS = {
   consent: { code: "FM-AA-INT-03", rev: "Rev. 02", date: "14-Oct-2024" },
   endorsement: { code: "FM-AA-INT-06", rev: "Rev. 02", date: "14-Oct-2024" },
   evaluation: { code: "FM-AA-INT-13", rev: "Rev. 1", date: "14-Oct-2024" },
+  release: { code: "FM-AA-INT-15", rev: "Rev. 1", date: "14-Oct-2024" },
   timeframe: { code: "FM-AA-INT-17", rev: "Rev. 1", date: "14-Oct-2024" },
   waiver: { code: "FM-AA-INT-18", rev: "Rev. 1", date: "14-Oct-2024" },
   weeklyReport: { code: "FM-AA-INT-19", rev: "Rev. 1", date: "14-Oct-2024" },

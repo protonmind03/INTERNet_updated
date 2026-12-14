@@ -1,6 +1,6 @@
 import { forwardRef, type ReactNode } from "react";
 import { PsuSeal } from "../../../brand";
-import { campusOf, type Block, type Cell, type DocMeta, type Run, type Signature } from "./formModel";
+import { campusOf, isLine, styledOf, type Block, type Cell, type DocMeta, type Run, type Signature } from "./formModel";
 
 /*
 |--------------------------------------------------------------------------
@@ -9,8 +9,9 @@ import { campusOf, type Block, type Cell, type DocMeta, type Run, type Signature
 |
 | The university's head (the seal, the form's title, the university and
 | campus, the form's code at the top right), then the form's blocks
-| (formModel.ts): a table only where the form has one, one per section,
-| with no border around the whole page. Arial, 10 pt, on a 210 x 297 mm
+| (formModel.ts): a table only where the form has one, one per section.
+| A `frame` form sits in one ruled frame, as its official file does
+| (DocMeta in formModel.ts); the others have no border round the page. Arial, 10 pt, on a 210 x 297 mm
 | sheet with its own margins, so it prints the same from any browser.
 | This element is what Print sends to the printer and what Save makes the
 | PDF from (formOutput.ts). Styles: index.css, "pf-".
@@ -30,8 +31,14 @@ function runs(list: Run[]): ReactNode {
           ))}
         </span>
       );
-    if ("b" in run) return <b key={index}>{run.b}</b>;
-    if ("i" in run) return <i key={index}>{run.i}</i>;
+    if (!isLine(run)) {
+      const { t, b, i, u } = styledOf(run);
+      let shown: ReactNode = t;
+      if (u) shown = <u>{shown}</u>;
+      if (i) shown = <i>{shown}</i>;
+      if (b) shown = <b>{shown}</b>;
+      return <span key={index}>{shown}</span>;
+    }
     return (
       <span key={index} className={`pf-line pf-line--${run.w}`}>
         {(run.upper ? run.v.toUpperCase() : run.v) || " "}
@@ -60,12 +67,14 @@ function SignatureBox({ item }: { item: Signature }) {
 
 const CHECK = String.fromCharCode(0x2713);
 
-function TableCell({ cell, rowMm }: { cell: Cell; rowMm?: number }) {
+function TableCell({ cell, rowMm, labelsBold }: { cell: Cell; rowMm?: number; labelsBold?: boolean }) {
   const content = cell.label ? cell.text : cell.v;
+  // A form that prints its labels in bold: every label, unless the cell says `bold: false`.
+  const bold = cell.bold ?? (cell.label && labelsBold ? true : undefined);
   const className = [
     cell.label ? `pf-label ${cell.head ? "pf-label--head" : ""}` : "pf-value",
     cell.plain ? "pf-plain" : "",
-    cell.bold ? "pf-bold" : "",
+    bold ? "pf-bold" : bold === false ? "pf-unbold" : "",
     cell.italic ? "pf-italic" : "",
     cell.top ? "pf-top" : "",
   ]
@@ -78,12 +87,23 @@ function TableCell({ cell, rowMm }: { cell: Cell; rowMm?: number }) {
       className={className}
       style={{ textAlign: cell.align, fontSize: cell.size ? `${cell.size}pt` : undefined, height: rowMm ? `${rowMm}mm` : undefined }}
     >
-      {cell.mark === "check" ? <span className="pf-check">{CHECK}</span> : cell.mark === "circle" ? <span className="pf-circle">{content}</span> : content}
+      {cell.mark === "check" ? (
+        <span className="pf-check">{CHECK}</span>
+      ) : cell.mark === "circle" ? (
+        <span className="pf-circle">{content}</span>
+      ) : cell.firstBold && content ? (
+        <>
+          <b>{content.split("\n")[0]}</b>
+          {content.includes("\n") && "\n" + content.split("\n").slice(1).join("\n")}
+        </>
+      ) : (
+        content
+      )}
     </td>
   );
 }
 
-function BlockView({ block }: { block: Block }) {
+function BlockView({ block, labelsBold }: { block: Block; labelsBold?: boolean }) {
   switch (block.kind) {
     case "section":
       return <h3 className="pf-section">{block.title}</h3>;
@@ -101,7 +121,7 @@ function BlockView({ block }: { block: Block }) {
       );
     case "signatures":
       return (
-        <div className={`pf-sigs ${block.columns === 1 ? "pf-sigs--one" : ""} ${block.align === "left" ? "pf-sigs--left" : ""}`}>
+        <div className={`pf-sigs ${block.columns === 1 ? "pf-sigs--one" : ""} ${block.align ? `pf-sigs--${block.align}` : ""} ${block.ruled ? "pf-sigs--ruled" : ""}`}>
           {block.items.map((item, index) => (
             <SignatureBox key={index} item={item} />
           ))}
@@ -130,7 +150,7 @@ function BlockView({ block }: { block: Block }) {
       const row = (cells: Cell[], rowIndex: number) => (
         <tr key={rowIndex}>
           {cells.map((cell, index) => (
-            <TableCell key={index} cell={cell} rowMm={rowIndex >= headCount ? block.rowMm : undefined} />
+            <TableCell key={index} cell={cell} labelsBold={labelsBold} rowMm={rowIndex >= headCount ? block.rowMm : undefined} />
           ))}
         </tr>
       );
@@ -159,8 +179,21 @@ function BlockView({ block }: { block: Block }) {
 }
 
 const FormSheet = forwardRef<HTMLElement, { meta: DocMeta; blocks: Block[]; campus?: string }>(function FormSheet({ meta, blocks, campus = "Lingayen" }, ref) {
+  const heading = (meta.heading ?? meta.title).split("\n");
+  const seal = (
+    <span className="pf-seal">
+      <PsuSeal size={76} clearSpace={false} decorative />
+    </span>
+  );
+  const classes = [
+    "pf-page",
+    `pf-page--${meta.key}`,
+    meta.compact ? "pf-page--compact" : "",
+    meta.frame ? "pf-page--frame" : "",
+    meta.uprightTitles ? "pf-page--upright" : "",
+  ];
   return (
-    <article ref={ref} className={`pf-page pf-page--${meta.key} ${meta.compact ? "pf-page--compact" : ""}`} aria-label={meta.title}>
+    <article ref={ref} className={classes.filter(Boolean).join(" ")} aria-label={meta.title}>
       {meta.code && (
         <p className="pf-code">
           {meta.code.code}
@@ -170,23 +203,26 @@ const FormSheet = forwardRef<HTMLElement, { meta: DocMeta; blocks: Block[]; camp
           {meta.code.date}
         </p>
       )}
-      <header className="pf-head">
-        <span className="pf-seal">
-          <PsuSeal size={76} clearSpace={false} decorative />
-        </span>
-        <span className="pf-titles">
-          <span className="pf-title">{meta.title}</span>
-          <span className="pf-university">PANGASINAN STATE UNIVERSITY</span>
-          <span className="pf-campus">
-            <u>{campusOf(campus)}</u> Campus
+      <div className="pf-frame">
+        {/* A framed form: the seal at the left of the title, in a ruled box. Otherwise the seal stands at the title's right. */}
+        <header className="pf-head">
+          {meta.frame ? seal : <span className="pf-seal pf-seal--balance" aria-hidden="true" />}
+          <span className="pf-titles">
+            {heading.map((text, index) => (
+              <span key={index} className="pf-title">
+                {text}
+              </span>
+            ))}
+            <span className="pf-university">PANGASINAN STATE UNIVERSITY</span>
+            <span className={`pf-campus ${meta.campusPlain ? "" : "pf-campus--marked"}`}>{campusOf(campus)} Campus</span>
           </span>
-        </span>
-        <span className="pf-seal pf-seal--balance" aria-hidden="true" />
-      </header>
-      <div className="pf-body">
-        {blocks.map((block, index) => (
-          <BlockView key={index} block={block} />
-        ))}
+          {meta.frame ? <span className="pf-seal pf-seal--balance" aria-hidden="true" /> : seal}
+        </header>
+        <div className="pf-body">
+          {blocks.map((block, index) => (
+            <BlockView key={index} block={block} labelsBold={meta.labels === "bold"} />
+          ))}
+        </div>
       </div>
     </article>
   );

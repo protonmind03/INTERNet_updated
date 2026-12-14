@@ -66,7 +66,7 @@ test("the four pre-OJT forms are filled in from the record, in the university's 
     [/^Application for Internship/, "Application for Internship", "FM-AA-INT-01"],
     [/^Certification of Units Earned/, "Certification of Units Earned for Practicum/Internship", "FM-AA-INT-02"],
     [/^Consent Form/, "Consent Form", "FM-AA-INT-03"],
-    [/^Internship Release Form/, "Internship Release Form", null],
+    [/^Internship Release Form/, "Internship Release Form", "FM-AA-INT-15"],
     [/^Training Agreement and Liability Waiver Form/, "Training Agreement and Liability Waiver Form", "FM-AA-INT-18"],
   ];
   for (const [tab, title, code] of forms) {
@@ -79,7 +79,7 @@ test("the four pre-OJT forms are filled in from the record, in the university's 
     // An A4 sheet that holds the whole form on one page (297 mm at 96 dpi is 1123 px).
     const height = await sheet.evaluate((element) => element.scrollHeight);
     expect(height).toBeLessThanOrEqual(1124);
-    // Tables only where the form has them: no border drawn round the whole sheet.
+    // The sheet itself has no border: a form framed on paper (FM-01, 02) draws its frame inside the margins.
     expect(await sheet.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
   }
   // A line typed in is on the sheet at once; the trainee's own blanks have fields (residence certificate, where signed).
@@ -122,8 +122,8 @@ test("the forms from the record: the Time Frame and the Weekly Report in Fill an
   await expect(timeframe).toContainText(/Total number of hours/i);
   await expect(timeframe).toContainText(/Prepared by/i);
 
-  await page.getByRole("tab", { name: /^Internship\/Practicum Weekly Report/ }).click();
-  const weekly = page.getByRole("article", { name: "Internship/Practicum Weekly Report" });
+  await page.getByRole("tab", { name: /^Practicum\/Internship Weekly Report/ }).click();
+  const weekly = page.getByRole("article", { name: "Practicum/Internship Weekly Report" });
   await expect(weekly.locator(".pf-code")).toContainText("FM-AA-INT-19");
   if (words) await expect(weekly).toContainText(words);
   await expect(weekly).toContainText(/Tasks accomplished/i);
@@ -133,10 +133,10 @@ test("the forms from the record: the Time Frame and the Weekly Report in Fill an
   await page.getByRole("button", { name: /^Save/ }).click();
   const download = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: /PDF/ }).click();
-  expect((await download).suggestedFilename()).toMatch(/^Internship-Practicum Weekly Report - .+\.pdf$/);
+  expect((await download).suggestedFilename()).toMatch(/^Practicum-Internship Weekly Report - .+\.pdf$/);
 
   // The two forms filled in under Support are a link away.
-  await expect(page.getByRole("link", { name: /Student-Intern's Feedback Form/ })).toHaveAttribute("href", /tab=evaluation/);
+  await expect(page.getByRole("link", { name: "Student-Intern's Feedback Form" })).toHaveAttribute("href", /tab=evaluation/);
   await expect(page.getByRole("link", { name: /Internship Evaluation Form/ })).toHaveAttribute("href", /side=supervisor/);
 
   // The weekly report prints from the Weekly reports page too, with nothing of it on the page until then.
