@@ -100,6 +100,30 @@ describe("parseFields", () => {
     assert.equal(field(schema, "days[].hours").unknownSource, false, "the inverted section closed cleanly");
   });
 
+  it("a value that keeps the form's blank line is one plain field, not a loop", () => {
+    const kept = (tag, line) => `{{#${tag}}}{{${tag}}}{{/${tag}}}{{^${tag}}}${line}{{/${tag}}}`;
+    const schema = parseFields(
+      formDocx({ body: [p(`I, ${kept("student.name", "_______")}, of legal age`), p(`${kept("input.terminated_absences", "_____")} too much absences`), p("Course: {{^student.course}}{{/student.course}}{{student.course}}")] })
+    );
+    assert.deepEqual(schema.map((f) => [f.name, f.type]), [["student.name", "text"], ["input.terminated_absences", "checkbox"], ["student.course", "text"]]);
+    assert.equal(field(schema, "student.name").label, "of legal age", "as for a plain {{student.name}}");
+    assert.equal(field(schema, "input.terminated_absences").label, "too much absences");
+    const text = (data) => bodyText(fillTemplate(formDocx({ body: [p(`I, ${kept("student.name", "_______")}.`)] }), data));
+    assert.equal(text({ student: { name: "Ana" } }), "I, Ana.");
+    assert.equal(text({ student: { name: "" } }), "I, _______.", "an empty value prints the blank line");
+    assert.equal(text({}), "I, _______.");
+  });
+
+  it("the repaired templates (docs/forms/v1.1) have the same fields as version 1.0", () => {
+    const dir = path.join(__dirname, "..", "..", "docs", "forms", "v1.1");
+    const key = (schema) => schema.map((f) => `${f.name}:${f.type}:${f.required}`);
+    for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".docx"))) {
+      const repaired = new Uint8Array(fs.readFileSync(path.join(dir, name)));
+      assert.equal(inspectDocx(repaired).ok, true, `${name} passes the upload guard`);
+      assert.deepEqual(key(parseFields(repaired)), key(parseFields(seedFile(name.replace(".docx", "")))), name);
+    }
+  });
+
   it("refuses a file with a DOCTYPE (entities are never expanded)", () => {
     assert.throws(() => parseFields(formDocx({ doctype: true })), /template guard: dtd/i);
   });

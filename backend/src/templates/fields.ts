@@ -301,11 +301,21 @@ function collect(paragraphs: Paragraph[], fields: Map<string, Field>, sections: 
   });
 }
 
+/**
+ * A value that prints the form's own blank line while it is empty is one field, not a loop:
+ * {{#x}}{{x}}{{/x}}{{^x}}_____{{/x}} reads as {{x}}, and {{^x}}{{/x}} (around a line drawn as
+ * a shape, shown only while x is empty) as nothing. docs/forms/repair_templates.py writes both.
+ */
+const BLANK_KEPT = /\{\{#\s*([\w.]+)\s*\}\}(\{\{\s*\1\s*\}\})\{\{\/\s*\1\s*\}\}\{\{\^\s*\1\s*\}\}_*\{\{\/\s*\1\s*\}\}/g;
+const LINE_KEPT = /\{\{\^\s*([\w.]+)\s*\}\}\{\{\/\s*\1\s*\}\}/g;
+export const unwrapBlanks = (text: string): string => text.replace(BLANK_KEPT, "$2").replace(LINE_KEPT, "");
+const plain = (paragraphs: Paragraph[]): Paragraph[] => paragraphs.map((p) => ({ ...p, text: unwrapBlanks(p.text) }));
+
 /** The field_schema of a template: each placeholder once, in document order (body, then headers and footers). */
 export function parseFields(bytes: Uint8Array): FieldSchema {
   const content = readDocx(bytes);
   const fields = new Map<string, Field>();
-  collect(content.paragraphs, fields, []);
-  collect(content.headerFooterParagraphs, fields, []);
+  collect(plain(content.paragraphs), fields, []);
+  collect(plain(content.headerFooterParagraphs), fields, []);
   return [...fields.values()];
 }
