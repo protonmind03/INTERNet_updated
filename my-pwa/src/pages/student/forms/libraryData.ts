@@ -3,7 +3,7 @@ import { formatPhDay } from "../../../lib/phTime";
 import type { FillData } from "../../../lib/formsCore";
 import { FEEDBACK_CRITERIA } from "../../../lib/traineeRecord";
 import { formDate, type LibraryVersion } from "../../../lib/formLibrary";
-import { campusOf, type DocMeta, type Fields } from "./formModel";
+import { campusOf, printedDay, type DocMeta, type Fields } from "./formModel";
 import { longDay, type EvaluationData, type FeedbackData, type TimeframeData, type WeeklyData } from "./recordForms";
 
 /*
@@ -55,7 +55,7 @@ export function fieldsData(
       guardian_name: f.guardian,
       instructor_name: f.instructor,
     },
-    deployment: { required_hours: f.hours, start_date: f.from, end_date: f.to, job_description: f.jobDescription },
+    deployment: { required_hours: f.hours, start_date: printedDay(f.from), end_date: printedDay(f.to), job_description: f.jobDescription },
     company: { name: f.company, address: f.companyAddress, head: f.companyHead, contact_number: f.companyContact },
     supervisor: { name: f.companyRep },
     input: {

@@ -81,6 +81,8 @@ test("the four pre-OJT forms are filled in from the record, in the university's 
     expect(height).toBeLessThanOrEqual(1124);
     // The sheet itself has no border: a form framed on paper (FM-01, 02) draws its frame inside the margins.
     expect(await sheet.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
+    // Days print as words ("August 10, 2026"), never as the record's "2026-08-10" (FM-15's From ... to ...).
+    await expect(sheet).not.toContainText(/\d{4}-\d{2}-\d{2}/);
   }
   // A line typed in is on the sheet at once; the trainee's own blanks have fields (residence certificate, where signed).
   // The home address comes from the trainee's profile (migration 115) and is locked here: changed in Account Settings,

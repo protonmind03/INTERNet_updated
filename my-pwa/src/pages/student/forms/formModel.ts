@@ -1,3 +1,4 @@
+import { formatPhDay } from "../../../lib/phTime";
 import { PSU_FORMS, type FormCode } from "../../../lib/psuForms";
 
 /*
@@ -18,6 +19,14 @@ import { PSU_FORMS, type FormCode } from "../../../lib/psuForms";
 | notary.
 |
 */
+
+/**
+ * A day as the forms print it: "August 10, 2026" from the record's "2026-08-10".
+ * Anything else (a date the trainee typed) prints as typed.
+ */
+export function printedDay(value: string): string {
+  return formatPhDay(value, { month: "long", day: "2-digit", year: "numeric" }) || value;
+}
 
 export type FormKey = "application" | "units" | "consent" | "release" | "waiver";
 
@@ -412,7 +421,7 @@ export function blocksFor(form: FormKey, f: Fields, campusName?: string): Block[
       { kind: "para", align: "left", runs: [{ b: "Course: " }, line(f.course, "l"), "\n", { b: "Major: " }, line(f.major, "l")] },
       { kind: "para", runs: ["Upon completion and submission of all your required documents for your Internship / Practicum activity, you are hereby released to undergo ", line(f.hours, "s"), " hours Internship / Practicum at"] },
       { kind: "para", align: "left", runs: [{ b: "Cooperating Company/Agency/Firm: " }, line(f.company, "l"), "\n", { b: "Company/Agency/Firm Address: " }, line(f.companyAddress, "l")] },
-      { kind: "para", align: "left", runs: ["From ", line(f.from, "m"), " to ", line(f.to, "m"), "."] },
+      { kind: "para", align: "left", runs: ["From ", line(printedDay(f.from), "m"), " to ", line(printedDay(f.to), "m"), "."] },
       { kind: "para", runs: ["Please be guided with the school and company Internship / Practicum policies and guidelines throughout the duration of your Internship / Practicum Activity"] },
       { kind: "gap", mm: 6 },
       { kind: "signatures", items: [{ title: "Internship / Practicum Subject Instructor" }, { title: "Campus Internship Coordinator" }] },
